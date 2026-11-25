@@ -396,9 +396,13 @@ impl TerminalElement {
                 if cell.flags.contains(Flags::WIDE_CHAR_SPACER) {
                     continue;
                 }
+                let character = match cell.c {
+                    '\t' => ' ',
+                    character => character,
+                };
 
                 // Skip spaces that follow cells with extras (emoji variation sequences)
-                if cell.c == ' ' && previous_cell_had_extras {
+                if character == ' ' && previous_cell_had_extras {
                     previous_cell_had_extras = false;
                     continue;
                 }
@@ -431,7 +435,7 @@ impl TerminalElement {
                                 && batch.start_point.column + batch.cell_count as i32
                                     == cell_point.column
                             {
-                                batch.append_char(cell.c);
+                                batch.append_char(character);
                                 if let Some(chars) = zero_width_chars {
                                     batch.append_zero_width_chars(chars);
                                 }
@@ -443,7 +447,7 @@ impl TerminalElement {
                                 batched_runs.push(old_batch);
                                 let mut new_batch = BatchedTextRun::new_from_char(
                                     cell_point,
-                                    cell.c,
+                                    character,
                                     cell_style,
                                     text_style.font_size,
                                 );
@@ -456,7 +460,7 @@ impl TerminalElement {
                             // Start new batch
                             let mut new_batch = BatchedTextRun::new_from_char(
                                 cell_point,
-                                cell.c,
+                                character,
                                 cell_style,
                                 text_style.font_size,
                             );
@@ -1593,7 +1597,7 @@ impl InputHandler for TerminalInputHandler {
 }
 
 pub fn is_blank(cell: &IndexedCell) -> bool {
-    if cell.c != ' ' {
+    if !matches!(cell.c, ' ' | '\t') {
         return false;
     }
 
@@ -1734,7 +1738,7 @@ pub fn convert_color(fg: &terminal::alacritty_terminal::vte::ansi::Color, theme:
 #[cfg(test)]
 mod tests {
     use super::*;
-    use gpui::{AbsoluteLength, Hsla, font};
+    use gpui::{AbsoluteLength, Hsla, TestAppContext, font};
     use ui::utils::apca_contrast;
 
     #[test]
@@ -2449,6 +2453,30 @@ mod tests {
             0,
             "Should have no cells when all are skipped"
         );
+    }
+
+    #[gpui::test]
+    async fn test_layout_grid_draws_tab_cells_as_spaces(cx: &mut TestAppContext) {
+        let (project, _, window) = crate::tests::init_test_with_window(cx).await;
+        let (_, terminal, _) = crate::tests::add_display_only_terminal(&project, window, true, cx);
+        let mut cx = gpui::VisualTestContext::from_window(window.into(), cx);
+        terminal.update(&mut cx, |terminal, cx| {
+            terminal.write_output(b" ab\r\t\n\x1b[41m ab\x1b[0m\r\t", cx);
+        });
+        cx.run_until_parked();
+        let cells = terminal.read_with(&cx, |terminal, _| terminal.last_content().cells.clone());
+        let (_, runs) = cx.update(|_, cx| {
+            TerminalElement::layout_grid(
+                cells.iter().cloned(),
+                0,
+                &TextStyle::default(),
+                None,
+                0.,
+                cx,
+            )
+        });
+        let texts = runs.iter().map(|run| run.text.as_str()).collect::<Vec<_>>();
+        assert_eq!(texts, ["ab", " ab"]);
     }
 
     #[test]
