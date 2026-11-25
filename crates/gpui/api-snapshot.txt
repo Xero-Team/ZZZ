@@ -227,6 +227,7 @@ App::init_colors method & mut self
 App::intercept_keystrokes method & mut self , mut f : impl FnMut (& KeystrokeEvent , & mut Window , & mut App) + 'static , -> Subscription
 App::is_action_available method & mut self , action : & dyn Action -> bool
 App::is_cursor_visible method & self -> bool
+App::is_read_without_view method & self , entity_id : EntityId -> bool
 App::is_screen_capture_supported method & self -> bool
 App::is_software_rendering method & self -> bool
 App::key_bindings method & self -> Rc < RefCell < Keymap > >

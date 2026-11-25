@@ -4,7 +4,7 @@ use std::{
     cell::{Cell, Ref, RefCell, RefMut},
     ffi::OsString,
     marker::PhantomData,
-    mem,
+    mem::{self, DropGuard},
     ops::{Deref, DerefMut},
     path::{Path, PathBuf},
     rc::{Rc, Weak},
@@ -3069,8 +3069,7 @@ impl HttpClient for NullHttpClient {
 
 /// A mutable reference to an entity owned by GPUI
 pub struct GpuiBorrow<'a, T> {
-    inner: Option<Lease<T>>,
-    app: &'a mut App,
+    guard: DropGuard<(Lease<T>, &'a mut App), fn((Lease<T>, &'a mut App))>,
 }
 
 impl<'a, T: 'static> GpuiBorrow<'a, T> {
@@ -3078,27 +3077,24 @@ impl<'a, T: 'static> GpuiBorrow<'a, T> {
         app.start_update();
         let lease = app.entities.lease(&inner);
         Self {
-            inner: Some(lease),
-            app,
+            guard: DropGuard::new((lease, app), |(lease, app)| {
+                app.notify(lease.id);
+                app.entities.end_lease(lease);
+                app.finish_update();
+            }),
         }
     }
 }
 
 impl<T: 'static> std::borrow::Borrow<T> for GpuiBorrow<'_, T> {
     fn borrow(&self) -> &T {
-        self.inner
-            .as_ref()
-            .expect("value should have the expected type")
-            .borrow()
+        &self.guard.0
     }
 }
 
 impl<T: 'static> std::borrow::BorrowMut<T> for GpuiBorrow<'_, T> {
     fn borrow_mut(&mut self) -> &mut T {
-        self.inner
-            .as_mut()
-            .expect("value should have the expected type")
-            .borrow_mut()
+        &mut self.guard.0
     }
 }
 
@@ -3106,26 +3102,13 @@ impl<T: 'static> std::ops::Deref for GpuiBorrow<'_, T> {
     type Target = T;
 
     fn deref(&self) -> &Self::Target {
-        self.inner
-            .as_ref()
-            .expect("value should have the expected type")
+        &self.guard.0
     }
 }
 
 impl<T: 'static> std::ops::DerefMut for GpuiBorrow<'_, T> {
     fn deref_mut(&mut self) -> &mut T {
-        self.inner
-            .as_mut()
-            .expect("value should have the expected type")
-    }
-}
-
-impl<T> Drop for GpuiBorrow<'_, T> {
-    fn drop(&mut self) {
-        let lease = self.inner.take().expect("entry should be present");
-        self.app.notify(lease.id);
-        self.app.entities.end_lease(lease);
-        self.app.finish_update();
+        &mut self.guard.0
     }
 }
 
