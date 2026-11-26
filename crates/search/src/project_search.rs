@@ -1196,6 +1196,7 @@ impl ProjectSearchView {
 
         let query_editor = cx.new(|cx| {
             let mut editor = Editor::auto_height(1, 4, window, cx);
+            editor.set_offset_content(false, cx);
             editor.set_placeholder_text(
                 &app_i18n::tr(
                     cx,
@@ -1229,6 +1230,7 @@ impl ProjectSearchView {
         );
         let replacement_editor = cx.new(|cx| {
             let mut editor = Editor::auto_height(1, 4, window, cx);
+            editor.set_offset_content(false, cx);
             editor.set_placeholder_text(
                 &app_i18n::tr(
                     cx,
