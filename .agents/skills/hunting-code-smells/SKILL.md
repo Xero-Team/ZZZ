@@ -6,7 +6,7 @@ description:
   absorbed upstream code. Do not use for upstream absorption."
 license: CC-BY-4.0
 compatibility: opencode
-version: 1.0.0
+version: 1.1.0
 metadata:
   author: Xero Team <maintainers@example.com>
   tags:
@@ -60,6 +60,12 @@ unrelated documentation.
 
 - Project hard rules come first. A P0 rule from `.rules`, `clippy.toml`,
   `AGENTS.md`, or the philosophy gate outranks any idiom preference.
+- External baseline questions are settled by
+  `docs/src/development/coding-standards.md`, not by quoting a style guide. That
+  page records what ZZZ adopted, altered, and rejected from the Google and
+  Microsoft standards, so a finding that contradicts it is wrong even when the
+  guide's own text supports it. `REFERENCE.md` section 3 carries both
+  directions: the review-only items, and the ones not to report.
 - `cargo xtask check philosophy` is a hard gate. Never suggest a fix that
   reintroduces telemetry, accounts, billing, hosted AI/collab, auto-update,
   or a default network call. Delete the surface instead.

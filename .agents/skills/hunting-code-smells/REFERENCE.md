@@ -21,6 +21,7 @@ every review needs them. Then read only the sections the change touches.
 | choosing scanners or running gate commands | `8. Mechanical checks` |
 | writing the report | `9. Review report template` and `11. Verification evidence` |
 | deciding whether to publish a finding | `10. Reviewer anti-patterns` |
+| a Google or Microsoft baseline rule | `3. Rust idiom smells (P1)`, then `docs/src/development/coding-standards.md` |
 
 `Sources` is provenance only; read it when a rule's origin is questioned.
 
@@ -47,7 +48,8 @@ Rule IDs in sections 3-4 keep their Clean Code letters (`G5`, `N1`, `F1`, …)
 and rust-skills prefixes (`own-`, `anti-`, `perf-`, …) so they can be traced to
 the sources. Section 2 uses `MEM-` IDs anchored to a named clause in the
 Reference or the FLS, so each finding cites the language contract and not an
-opinion.
+opinion. A `google-` ID marks an item from the Google Rust Style Guide that no
+lint enforces and that ZZZ kept; the same section records the items it dropped.
 
 Severity is only one axis. Whether the reviewed change introduced a finding is
 the other, and it decides whether the finding blocks this change. A P1 that
@@ -76,6 +78,10 @@ These come from `.rules`, `AGENTS.md`, `clippy.toml`, and
 | Z-PHIL | No rejected commercial/network surface returns | `cargo xtask check philosophy` (also run as the `cargo xtask clippy` preflight); `script/check-philosophy` | delete the surface; never gate it behind a setting |
 | Z-COMMENT | Comments explain why only | `rg -n '^\s*//' <path>` | delete restating/organizational comments |
 | Z-NAMES | Full-word variable names | naming pass | rename abbreviations |
+| Z-GLOB | No glob imports and no new prelude modules. Allowed: `use super::*` in a test module, a non-leaf module forwarding its own submodules, the existing `gpui::prelude` / `ui::prelude` | `rg -n '^\s*(pub )?use [a-z_0-9:]+::\*;' <path> --glob '*.rs'` | import the names; the 168 glob imports and two prelude modules that predate the rule stay |
+| Z-EXPECT | A suppression reads `#[expect(lint, reason = "…")]`, not `#[allow]`, so a suppression that stops matching fails the build | `rg -n '#\[allow\(' <path> --glob '*.rs'` | `#[expect(…, reason = "…")]`; `#[allow]` stays correct in generated code and in macros that expand into other crates |
+| Z-PUBAPI | An enum or all-public-field struct that another workspace crate matches or constructs is `#[non_exhaustive]`, and any type another crate can name implements `Debug` | `rg -n '^pub (enum\|struct)' <crate-boundary type>`; check `Debug` | add the attribute and the impl; a type holding a secret gets a hand-written `Debug` plus a test that the secret does not render |
+| Z-CONST | A literal whose meaning is not evident from its line becomes a named `const` whose doc comment records why that value, what breaks if it changes, and which external system depends on it | read the line; no reliable detector | hoist to `const NAME: …` with the why comment; a literal the line already explains is fine |
 | Z-FILES | Prefer existing files; no speculative new files | `git diff --stat` | fold into the existing logical component |
 
 ### Philosophy gate detail
@@ -160,6 +166,21 @@ oracle:
 Derived from the rust-skills rule set. Apply only where the project rule does
 not already decide.
 
+### Baseline-language items already gated
+
+Do not hand-report what the gate already fails on. `cargo xtask clippy` passes
+`--deny warnings`, so clippy's default `style` group is binding, and these
+Google items are already covered: `&Box<T>` / `&Vec<T>` / `&String` parameters
+(`borrowed_box`, `ptr_arg`), `len()` without `is_empty()`
+(`len_without_is_empty`), `new()` without `Default` (`new_without_default`), a
+hand-written impl that `#[derive]` expresses (`derivable_impls`), and a custom
+`from_str` where `FromStr` belongs (`should_implement_trait`). A hit there is a
+gate failure, not a review comment.
+
+One row of Google's flexible-reference table is not gated: `clippy::ref_option`
+(`&Option<T>` → `Option<&T>`) is pedantic and unenabled, with 46 pre-existing
+sites recorded in `Cargo.toml`. Report it only in a signature the diff changes.
+
 ### Ownership and borrowing (`own-`, `anti-`)
 
 - `own-borrow-over-clone`: `.clone()` used to dodge the borrow checker, clone
@@ -221,6 +242,62 @@ the style half of it.
 - `unsafe` without a Miri-visible test (`unsafe-miri-ci`). Report, do not
   rewrite.
 
+### Google baseline, review-only (`google-`)
+
+Rules from the Google Rust Style Guide that no lint enforces. The adoption
+ledger is `docs/src/development/coding-standards.md`; a finding that contradicts
+it is wrong whatever the guide says.
+
+- `google-must-use`: a function whose return value is the only useful effect (a
+  pure lookup, a lazily evaluated computation), or whose return value carries an
+  error the caller cannot ignore, needs `#[must_use]`. A type that is an error
+  or a deferred computation carries it in turn. Detect: read the signature, then
+  find a caller that drops the value. Fix: the attribute, not a doc sentence.
+- `google-options-default`: a struct whose fields are all public and whose job
+  is carrying options implements `Default`, so `Struct { a: 0, ..Default::default() }`
+  works. A `From` impl that is a primary constructor is paired with an
+  inherent `new` / `new_from_foo` / `from_foo`.
+- `google-ext-trait`: an extension trait exists only to add methods to a foreign
+  type, which is why it carries the `Ext` suffix and is owned by the owner of
+  that type. A trait defined to organize code, or to hold a single impl, is
+  `anti-over-abstraction` instead.
+- `google-tuple-struct`: a tuple struct with two or more fields whose indexes
+  the reader has to look up. Fix: named fields. A single-field newtype stays a
+  tuple struct.
+- `google-catch-unwind`: new code that depends on `panic::catch_unwind` for a
+  property it needs. The existing sites isolate an entry point (the threaded
+  dispatcher, an archive member, the remote server, a visual test run), which is
+  Google's defense-in-depth exception; correctness that only holds because a
+  panic was caught is the finding.
+- `google-no-main-hook`: code that runs before `main()` through `ctor`. `ctor`
+  is a workspace dependency with one test-only use in `tab_switcher`; a new
+  library-level registration hook is the finding.
+
+### Baseline items ZZZ did not adopt (do not report)
+
+Read `docs/src/development/coding-standards.md` before reporting any of these.
+Each is a recorded decision, not an oversight.
+
+- Google's `[chrome]` rules: no `async` / `.await`, no `std::thread`,
+  `chromium::import!()`, one crate per abstraction. ZZZ is async throughout on
+  the GPUI dispatcher and sizes crates by compile cost.
+- "Avoid `Rc` and `Arc`" as an absolute. `Arc` is how a GPUI entity handle, a
+  `SharedString`, and a shared service are passed. What stays reportable is
+  `Rc<RefCell<T>>` standing in for an `Entity`, and a clone where a borrow works.
+- "Reporting errors": `panic!` for a violated invariant. ZZZ production paths
+  use `?` / `.log_err()`, and `unwrap` / `expect` remain a P0 finding (Z-PANIC)
+  rather than the sanctioned report mechanism.
+- Iterator-returning APIs and `impl Into<T>` parameters "in library code". Every
+  workspace crate is `publish = false`, and the guide's own application-code
+  note prefers `Vec<T>` returns and concrete parameters, so a `Vec` return,
+  a `&str` parameter, or an `impl Into<SharedString>` GPUI builder is not a
+  finding here.
+- Import style: "type names imported and used unqualified" and "qualify
+  top-level calls with a module name". ZZZ keeps its existing mixed practice;
+  only the glob-import rule (Z-GLOB) binds.
+- Chromium's flat-file crate layout and one-file crates. The surviving rule is
+  `.rules`: an existing file unless it is a new logical component (Z-FILES).
+
 ## 4. Clean Code structure smells (P1/P2)
 
 Adapted from `clean-code-skills` to Rust. Use the letter IDs in reports.
@@ -234,6 +311,13 @@ Adapted from `clean-code-skills` to Rust. Use the letter IDs in reports.
 - `G28` complex boolean inline. Fix: extract `fn should_…` or a named `let`.
 - `G29` negative conditionals (`if !thing.should_not_…`).
 - `G33` boundary expressions (`level + 1`) repeated. Fix: named local.
+- `google-explicit-types`: a bare `.into()`, `.parse()`, or a long iterator
+  chain whose result type the reader cannot infer. Fix: annotate the binding;
+  a turbofish only when the compiler forces one.
+- `google-combinator-chain`: a combinator chain constructed in the header of a
+  `for` loop. Fix: bind the chain to a named variable that says what it
+  selects. A plain `for` loop also beats `for_each` (`needless_for_each` is
+  already denied, so this half needs no report).
 
 ### Duplication, dead code, clutter
 
@@ -252,6 +336,11 @@ Adapted from `clean-code-skills` to Rust. Use the letter IDs in reports.
 - `G36` transitive navigation (Law of Demeter): `a.get_b().get_c().do_thing()`.
 - `G13` / `G17` misplaced responsibility: code placed for convenience, not
   where a reader expects it.
+- `google-rustfmt-skip`: `#[rustfmt::skip]` outside manual alignment or
+  generated code. Formatting skipped for a personal style choice is the finding;
+  `C5` and `C3` cover the commented-out and stale-comment neighbours.
+- `google-format-concat`: `a + b + c` for more than two strings, or
+  `str::replace` for substitution into a literal. Fix: `format!` / `write!`.
 
 ### Names
 
@@ -261,6 +350,16 @@ Adapted from `clean-code-skills` to Rust. Use the letter IDs in reports.
 - Rust naming conventions (`C-CONV`): `as_` (free, borrowed), `to_` (may
   allocate), `into_` (consuming); `new`/`with_*` constructors; predicates use
   `is_`/`has_`; traits use verbs.
+- `google-accessors`: an accessor family reads `foo()` / `foo_mut()` /
+  `set_foo(value)` / `with_foo(f)` / `with_mut_foo(f)` / `take_foo()` /
+  `replace_foo(value)`. The closure form is the right one when the field sits
+  behind interior mutability, because returning the guard would leak the
+  implementation into the signature. Report a new family that mixes `get_foo()`
+  with `set_foo()`, not the pre-existing `get_*` methods.
+- `google-lifetime-names`: a type lifetime gets a descriptive name; `'a` is for
+  a method's input/output relation or a local `for<'a>` bound, and two such
+  local lifetimes is the limit. A generic parameter stays short but takes its
+  letter from the main bound; `T`/`U` only when nearly unbound.
 
 ### Tests (T1-T9), Rust-flavored
 
@@ -271,6 +370,9 @@ Adapted from `clean-code-skills` to Rust. Use the letter IDs in reports.
 - Prefer `test-arrange-act-assert`, `test-descriptive-names`,
   `test-should-panic`, `test-cfg-test-module` from rust-skills.
 - GPUI tests: use executor timers and `run_until_parked`.
+- `google-assert-context`: an assertion whose format string only restates the
+  condition, or which has none where the failure would not explain itself. Fix:
+  say why it should hold and log the value that broke it.
 
 ## 5. GPUI and architecture smells (P1/P2)
 
@@ -299,6 +401,12 @@ From `docs/src/development/ownership-and-data-flow.md` and `.rules`.
   so it rots).
 - Localizing brand names, shell commands, HTTP headers, or internal/log
   identifiers (do not localize these).
+- `google-doc-comment-kind`: `///` / `//!` for an item or module, `//` for an
+  implementation note. A `///` that repeats the signature is `C3`; a `TODO` a
+  user of the API would not care about stays `//`.
+- `google-doc-panic`: a function that panics on malformed input without a
+  `# Panics` section. `MEM-DOC` already requires the `// SAFETY:` invariant on
+  an `unsafe fn`; this is the safe-function counterpart.
 - Docs changes: `docs/AGENTS.md` is authoritative. Run `script/prettier` (the
   same script `cargo xtask check docs` runs) and do not hotlink `zed.dev`
   images.
@@ -375,6 +483,25 @@ rg -n 'let _ = ' crates/<crate>/src --glob '*.rs'
 rg -n 'cx\.(spawn|background_spawn)' crates/<crate>/src --glob '*.rs'
 rg -n 'smol::Timer::after|std::process::Command|from_reader' crates/<crate>/src --glob '*.rs'
 git ls-files '**/mod.rs'
+```
+
+Baseline leads (sections 3-4 review-only bullets; read the code before
+reporting):
+
+```sh
+# Z-GLOB: glob imports; `use super::*;` in a test module is permitted, and the
+# two prelude modules predate the rule
+rg -n '^\s*(pub )?use [a-z_0-9:]+::\*;' crates/<crate>/src --glob '*.rs' |
+  rg -v 'use super::\*'
+# Z-EXPECT: `#[allow]` where `#[expect]` belongs
+rg -n '#\[allow\(' crates/<crate>/src --glob '*.rs'
+# google-catch-unwind / google-no-main-hook
+rg -n 'catch_unwind|#\[ctor' crates/<crate>/src --glob '*.rs'
+# google-rustfmt-skip, google-explicit-types
+rg -n 'rustfmt::skip' crates/<crate>/src --glob '*.rs'
+rg -n '\.into\(\)|\.parse\(\)' crates/<crate>/src --glob '*.rs'
+# google-must-use: sites already carrying the attribute, for comparison
+rg -n '#\[must_use\]' crates/<crate>/src --glob '*.rs' | wc -l
 ```
 
 Unsafe surface inventory (section 2 leads):
@@ -523,6 +650,11 @@ clean, and do not commit the reverted state.
 - `rust-skills` (265 Rust rules) — https://github.com/leonardomso/rust-skills.
 - `rust-course` (Rust 语言圣经, naming and idiomatic conventions) —
   https://github.com/sunface/rust-course.
+- Google Rust Style Guide — https://google.github.io/styleguide/rustguide.html,
+  checked 2026-11-28. Sections 3 and 4 use it as a review checklist only, and
+  `docs/src/development/coding-standards.md` records what ZZZ adopted, altered,
+  and rejected from it. The page carries no publication date, so re-read it
+  before quoting a rule from it.
 
 ### Memory-safety sources (section 2)
 
