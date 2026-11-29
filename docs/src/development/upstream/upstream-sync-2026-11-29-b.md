@@ -16,52 +16,52 @@ description: Selective Zed upstream sync, thirty-one commits after dc1a4bfd05.
 - Remaining after this batch: 0
 
 This batch closes the window opened by batch I. Most of it is editor and
-dev-container work. Six commits are rejected: the agent subagent card, TCP
-debugging for dev containers, the macOS display-link rewrite, the livekit
-pixel pool, the text highlight cache cycle, and the hosted Claude model
-docs. Each needs either a crate this tree does not carry
-(`livekit_client`), a prerequisite refactor it does not carry
-(`RemoteCommand`/`build_stdio_command`, `resolved_settings` in
-`language::Buffer`, the `CAMetalDisplayLink`-free display-link split), or a
-surface the philosophy removes (hosted models).
+dev-container work. Five commits are rejected: the agent subagent card, TCP
+debugging for dev containers, the livekit pixel pool, the text highlight
+cache cycle, and the hosted Claude model docs. Each needs either a crate
+this tree does not carry (`livekit_client`), a prerequisite refactor it does
+not carry (`RemoteCommand`/`build_stdio_command`, `resolved_settings` in
+`language::Buffer`), or a surface the philosophy removes (hosted models).
+The macOS display-link rewrite was first rejected as unverifiable on a Linux
+host and is absorbed as a port once checked against the macOS target.
 
 ## Decisions
 
-| Upstream   | Class | Local commit | Disposition                                                                                                                                            |
-| ---------- | ----- | ------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| 6ba65ce3be | A     | --           | Already equivalent: `Cargo.lock` already resolves `crash-handler` 0.8.1.                                                                               |
-| 8aeb64f744 | B     | 498e2a079e   | Reads `readonly` mounts from `devcontainer.json`. Payload below.                                                                                       |
-| a3ce8d5e88 | A     | 2fb872aae9   | Replaces from the editor while buffer search is open. Test uses `Deploy::find`.                                                                        |
-| fd0b7732b8 | B     | fa6a6392ae   | Aligns the project search query text with its filter inputs. Payload below.                                                                            |
-| e4fa164225 | B     | a152ab78c4   | Keeps FIFOs from stalling the scanner and git jobs. Payload below.                                                                                     |
-| 8202394e98 | A     | 2aaa50a040   | Finds the first differing byte in `RelPath::cmp` with XOR. Clean pick.                                                                                 |
-| bbde02be43 | A     | 4058c22d75   | Selects one line on triple-click in markdown code blocks. Clean pick.                                                                                  |
-| 9727b5a7f6 | A     | 231854be06   | Chowns only the user when uploading the dev container server. Clean pick.                                                                              |
-| 03a874000c | B     | 40c5f2d1f5   | Falls back to the process environment for `localEnv`. Payload below.                                                                                   |
-| be8084623b | B     | b8ce49840b   | Supports array and numeric dev container feature options. Payload below.                                                                               |
-| a0e666ae93 | A     | a47c1d65b9   | Shows the yank highlight in characterwise visual mode. Clean pick.                                                                                     |
-| 961ac220b8 | B     | 67864bb56f   | Applies the default outline depth to outlines loaded later. Payload below.                                                                             |
-| 150c2aaeca | B     | 6abe1a7acb   | Resolves scrollbar cursors only when they are needed. Payload below.                                                                                   |
-| 46375fbf64 | A     | 5a30034182   | Scales X11 file drop positions to logical pixels. Clean pick.                                                                                          |
-| b47d928833 | C     | --           | Fixes the agent_ui subagent card; `conversation_view/subagent_card.rs` and the subagent outcome plumbing are absent.                                   |
-| ae31872139 | B     | e25ff4db19   | Stops tracking one proxy pid per dev container connection. Payload below.                                                                              |
-| ed8dc1b6ca | C     | --           | Fixes TCP-based debugging in dev containers; needs `RemoteCommand` and `RemoteConnection::build_stdio_command`, which this tree does not carry.        |
-| da3a274033 | C     | --           | Replaces `CAMetalDisplayLink` with `CADisplayLink` on macOS. Fifteen conflict regions in `gpui_macos/src/window.rs`; macOS-only and unverifiable here. |
-| e5f67788a8 | B     | c3e12455c3   | Uploads dev container files as the remote user. Payload below.                                                                                         |
-| 72bad71c41 | A     | c1b800d8ee   | Builds one multibuffer snapshot per multi-cursor edit. Clean pick.                                                                                     |
-| 11e4141daa | B     | 7fdccea194   | Stops asking every cursor about wrap-in-tag and range formatting. Payload below.                                                                       |
-| 8795f8f3b0 | A     | 4ea926037c   | Refreshes the Pyrefly guide. Clean pick.                                                                                                               |
-| d1db0e7288 | A     | e93c3c492d   | Computes sort-lines keys once per line. Clean pick.                                                                                                    |
-| 82f4d197c8 | B     | 6bd432b986   | Removes the unused `PathEntry::is_ignored`. Manual edit; the pick was unmergeable.                                                                     |
-| b0aa2a9a41 | B     | bd2d5470e1   | Syncs git blame once per buffer in `blame_for_rows`. Payload below.                                                                                    |
-| 0f009536a0 | C     | --           | Breaks the reference cycle in the text highlight cache; `highlight_cache.rs` and `HighlightCache`/`resolved` plumbing are absent.                      |
-| ec7624f165 | B     | f569507470   | Tracks jsx auto close per buffer instead of rescanning. Payload below.                                                                                 |
-| f99301cdff | C     | --           | Reuses the livekit pixel buffer pool; `crates/livekit_client` is absent.                                                                               |
-| cd848a6671 | C     | --           | Updates hosted Claude model references; `docs/src/account/` is absent and hosted models are a removed surface.                                         |
-| 1ee5d079e0 | B     | 2c1bf87fb4   | Stops panicking when removing the first settings array element. Payload below.                                                                         |
-| 9fa23a0cf0 | B     | bbd2e9073f   | Maps column-zero points and empty ranges directly. Payload below.                                                                                      |
+| Upstream   | Class | Local commit | Disposition                                                                                                                                     |
+| ---------- | ----- | ------------ | ----------------------------------------------------------------------------------------------------------------------------------------------- |
+| 6ba65ce3be | A     | --           | Already equivalent: `Cargo.lock` already resolves `crash-handler` 0.8.1.                                                                        |
+| 8aeb64f744 | B     | 498e2a079e   | Reads `readonly` mounts from `devcontainer.json`. Payload below.                                                                                |
+| a3ce8d5e88 | A     | 2fb872aae9   | Replaces from the editor while buffer search is open. Test uses `Deploy::find`.                                                                 |
+| fd0b7732b8 | B     | fa6a6392ae   | Aligns the project search query text with its filter inputs. Payload below.                                                                     |
+| e4fa164225 | B     | a152ab78c4   | Keeps FIFOs from stalling the scanner and git jobs. Payload below.                                                                              |
+| 8202394e98 | A     | 2aaa50a040   | Finds the first differing byte in `RelPath::cmp` with XOR. Clean pick.                                                                          |
+| bbde02be43 | A     | 4058c22d75   | Selects one line on triple-click in markdown code blocks. Clean pick.                                                                           |
+| 9727b5a7f6 | A     | 231854be06   | Chowns only the user when uploading the dev container server. Clean pick.                                                                       |
+| 03a874000c | B     | 40c5f2d1f5   | Falls back to the process environment for `localEnv`. Payload below.                                                                            |
+| be8084623b | B     | b8ce49840b   | Supports array and numeric dev container feature options. Payload below.                                                                        |
+| a0e666ae93 | A     | a47c1d65b9   | Shows the yank highlight in characterwise visual mode. Clean pick.                                                                              |
+| 961ac220b8 | B     | 67864bb56f   | Applies the default outline depth to outlines loaded later. Payload below.                                                                      |
+| 150c2aaeca | B     | 6abe1a7acb   | Resolves scrollbar cursors only when they are needed. Payload below.                                                                            |
+| 46375fbf64 | A     | 5a30034182   | Scales X11 file drop positions to logical pixels. Clean pick.                                                                                   |
+| b47d928833 | C     | --           | Fixes the agent_ui subagent card; `conversation_view/subagent_card.rs` and the subagent outcome plumbing are absent.                            |
+| ae31872139 | B     | e25ff4db19   | Stops tracking one proxy pid per dev container connection. Payload below.                                                                       |
+| ed8dc1b6ca | C     | --           | Fixes TCP-based debugging in dev containers; needs `RemoteCommand` and `RemoteConnection::build_stdio_command`, which this tree does not carry. |
+| da3a274033 | B     | 3fdab8b937   | Replaces `CAMetalDisplayLink` with `CADisplayLink` on macOS. Payload below.                                                                     |
+| e5f67788a8 | B     | c3e12455c3   | Uploads dev container files as the remote user. Payload below.                                                                                  |
+| 72bad71c41 | A     | c1b800d8ee   | Builds one multibuffer snapshot per multi-cursor edit. Clean pick.                                                                              |
+| 11e4141daa | B     | 7fdccea194   | Stops asking every cursor about wrap-in-tag and range formatting. Payload below.                                                                |
+| 8795f8f3b0 | A     | 4ea926037c   | Refreshes the Pyrefly guide. Clean pick.                                                                                                        |
+| d1db0e7288 | A     | e93c3c492d   | Computes sort-lines keys once per line. Clean pick.                                                                                             |
+| 82f4d197c8 | B     | 6bd432b986   | Removes the unused `PathEntry::is_ignored`. Manual edit; the pick was unmergeable.                                                              |
+| b0aa2a9a41 | B     | bd2d5470e1   | Syncs git blame once per buffer in `blame_for_rows`. Payload below.                                                                             |
+| 0f009536a0 | C     | --           | Breaks the reference cycle in the text highlight cache; `highlight_cache.rs` and `HighlightCache`/`resolved` plumbing are absent.               |
+| ec7624f165 | B     | f569507470   | Tracks jsx auto close per buffer instead of rescanning. Payload below.                                                                          |
+| f99301cdff | C     | --           | Reuses the livekit pixel buffer pool; `crates/livekit_client` is absent.                                                                        |
+| cd848a6671 | C     | --           | Updates hosted Claude model references; `docs/src/account/` is absent and hosted models are a removed surface.                                  |
+| 1ee5d079e0 | B     | 2c1bf87fb4   | Stops panicking when removing the first settings array element. Payload below.                                                                  |
+| 9fa23a0cf0 | B     | bbd2e9073f   | Maps column-zero points and empty ranges directly. Payload below.                                                                               |
 
-Totals: nine `A` landed, one `A` already equivalent, fifteen `B`, six `C`.
+Totals: nine `A` landed, one `A` already equivalent, sixteen `B`, five `C`.
 
 ## Applied Work
 
@@ -78,11 +78,19 @@ Totals: nine `A` landed, one `A` already equivalent, fifteen `B`, six `C`.
   regions, one of them a spurious several-hundred-line overlap in the test
   module, so the tree was restored and the field removal applied by hand
   instead.
-- `b47d928833`, `ed8dc1b6ca`, `da3a274033`, `0f009536a0`, `f99301cdff` and
-  `cd848a6671` changed no product code. `ed8dc1b6ca` and `da3a274033` were
-  tried with `git cherry-pick -n` first and reverted when the conflicts
-  showed the absent prerequisites; the others are missing files or missing
-  crates.
+- `b47d928833`, `ed8dc1b6ca`, `0f009536a0`, `f99301cdff` and `cd848a6671`
+  changed no product code. `ed8dc1b6ca` was tried with `git cherry-pick -n`
+  first and reverted when the conflicts showed the absent prerequisites; the
+  others are missing files or missing crates.
+- `da3a274033` is a hand port against the macOS target: the dry-run pick
+  produced fifteen conflict regions because this tree has no
+  `gpui_macos/src/display_link.rs` and no `MetalFrames`/`WindowFrameSource`
+  registry, so the `CADisplayLink` wrapper was taken from upstream and the
+  window plumbing rewritten against this tree's single-field `MacWindow`.
+- Two macOS-only defects that blocked checking that port were repaired in
+  their own commit: stale `FontRun` initializers in `gpui_apple`'s
+  `font-kit` tests, and a `clippy::single_match_else` match in
+  `gpui_macos`'s test pasteboard.
 - Three lints in freshly absorbed test and config code were fixed inside the
   commits that introduced them, as `--fixup` commits squashed before the
   report: `Duration::from_mins(10)` for `EXIT_AFTER_UPLOAD_TIMEOUT`, `String::new()`
@@ -232,14 +240,35 @@ rather than a port, and the commit also edits `crates/collab` and
 dry-run pick left five conflicted files and one file recreated from
 upstream; it was reverted.
 
-### da3a274033 — `CADisplayLink` on macOS (C)
+### da3a274033 — `CADisplayLink` on macOS (B)
 
-The rewrite spans `gpui_apple/src/display_link.rs`,
-`gpui_apple/src/metal_renderer.rs` and `gpui_macos/src/window.rs`, and
-deletes `gpui_macos/src/display_link.rs`, which this tree does not track.
-The dry-run pick produced fifteen conflict regions in `window.rs` alone,
-and the whole change is macOS-only, so it can be neither built nor tested
-on this host.
+Retained: macOS 14+ windows were paced by a `CAMetalDisplayLink` on the
+layer, which schedules drawables several refreshes ahead, has to be torn
+down and rebuilt on every synchronous draw and display change, and leaves
+the window frozen when the system misses a display change (the external
+monitor unplugged across sleep case). Frames are now paced by the view's
+`CADisplayLink`: `gpui_apple`'s `MetalFrameSource` becomes `DisplayLink`, a
+`CADisplayLink` wrapper, plus `DisplayLinkFrames`, which pauses the link
+after a tick that neither presented nor asked for another frame.
+`MacWindow` answers `frame_waker` so a frame request resumes a paused link
+without the window lock, `draw` records the present, and
+`handleKeyEquivalent:`/`keyDown:` call `draw_after_input` so a keypress does
+not wait up to a refresh when GPUI has asked for a frame and has not
+presented since the previous tick. The renderer loses `DisplayLinkMode`,
+`set_frame_drawable`, `set_display_link_attached` and
+`is_display_link_attached`, the layer no longer disables the next-drawable
+timeout, and `windowDidChangeScreen:` no longer rebuilds the link, because
+`CADisplayLink` tracks the display itself.
+
+Omitted: upstream's `MetalFrames` wrapper and the `CVDisplayLink` fallback
+registry, since this tree has neither the `gpui_macos/src/display_link.rs`
+module nor a pre-14 path; the link is created once in `MacWindow::open` for
+macOS 14+ instead of through `Rc::new_cyclic`, because the state here is an
+`Arc<Mutex<_>>` whose callback re-enters through the view pointer. This
+tree also has no `PlatformFrameSignal`/`FrameRequestSource` plumbing nor
+`native_views::check_pointer_after_frame`, so frame requests pass
+`RequestFrameOptions::default()` and skip the pointer check, and there is no
+debug-JSON `frame_source` block to extend.
 
 ### e5f67788a8 — uploads as the remote user (B)
 
@@ -383,27 +412,32 @@ Omitted: nothing.
 
 ## Verification
 
-| Check                                             | Result  | Notes                                                                                                |
-| ------------------------------------------------- | ------- | ---------------------------------------------------------------------------------------------------- |
-| `cargo check --locked -p remote --tests`          | PASS    | After the `ae31872139` and `e5f67788a8` ports.                                                       |
-| `cargo test --locked -p remote`                   | PASS    | 41 passed, including `uploads_as_the_remote_user`.                                                   |
-| `cargo test --locked -p dev_container`            | PASS    | 128 passed, covering the `8aeb64f744`, `03a874000c` and `be8084623b` ports.                          |
-| `cargo test --locked -p worktree`                 | PASS    | 106 passed, including the two FIFO tests and the `82f4d197c8` field removal.                         |
-| `cargo test --locked -p util rel_path`            | PASS    | 29 passed, from the `8202394e98` pick.                                                               |
-| `cargo test --locked -p markdown --lib`           | PASS    | 238 passed, from the `bbde02be43` pick.                                                              |
-| `cargo test --locked -p vim`                      | PASS    | 589 passed, including `test_visual_yank_highlight`.                                                  |
-| `cargo test --locked -p outline_panel`            | PASS    | 13 passed, including `test_default_depth_applies_to_outlines_loaded_later`.                          |
-| `cargo test --locked -p editor element::`         | PASS    | 32 passed, from the `150c2aaeca` port.                                                               |
-| `cargo test --locked -p editor wrap_in_tag`       | PASS    | 7 passed, from the `11e4141daa` port.                                                                |
-| `cargo test --locked -p editor format_selections` | PASS    | 5 passed, including `test_format_selections_action_follows_selected_buffer_in_multibuffer`.          |
-| `cargo test --locked -p editor jsx`               | PASS    | 22 passed, including `test_enabled_buffers_follow_multibuffer_changes`.                              |
-| `cargo test --locked -p editor tab_map`           | PASS    | 19 passed, including `test_zero_column_mapping_and_empty_summaries`.                                 |
-| `cargo test --locked -p editor blame`             | PASS    | 7 passed, from the `b0aa2a9a41` port.                                                                |
-| `cargo test --locked -p language syntax_map`      | PASS    | 36 passed, including `test_contains_wrap_characters`.                                                |
-| `cargo test --locked -p settings_json`            | PASS    | 10 passed, including `array_remove_first_element`.                                                   |
-| `cargo check --locked -p gpui_linux`              | PASS    | After the `46375fbf64` pick.                                                                         |
-| `cargo fmt --all -- --check`                      | PASS    |                                                                                                      |
-| `cargo xtask clippy`                              | PASS    | Workspace and manifest passes, plus `future_not_send`, `typos`, `cargo-machete` and `buf`.           |
-| `cargo xtask check all`                           | PASS    | 26 repository checks passed, including `file-size`, `locale-keys`, `gpui-api` and `upstream-ledger`. |
-| `git diff --check main..HEAD`                     | PASS    |                                                                                                      |
-| macOS, Windows and livekit runtime behavior       | NOT RUN | This host is Linux. The rejected `da3a274033` and `f99301cdff` hunks were inspected, not executed.   |
+| Check                                                                                                                    | Result  | Notes                                                                                                                                 |
+| ------------------------------------------------------------------------------------------------------------------------ | ------- | ------------------------------------------------------------------------------------------------------------------------------------- |
+| `cargo check --locked -p remote --tests`                                                                                 | PASS    | After the `ae31872139` and `e5f67788a8` ports.                                                                                        |
+| `cargo test --locked -p remote`                                                                                          | PASS    | 41 passed, including `uploads_as_the_remote_user`.                                                                                    |
+| `cargo test --locked -p dev_container`                                                                                   | PASS    | 128 passed, covering the `8aeb64f744`, `03a874000c` and `be8084623b` ports.                                                           |
+| `cargo test --locked -p worktree`                                                                                        | PASS    | 106 passed, including the two FIFO tests and the `82f4d197c8` field removal.                                                          |
+| `cargo test --locked -p util rel_path`                                                                                   | PASS    | 29 passed, from the `8202394e98` pick.                                                                                                |
+| `cargo test --locked -p markdown --lib`                                                                                  | PASS    | 238 passed, from the `bbde02be43` pick.                                                                                               |
+| `cargo test --locked -p vim`                                                                                             | PASS    | 589 passed, including `test_visual_yank_highlight`.                                                                                   |
+| `cargo test --locked -p outline_panel`                                                                                   | PASS    | 13 passed, including `test_default_depth_applies_to_outlines_loaded_later`.                                                           |
+| `cargo test --locked -p editor element::`                                                                                | PASS    | 32 passed, from the `150c2aaeca` port.                                                                                                |
+| `cargo test --locked -p editor wrap_in_tag`                                                                              | PASS    | 7 passed, from the `11e4141daa` port.                                                                                                 |
+| `cargo test --locked -p editor format_selections`                                                                        | PASS    | 5 passed, including `test_format_selections_action_follows_selected_buffer_in_multibuffer`.                                           |
+| `cargo test --locked -p editor jsx`                                                                                      | PASS    | 22 passed, including `test_enabled_buffers_follow_multibuffer_changes`.                                                               |
+| `cargo test --locked -p editor tab_map`                                                                                  | PASS    | 19 passed, including `test_zero_column_mapping_and_empty_summaries`.                                                                  |
+| `cargo test --locked -p editor blame`                                                                                    | PASS    | 7 passed, from the `b0aa2a9a41` port.                                                                                                 |
+| `cargo test --locked -p language syntax_map`                                                                             | PASS    | 36 passed, including `test_contains_wrap_characters`.                                                                                 |
+| `cargo test --locked -p settings_json`                                                                                   | PASS    | 10 passed, including `array_remove_first_element`.                                                                                    |
+| `cargo check --locked -p gpui_linux`                                                                                     | PASS    | After the `46375fbf64` pick.                                                                                                          |
+| `cargo fmt --all -- --check`                                                                                             | PASS    |                                                                                                                                       |
+| `cargo xtask clippy`                                                                                                     | PASS    | Workspace and manifest passes, plus `future_not_send`, `typos`, `cargo-machete` and `buf`.                                            |
+| `cargo xtask check all`                                                                                                  | PASS    | 26 repository checks passed, including `file-size`, `locale-keys`, `gpui-api` and `upstream-ledger`.                                  |
+| `git diff --check main..HEAD`                                                                                            | PASS    |                                                                                                                                       |
+| `cargo check --target aarch64-apple-darwin -p gpui`                                                                      | PASS    | Type-checks the `da3a274033` port through the `gpui` facade.                                                                          |
+| `cargo check --target aarch64-apple-darwin -p gpui_apple -p gpui_macos --tests`                                          | PASS    | Includes the new `FrameDemand` tests in `gpui_apple/src/display_link.rs`.                                                             |
+| `cargo check --target aarch64-apple-ios -p gpui_apple`                                                                   | PASS    | The `CADisplayLink` wrapper also builds for iOS.                                                                                      |
+| `cargo clippy --target aarch64-apple-darwin -p gpui_apple -p gpui_macos --all-features --all-targets -- --deny warnings` | PASS    | After the macOS-only test repairs recorded above.                                                                                     |
+| `cargo check --locked -p gpui`                                                                                           | PASS    | Host build, so the dependency and feature changes do not affect Linux.                                                                |
+| macOS, Windows and livekit runtime behavior                                                                              | NOT RUN | This host is Linux. The `da3a274033` port was type-checked and linted, never executed on Apple hardware; `f99301cdff` stays rejected. |

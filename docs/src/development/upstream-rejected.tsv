@@ -810,7 +810,6 @@ d89e9c21	C	philosophy	Native agent elicitation tool-call IDs.	upstream-sync-2026
 d9089f4eac	C	absent-api	Re-renders spinner labels by glyph change; needs `Animation::with_steps`, which local `Animation` does not have.	upstream-sync-2026-11-26.md
 d93bf74085	C	unisolatable	Renders ACP subagents as inline cards through a new `subagent_card.rs` and v2 session updates; the local conversation view loads subagents as separate threads, so the card layout is unisolatable.	upstream-sync-2026-10-27.md
 d9e1c024	C	absent-api	Long-press tooltips need absent `LongPressEvent` / `GestureTuning` GPUI APIs.	upstream-sync-2026-09-18.md
-da3a274033	C	diverged	Replaces `CAMetalDisplayLink` with `CADisplayLink` on macOS. Fifteen conflict regions in `gpui_macos/src/window.rs`; macOS-only and unverifiable here.	upstream-sync-2026-11-29-b.md
 da5921d6ba	C	untriaged	Requires the ACP v2 session-state and usage-generation architecture that ZZZ does not carry.	upstream-sync-2026-10-20.md
 db10a8dd	C	unisolatable	`GlobalWatcher` testability rewrite spans MultiWorkspace and a later OsWatcher replacement.	upstream-sync-2026-09-17.md
 db1de83a2c	C	unisolatable	Scopes message IDs by message kind under the v2 rewrite.	upstream-sync-2026-10-13.md
