@@ -43,13 +43,12 @@ impl Pasteboard {
         let name = NSString::from_str(&format!("zzz-test-pasteboard-{}", uuid::Uuid::new_v4()));
         let pasteboard: Option<Retained<NSPasteboard>> =
             unsafe { msg_send![class!(NSPasteboard), pasteboardWithName: &*name] };
-        match pasteboard {
-            Some(pasteboard) => Self::new(pasteboard),
-            None => {
-                let pasteboard: Retained<NSPasteboard> =
-                    unsafe { msg_send![class!(NSPasteboard), generalPasteboard] };
-                Self::new(pasteboard)
-            }
+        if let Some(pasteboard) = pasteboard {
+            Self::new(pasteboard)
+        } else {
+            let pasteboard: Retained<NSPasteboard> =
+                unsafe { msg_send![class!(NSPasteboard), generalPasteboard] };
+            Self::new(pasteboard)
         }
     }
 
