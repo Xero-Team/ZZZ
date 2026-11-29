@@ -75,6 +75,7 @@ objc2-app-kit = { workspace = true, features = [
     "NSVisualEffectView",
     "NSWindow",
     "NSWorkspace",
+    "objc2-quartz-core",
     "objc2-uniform-type-identifiers",
 ] }
 objc2-core-graphics = { workspace = true, features = ["CGColor", "objc2"] }
@@ -95,7 +96,6 @@ objc2-foundation = { workspace = true, features = [
     "NSUndoManager",
     "NSValue",
 ] }
-objc2-quartz-core.workspace = true
 objc2-screen-capture-kit = { workspace = true, optional = true }
 parking_lot.workspace = true
 raw-window-handle.workspace = true

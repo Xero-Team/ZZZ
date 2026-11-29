@@ -22,7 +22,7 @@ mod text_system;
 use objc2::MainThreadMarker;
 
 pub use dispatcher::AppleDispatcher;
-pub use display_link::MetalFrameSource;
+pub use display_link::DisplayLinkFrames;
 #[cfg(feature = "font-kit")]
 pub use text_system::AppleTextSystem;
 

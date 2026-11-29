@@ -1,8 +1,8 @@
 use crate::{
-    BoolExt, MacDisplay, MetalFrameSource, NSRange, NSStringExt, TISCopyCurrentKeyboardInputSource,
-    TISGetInputSourceProperty, events::platform_input_from_native,
-    kTISPropertyInputSourceIsASCIICapable, kTISPropertyInputSourceType, kTISTypeKeyboardInputMode,
-    ns_string, renderer,
+    BoolExt, DisplayLinkFrames, MacDisplay, NSRange, NSStringExt,
+    TISCopyCurrentKeyboardInputSource, TISGetInputSourceProperty,
+    events::platform_input_from_native, kTISPropertyInputSourceIsASCIICapable,
+    kTISPropertyInputSourceType, kTISTypeKeyboardInputMode, ns_string, renderer,
 };
 #[cfg(any(test, feature = "test-support"))]
 use anyhow::Result;
@@ -43,7 +43,6 @@ use objc2_foundation::{
     NSInteger, NSNotFound, NSOperatingSystemVersion, NSPoint, NSPoint as Objc2NSPoint, NSRect,
     NSRect as Objc2NSRect, NSSize, NSUInteger,
 };
-use objc2_quartz_core::CAMetalDisplayLinkUpdate;
 use parking_lot::Mutex;
 use raw_window_handle as rwh;
 use smallvec::SmallVec;
@@ -613,7 +612,7 @@ struct MacWindowState {
     background_appearance: WindowBackgroundAppearance,
     cursor_style: CursorStyle,
     cursor_visible: Arc<AtomicBool>,
-    frame_source: Option<MetalFrameSource>,
+    frame_source: Option<Rc<DisplayLinkFrames>>,
     renderer: renderer::Renderer,
     request_frame_callback: Option<Box<dyn FnMut(RequestFrameOptions)>>,
     event_callback: Option<Box<dyn FnMut(PlatformInput) -> gpui::DispatchEventResult>>,
@@ -776,40 +775,26 @@ impl MacWindowState {
         }
     }
 
+    /// The view's `CADisplayLink` is created once when the window opens and is
+    /// only paused or resumed afterwards, so a visible window never rebuilds it.
     fn start_display_link(&mut self) {
-        self.stop_display_link();
         let occlusion_state: NSWindowOcclusionState =
             unsafe { msg_send![self.native_window, occlusionState] };
         if !occlusion_state.contains(NSWindowOcclusionState::Visible) {
+            self.stop_display_link();
             return;
         }
-        let Some(layer) = self.renderer.layer() else {
-            return;
-        };
-        let Some(main_thread) = crate::main_thread_marker() else {
-            log::error!("macOS display links must be started from the main thread");
-            return;
-        };
-        let view = self.native_view.as_ptr().cast::<c_void>();
-        let source = MetalFrameSource::new(&layer, main_thread, move |update| {
-            metal_frame(view, update);
-        });
-        match source {
-            Some(source) => {
-                self.frame_source = Some(source);
-                self.renderer.set_display_link_attached(true);
-            }
-            None => {
-                // `CAMetalDisplayLink` is unavailable before macOS 14, where the
-                // window draws on demand instead of following the display.
-                log::info!("CAMetalDisplayLink is unavailable; frames are drawn on demand");
-            }
+        match &self.frame_source {
+            Some(frames) => frames.resume(),
+            // Before macOS 14 the window draws on demand instead of following
+            // the display.
+            None => log::info!("CADisplayLink is unavailable; frames are drawn on demand"),
         }
     }
 
     fn stop_display_link(&mut self) {
-        if self.frame_source.take().is_some() {
-            self.renderer.set_display_link_attached(false);
+        if let Some(frames) = &self.frame_source {
+            frames.stop();
         }
     }
 
@@ -1048,18 +1033,41 @@ impl MacWindow {
             let native_view: *mut AnyObject = msg_send![VIEW_CLASS, alloc];
             let native_view: *mut AnyObject = msg_send![native_view, initWithFrame: content_bounds];
             assert!(!native_view.is_null());
+            let native_view_ptr = NonNull::new_unchecked(native_view);
+            let frame_source = is_macos_version_at_least(NSOperatingSystemVersion {
+                majorVersion: 14,
+                minorVersion: 0,
+                patchVersion: 0,
+            })
+            .then(|| {
+                let main_thread =
+                    crate::main_thread_marker().expect("macOS windows open on the main thread");
+                Rc::new(DisplayLinkFrames::new(
+                    main_thread,
+                    |target, selector| {
+                        // SAFETY: `native_view_ptr` is a live `GPUIView`
+                        // (`NSView` subclass), and `DisplayLinkFrames` supplies
+                        // a target implementing `selector`.
+                        native_view_ptr
+                            .cast::<NSView>()
+                            .as_ref()
+                            .displayLinkWithTarget_selector(target, selector)
+                    },
+                    move || display_link_frame(native_view.cast::<c_void>()),
+                ))
+            });
 
             let mut window = Self(Arc::new(Mutex::new(MacWindowState {
                 handle,
                 foreground_executor,
                 background_executor,
                 native_window,
-                native_view: NonNull::new_unchecked(native_view),
+                native_view: native_view_ptr,
                 blurred_view: None,
                 background_appearance: WindowBackgroundAppearance::Opaque,
                 cursor_style: CursorStyle::Arrow,
                 cursor_visible,
-                frame_source: None,
+                frame_source,
                 renderer: renderer::new_renderer(renderer_context, false, use_display_p3)?,
                 request_frame_callback: None,
                 event_callback: None,
@@ -1522,6 +1530,17 @@ impl gpui::WindowHost for MacWindow {
         self.0.as_ref().lock().request_frame_callback = Some(callback);
     }
 
+    /// Wakes the view's display link without holding the window lock, so GPUI
+    /// can resume a paused link from any frame request.
+    fn frame_waker(&self) -> Option<Rc<dyn Fn()>> {
+        let frames = Rc::downgrade(self.0.lock().frame_source.as_ref()?);
+        Some(Rc::new(move || {
+            if let Some(frames) = frames.upgrade() {
+                frames.wake();
+            }
+        }))
+    }
+
     fn bounds(&self) -> Bounds<Pixels> {
         self.0.as_ref().lock().bounds()
     }
@@ -1865,6 +1884,9 @@ impl gpui::SystemServices for MacWindow {
 impl gpui::PlatformRenderTarget for MacWindow {
     fn draw(&self, scene: &gpui::Scene) -> bool {
         let mut this = self.0.lock();
+        if let Some(frames) = &this.frame_source {
+            frames.did_present();
+        }
         this.renderer.draw(scene);
         true
     }
@@ -2372,11 +2394,17 @@ extern "C-unwind" fn handle_key_equivalent(
     _: Sel,
     native_event: *mut AnyObject,
 ) -> Bool {
-    handle_key_event(this, native_event, true)
+    let handled = handle_key_event(this, native_event, true);
+    // A handled key equivalent never reaches `keyDown:`, so draw for it here.
+    if handled.as_bool() {
+        draw_after_input(this);
+    }
+    handled
 }
 
 extern "C-unwind" fn handle_key_down(this: &AnyObject, _: Sel, native_event: *mut AnyObject) {
     handle_key_event(this, native_event, false);
+    draw_after_input(this);
 }
 
 extern "C-unwind" fn handle_key_up(this: &AnyObject, _: Sel, native_event: *mut AnyObject) {
@@ -2868,10 +2896,9 @@ fn update_window_scale_factor(window_state: &Arc<Mutex<MacWindowState>>) {
 }
 
 extern "C-unwind" fn window_did_change_screen(this: &AnyObject, _: Sel, _: *mut AnyObject) {
+    // `CADisplayLink` follows the window's display itself, so the link is
+    // neither paused nor rebuilt here the way `CAMetalDisplayLink` needed.
     let window_state = unsafe { get_window_state(this) };
-    let mut lock = window_state.as_ref().lock();
-    lock.start_display_link();
-    drop(lock);
     update_window_scale_factor(&window_state);
 }
 
@@ -3067,22 +3094,46 @@ extern "C-unwind" fn display_layer(this: &AnyObject, _: Sel, _: *mut AnyObject) 
     }
 }
 
-extern "C-unwind" fn metal_frame(view: *mut c_void, update: &CAMetalDisplayLinkUpdate) {
+extern "C-unwind" fn display_link_frame(view: *mut c_void) {
     let view = view.cast::<AnyObject>();
     let window_state = unsafe { get_window_state(&*view) };
     let mut lock = window_state.lock();
 
+    let Some(frames) = lock.frame_source.clone() else {
+        return;
+    };
     let Some(mut callback) = lock.request_frame_callback.take() else {
         return;
     };
-    lock.renderer.set_frame_drawable(Some(update.drawable()));
     drop(lock);
+    frames.begin_frame();
     callback(Default::default());
+    window_state.lock().request_frame_callback = Some(callback);
+    // GPUI pauses the link when a tick neither presented nor asked for another
+    // frame, so an idle window receives no further ticks.
+    frames.end_frame();
+}
+
+/// Draws immediately after a key press instead of waiting up to a full refresh
+/// for the next `CADisplayLink` tick, as long as GPUI has not already presented
+/// since the previous tick.
+fn draw_after_input(this: &AnyObject) {
+    let window_state = unsafe { get_window_state(this) };
     let mut lock = window_state.lock();
-    lock.request_frame_callback = Some(callback);
-    // A frame that drew and presented consumes its drawable; dropping the
-    // reference lets the link hand it out again.
-    lock.renderer.set_frame_drawable(None);
+
+    let Some(frames) = lock.frame_source.clone() else {
+        return;
+    };
+    if !frames.has_pending_wake() || !frames.can_draw_early() {
+        return;
+    }
+    let Some(mut callback) = lock.request_frame_callback.take() else {
+        return;
+    };
+    drop(lock);
+    frames.clear_pending_wake();
+    callback(Default::default());
+    window_state.lock().request_frame_callback = Some(callback);
 }
 
 extern "C-unwind" fn valid_attributes_for_marked_text(_: &AnyObject, _: Sel) -> *mut AnyObject {

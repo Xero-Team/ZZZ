@@ -44,7 +44,7 @@ use std::{ffi::CStr, ops::Range};
 pub(crate) use display::*;
 #[cfg(feature = "font-kit")]
 pub(crate) use gpui_apple::AppleTextSystem;
-pub(crate) use gpui_apple::{AppleDispatcher, MetalFrameSource, main_thread_marker};
+pub(crate) use gpui_apple::{AppleDispatcher, DisplayLinkFrames, main_thread_marker};
 pub(crate) use keyboard::*;
 pub(crate) use platform::*;
 pub(crate) use window::*;
