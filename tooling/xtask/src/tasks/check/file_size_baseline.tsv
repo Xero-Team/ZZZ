@@ -132,7 +132,7 @@ crates/git_ui/src/worktree_picker.rs	2266
 crates/git_ui/src/worktree_service.rs	1648
 crates/go_to_line/src/go_to_line.rs	1179
 crates/gpui_apple/src/metal_renderer.rs	1948
-crates/gpui_apple/src/text_system.rs	1327
+crates/gpui_apple/src/text_system.rs	1338
 crates/gpui_ios/src/ios/text_input.rs	1109
 crates/gpui_ios/src/ios/window.rs	1124
 crates/gpui_linux/src/linux/platform.rs	1289
@@ -143,7 +143,7 @@ crates/gpui_linux/src/linux/x11/clipboard.rs	1250
 crates/gpui_linux/src/linux/x11/window.rs	2128
 crates/gpui_macos/src/keyboard.rs	1509
 crates/gpui_macos/src/platform.rs	1817
-crates/gpui_macos/src/window.rs	3715
+crates/gpui_macos/src/window.rs	3766
 crates/gpui_macros/src/styles.rs	1462
 crates/gpui/src/app/context.rs	881
 crates/gpui/src/app/entity_map.rs	1401
