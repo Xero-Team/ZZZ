@@ -317,6 +317,13 @@ async fn test_stage_binary_file_from_vfs_uses_bounded_chunks(_cx: &mut TestAppCo
     assert!(!path.exists());
 }
 
+#[cfg(unix)]
+use std::{
+    fs::OpenOptions,
+    sync::mpsc::{self, RecvTimeoutError},
+    time::Duration,
+};
+
 #[gpui::test]
 async fn test_traversal(cx: &mut TestAppContext) {
     init_test(cx);
@@ -5787,6 +5794,129 @@ fn drain_git_repo_updates(events: &mut futures::channel::mpsc::UnboundedReceiver
         }
     }
     found
+}
+
+#[cfg(unix)]
+#[gpui::test]
+async fn test_real_fs_scan_does_not_block_on_special_git_files(cx: &mut TestAppContext) {
+    cx.executor().allow_parking();
+    init_test(cx);
+
+    let temp_root = TempTree::new(json!({
+        "commondir_gitdir": {},
+        "project": {
+            "commondir_checkout": {},
+            "nested": {
+                "a.rs": "",
+            },
+            "src": {
+                "b.rs": "",
+            },
+        },
+    }));
+    let project_root = temp_root.path().join("project");
+    let commondir_gitdir = temp_root.path().join("commondir_gitdir");
+    let fifo_with_writer = project_root.join("src").join(GITIGNORE);
+    let fifos = [
+        project_root.join("nested").join(DOT_GIT),
+        commondir_gitdir.join("commondir"),
+        fifo_with_writer.clone(),
+    ];
+    for fifo in &fifos {
+        let status = util::command::new_command("mkfifo")
+            .arg(fifo)
+            .status()
+            .await
+            .unwrap();
+        assert!(status.success(), "mkfifo {fifo:?} failed");
+    }
+    std::fs::write(
+        project_root.join("commondir_checkout").join(DOT_GIT),
+        format!("gitdir: {}\n", commondir_gitdir.display()),
+    )
+    .unwrap();
+    let fifo_writer = OpenOptions::new()
+        .read(true)
+        .write(true)
+        .open(&fifo_with_writer)
+        .unwrap();
+
+    // The scan must finish while the `.gitignore` FIFO still has a writer, so a
+    // blocked scan shows up as a timeout here rather than as a hang.
+    let (scan_finished_tx, scan_finished_rx) = mpsc::channel::<()>();
+    let fifo_releaser = std::thread::spawn(move || {
+        if scan_finished_rx.recv_timeout(Duration::from_secs(10)) != Err(RecvTimeoutError::Timeout)
+        {
+            return false;
+        }
+        drop(fifo_writer);
+        while scan_finished_rx.recv_timeout(Duration::from_millis(1))
+            == Err(RecvTimeoutError::Timeout)
+        {
+            for fifo in &fifos {
+                OpenOptions::new()
+                    .read(true)
+                    .write(true)
+                    .open(fifo)
+                    .log_err();
+            }
+        }
+        true
+    });
+
+    let fs = RealFs::new(None, cx.executor());
+    let fs: Arc<dyn Fs> = Arc::new(fs);
+    let tree = Worktree::local(
+        project_root.as_path(),
+        true,
+        fs.clone(),
+        Default::default(),
+        true,
+        WorktreeId::from_proto(0),
+        &mut cx.to_async(),
+    )
+    .await
+    .unwrap();
+    cx.read(|cx| tree.read(cx).as_local().unwrap().scan_complete())
+        .await;
+    let mut confirmed_common_dirs = Vec::new();
+    for checkout in ["commondir_checkout", "nested"] {
+        confirmed_common_dirs.push(
+            worktree::discover_root_repo_common_dir(&project_root.join(checkout), fs.as_ref())
+                .await
+                .map(|common_dir| common_dir.ends_with("commondir_gitdir")),
+        );
+    }
+    drop(scan_finished_tx);
+    let scanner_blocked = fifo_releaser.join().unwrap();
+
+    tree.read_with(cx, |tree, _| {
+        assert_eq!(
+            (
+                tree.entries(true, 0)
+                    .map(|entry| entry.path.as_ref())
+                    .collect::<Vec<_>>(),
+                confirmed_common_dirs,
+                scanner_blocked,
+            ),
+            (
+                vec![
+                    rel_path(""),
+                    rel_path("commondir_checkout"),
+                    rel_path("nested"),
+                    rel_path("nested/a.rs"),
+                    rel_path("src"),
+                    rel_path("src/.gitignore"),
+                    rel_path("src/b.rs"),
+                ],
+                // The linked checkout resolves its commondir without reading the
+                // FIFO; the `nested` checkout's `.git` is a FIFO, so it resolves
+                // to its own `.git` path instead of a repository directory.
+                vec![Some(true), Some(false)],
+                false,
+            )
+        );
+    });
 }
 
 fn init_test(cx: &mut gpui::TestAppContext) {
