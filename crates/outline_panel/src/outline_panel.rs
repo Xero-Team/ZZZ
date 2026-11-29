@@ -3465,8 +3465,16 @@ impl OutlinePanel {
 
                     outline_panel
                         .update_in(cx, |outline_panel, window, cx| {
-                            let pending_default_depth =
-                                outline_panel.pending_default_expansion_depth.take();
+                            // The first fetch at startup can come back empty while the
+                            // buffer's language is still loading, and again before LSP
+                            // document symbols arrive. Consuming the pending depth there
+                            // would drop it, so it stays pending until a fetch returns
+                            // outlines.
+                            let pending_default_depth = if fetched_outlines.is_empty() {
+                                None
+                            } else {
+                                outline_panel.pending_default_expansion_depth.take()
+                            };
 
                             let debounce =
                                 if first_update.fetch_and(false, atomic::Ordering::AcqRel) {
@@ -7109,6 +7117,95 @@ outline: struct OutlineEntryExcerpt
             let line_end = multi_buffer_snapshot.clip_point(language::Point::new(selection.end.row, u32::MAX), language::Bias::Right);
             multi_buffer_snapshot.text_for_range(line_start..line_end).collect::<String>().trim().to_owned()
         })
+    }
+
+    #[gpui::test]
+    async fn test_default_depth_applies_to_outlines_loaded_later(cx: &mut TestAppContext) {
+        init_test(cx);
+        cx.update(|cx| {
+            settings::SettingsStore::update_global(
+                cx,
+                |store: &mut settings::SettingsStore, cx| {
+                    store.update_user_settings(cx, |settings| {
+                        settings
+                            .outline_panel
+                            .get_or_insert_default()
+                            .expand_outlines_with_depth = Some(0);
+                    });
+                },
+            );
+        });
+
+        let fs = FakeFs::new(cx.background_executor.clone());
+        fs.insert_tree(
+            path!("/test"),
+            json!({"src": {"one.rs": "mod alpha {\n    fn a() {}\n}\n"}}),
+        )
+        .await;
+
+        let project = Project::test(fs.clone(), [path!("/test").as_ref()], cx).await;
+        let (window, workspace) = add_outline_panel(&project, cx).await;
+        let cx = &mut VisualTestContext::from_window(window.into(), cx);
+        let outline_panel = outline_panel(&workspace, cx);
+        outline_panel.update_in(cx, |outline_panel, window, cx| {
+            outline_panel.set_active(true, window, cx)
+        });
+
+        workspace
+            .update_in(cx, |workspace, window, cx| {
+                workspace.open_abs_path(
+                    PathBuf::from("/test/src/one.rs"),
+                    OpenOptions {
+                        visible: Some(OpenVisible::All),
+                        ..Default::default()
+                    },
+                    window,
+                    cx,
+                )
+            })
+            .await
+            .unwrap();
+
+        cx.executor()
+            .advance_clock(UPDATE_DEBOUNCE + Duration::from_millis(500));
+        cx.run_until_parked();
+
+        // The buffer has no language yet, so this fetch returns no outlines and
+        // must leave the pending default depth in place.
+        outline_panel.update_in(cx, |panel, window, cx| {
+            panel.update_non_fs_items(window, cx);
+            panel.update_cached_entries(Some(UPDATE_DEBOUNCE), window, cx);
+        });
+        cx.executor()
+            .advance_clock(UPDATE_DEBOUNCE + Duration::from_millis(500));
+        cx.run_until_parked();
+
+        project.read_with(cx, |project, _| project.languages().add(rust_lang()));
+        cx.executor()
+            .advance_clock(UPDATE_DEBOUNCE + Duration::from_millis(500));
+        cx.run_until_parked();
+        outline_panel.update_in(cx, |panel, window, cx| {
+            panel.update_non_fs_items(window, cx);
+            panel.update_cached_entries(Some(UPDATE_DEBOUNCE), window, cx);
+        });
+        cx.executor()
+            .advance_clock(UPDATE_DEBOUNCE + Duration::from_millis(500));
+        cx.run_until_parked();
+
+        outline_panel.update(cx, |panel, cx| {
+            assert_eq!(
+                display_entries(
+                    &project,
+                    &snapshot(panel, cx),
+                    &panel.cached_entries,
+                    None,
+                    cx
+                ),
+                "outline: mod alpha",
+                "an outline that arrives after the initial fetch should still be collapsed \
+                 by the default expansion depth"
+            );
+        });
     }
 
     #[gpui::test]
