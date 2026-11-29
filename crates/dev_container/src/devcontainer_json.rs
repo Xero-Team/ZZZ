@@ -1,6 +1,7 @@
 use std::{collections::HashMap, fmt::Display, path::Path, sync::Arc};
 
 use crate::{command_json::CommandRunner, devcontainer_api::DevContainerError};
+use anyhow::Context as _;
 use serde::{Deserialize, Deserializer, Serialize};
 use serde_json_lenient::Value;
 use util::command::Command;
@@ -64,7 +65,7 @@ pub(crate) enum ShutdownAction {
     StopCompose,
 }
 
-#[derive(Clone, Debug, Deserialize, Serialize, Eq, PartialEq)]
+#[derive(Clone, Debug, Default, Deserialize, Serialize, Eq, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct MountDefinition {
     #[serde(default)]
@@ -72,6 +73,60 @@ pub(crate) struct MountDefinition {
     pub(crate) target: String,
     #[serde(rename = "type")]
     pub(crate) mount_type: Option<String>,
+    #[serde(
+        default,
+        rename = "read_only",
+        skip_serializing_if = "std::ops::Not::not"
+    )]
+    pub(crate) read_only: bool,
+    /// Other `docker run --mount` options, kept verbatim.
+    #[serde(skip)]
+    pub(crate) options: Vec<String>,
+}
+
+impl MountDefinition {
+    /// Parses a `docker run --mount` value.
+    pub(crate) fn parse(value: &str) -> anyhow::Result<Self> {
+        let mut mount = Self::default();
+        let mut target = None;
+        let mut quoted = false;
+
+        for part in value
+            .split(|character| {
+                if character == '"' {
+                    quoted = !quoted;
+                }
+                character == ',' && !quoted
+            })
+            .map(str::trim)
+            .filter(|part| !part.is_empty())
+        {
+            let field = part
+                .strip_prefix('"')
+                .and_then(|part| part.strip_suffix('"'))
+                .map(|part| part.replace("\"\"", "\""));
+            let field = field.as_deref().unwrap_or(part);
+            let (key, value) = match field.split_once('=') {
+                Some((key, value)) => (key.trim(), Some(value.trim())),
+                None => (field, None),
+            };
+            match (key.to_ascii_lowercase().as_str(), value) {
+                ("source" | "src", Some(value)) => mount.source = Some(value.to_owned()),
+                ("target" | "dst" | "destination", Some(value)) => target = Some(value.to_owned()),
+                ("type", Some(value)) => mount.mount_type = Some(value.to_owned()),
+                // Go's `strconv.ParseBool` false values, which Docker accepted before v29.2.1.
+                ("readonly" | "ro", value) => {
+                    mount.read_only =
+                        !matches!(value, Some("0" | "f" | "F" | "false" | "False" | "FALSE"))
+                }
+                _ => mount.options.push(part.to_owned()),
+            }
+        }
+
+        anyhow::ensure!(!quoted, "mount string has an unbalanced quote: {value}");
+        mount.target = target.with_context(|| format!("mount string missing 'target': {value}"))?;
+        Ok(mount)
+    }
 }
 
 impl Display for MountDefinition {
@@ -88,10 +143,34 @@ impl Display for MountDefinition {
             "volume".to_owned()
         });
         write!(f, "type={}", mount_type)?;
-        if let Some(source) = &self.source {
-            write!(f, ",source={}", source)?;
+        for (key, value) in [
+            ("source", self.source.as_deref()),
+            ("target", Some(self.target.as_str())),
+        ] {
+            if let Some(value) = value {
+                let field = format!("{key}={value}");
+                if field.contains([',', '"', '\n', '\r']) {
+                    write!(f, ",\"{}\"", field.replace('"', "\"\""))?;
+                } else {
+                    write!(f, ",{field}")?;
+                }
+            }
         }
-        write!(f, ",target={},consistency=cached", self.target)
+        if self.read_only {
+            write!(f, ",readonly")?;
+        }
+        for option in &self.options {
+            write!(f, ",{option}")?;
+        }
+        if !self.options.iter().any(|option| {
+            option
+                .trim_matches('"')
+                .split_once('=')
+                .is_some_and(|(key, _)| key.trim().eq_ignore_ascii_case("consistency"))
+        }) {
+            write!(f, ",consistency=cached")?;
+        }
+        Ok(())
     }
 }
 
@@ -504,32 +583,7 @@ where
 
     let mount = match item {
         MountItem::Object(mount) => mount,
-        MountItem::String(s) => {
-            let mut source = None;
-            let mut target = None;
-            let mut mount_type = None;
-
-            for part in s.split(',') {
-                let part = part.trim();
-                if let Some((key, value)) = part.split_once('=') {
-                    match key.trim() {
-                        "source" => source = Some(value.trim().to_owned()),
-                        "target" => target = Some(value.trim().to_owned()),
-                        "type" => mount_type = Some(value.trim().to_owned()),
-                        _ => {} // Ignore unknown keys
-                    }
-                }
-            }
-
-            let target = target
-                .ok_or_else(|| D::Error::custom(format!("mount string missing 'target': {}", s)))?;
-
-            MountDefinition {
-                source,
-                target,
-                mount_type,
-            }
-        }
+        MountItem::String(s) => MountDefinition::parse(&s).map_err(D::Error::custom)?,
     };
 
     Ok(Some(mount))
@@ -558,31 +612,7 @@ where
         match item {
             MountItem::Object(mount) => mounts.push(mount),
             MountItem::String(s) => {
-                let mut source = None;
-                let mut target = None;
-                let mut mount_type = None;
-
-                for part in s.split(',') {
-                    let part = part.trim();
-                    if let Some((key, value)) = part.split_once('=') {
-                        match key.trim() {
-                            "source" => source = Some(value.trim().to_owned()),
-                            "target" => target = Some(value.trim().to_owned()),
-                            "type" => mount_type = Some(value.trim().to_owned()),
-                            _ => {} // Ignore unknown keys
-                        }
-                    }
-                }
-
-                let target = target.ok_or_else(|| {
-                    D::Error::custom(format!("mount string missing 'target': {}", s))
-                })?;
-
-                mounts.push(MountDefinition {
-                    source,
-                    target,
-                    mount_type,
-                });
+                mounts.push(MountDefinition::parse(&s).map_err(D::Error::custom)?)
             }
         }
     }
@@ -1015,6 +1045,7 @@ mod test {
                     source: Some("/localfolder/app".to_string()),
                     target: "/workspaces/app".to_string(),
                     mount_type: Some("volume".to_string()),
+                    ..Default::default()
                 }]),
                 run_args: Some(vec!["-c".to_string(), "some_command".to_string()]),
                 shutdown_action: Some(ShutdownAction::StopContainer),
@@ -1023,7 +1054,9 @@ mod test {
                 workspace_mount: Some(MountDefinition {
                     source: Some("/app".to_string()),
                     target: "/workspaces/app".to_string(),
-                    mount_type: Some("bind".to_string())
+                    mount_type: Some("bind".to_string()),
+                    options: vec!["consistency=cached".to_string()],
+                    ..Default::default()
                 }),
                 customizations: Some(ZZZCustomizationsWrapper {
                     zzz: ZZZCustomization {
@@ -1455,11 +1488,13 @@ mod test {
                         source: Some("/localfolder/app".to_string()),
                         target: "/workspaces/app".to_string(),
                         mount_type: Some("volume".to_string()),
+                        ..Default::default()
                     },
                     MountDefinition {
                         source: Some("dev-containers-cli-bashhistory".to_string()),
                         target: "/home/node/commandhistory".to_string(),
                         mount_type: None,
+                        ..Default::default()
                     }
                 ]),
                 run_args: Some(vec!["-c".to_string(), "some_command".to_string()]),
@@ -1469,7 +1504,9 @@ mod test {
                 workspace_mount: Some(MountDefinition {
                     source: Some("/folder".to_string()),
                     target: "/workspace".to_string(),
-                    mount_type: Some("bind".to_string())
+                    mount_type: Some("bind".to_string()),
+                    options: vec!["consistency=cached".to_string()],
+                    ..Default::default()
                 }),
                 build: Some(ContainerBuild {
                     dockerfile: "DockerFile".to_string(),
@@ -1537,6 +1574,7 @@ mod test {
             source: Some("/home/user/project".to_string()),
             target: "/workspaces/project".to_string(),
             mount_type: None,
+            ..Default::default()
         };
 
         let rendered = mount.to_string();
@@ -1553,6 +1591,7 @@ mod test {
             source: Some("\\\\server\\share\\project".to_string()),
             target: "/workspaces/project".to_string(),
             mount_type: None,
+            ..Default::default()
         };
 
         let rendered = mount.to_string();
@@ -1569,6 +1608,7 @@ mod test {
             source: Some("C:\\Users\\mrg\\cli".to_string()),
             target: "/workspaces/cli".to_string(),
             mount_type: None,
+            ..Default::default()
         };
 
         let rendered = mount.to_string();
@@ -1585,11 +1625,37 @@ mod test {
             source: None,
             target: "/tmp".to_string(),
             mount_type: Some("tmpfs".to_string()),
+            ..Default::default()
         };
 
         let rendered = mount.to_string();
 
         assert_eq!(rendered, "type=tmpfs,target=/tmp,consistency=cached");
+    }
+
+    #[test]
+    fn mount_definition_parses_readonly_and_keeps_other_options() {
+        let mount =
+            MountDefinition::parse("type=bind,source=/data,target=/data,readonly,copy").unwrap();
+
+        assert!(mount.read_only);
+        assert_eq!(mount.options, ["copy"]);
+
+        let rendered = mount.to_string();
+        assert!(
+            rendered.contains(",readonly"),
+            "read-only flag must survive rendering: {rendered}"
+        );
+        assert!(
+            rendered.contains(",copy"),
+            "unknown options must be passed through: {rendered}"
+        );
+
+        // Docker accepted Go's `strconv.ParseBool` false spellings before v29.2.1.
+        for value in ["readonly=0", "readonly=false", "ro=FALSE"] {
+            let mount = MountDefinition::parse(&format!("target=/data,{value}")).unwrap();
+            assert!(!mount.read_only, "{value} must parse as writable");
+        }
     }
 
     #[test]

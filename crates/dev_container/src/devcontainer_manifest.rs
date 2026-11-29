@@ -1249,15 +1249,7 @@ RUN sed -i -E 's/((^|\s)PATH=)([^\$]*)$/\1\${{PATH:-\3}}/g' /etc/profile || true
             })
             .collect();
 
-        let volumes: Vec<MountDefinition> = resources
-            .additional_mounts
-            .iter()
-            .map(|v| MountDefinition {
-                source: v.source.clone(),
-                target: v.target.clone(),
-                mount_type: v.mount_type.clone(),
-            })
-            .collect();
+        let volumes: Vec<MountDefinition> = resources.additional_mounts.clone();
 
         let entrypoint = resources.entrypoint_script.map(|script| {
             vec![
@@ -1853,6 +1845,7 @@ RUN sed -i -E 's/((^|\s)PATH=)([^\$]*)$/\1\${PATH:-\3}/g' /etc/profile || true
                 project_directory_name.display()
             ),
             mount_type: None,
+            ..Default::default()
         })
     }
 
@@ -4316,6 +4309,7 @@ ENV DOCKER_BUILDKIT=1
                             source: Some("dind-var-lib-docker-42dad4b4ca7b8ced".to_string()),
                             target: "/var/lib/docker".to_string(),
                             mount_type: Some("volume".to_string()),
+                            ..Default::default()
                         }],
                         ..Default::default()
                     },
@@ -6456,6 +6450,7 @@ RUN echo $RUBY_VERSION2
                                     source: Some("../..".to_string()),
                                     target: "/workspaces".to_string(),
                                     mount_type: Some("bind".to_string()),
+                                    ..Default::default()
                                 }],
                                 command: vec!["sleep".to_string(), "infinity".to_string()],
                                 ..Default::default()
@@ -6475,6 +6470,7 @@ RUN echo $RUBY_VERSION2
                                     source: Some("../..".to_string()),
                                     target: "/workspaces".to_string(),
                                     mount_type: Some("bind".to_string()),
+                                    ..Default::default()
                                 }],
                                 network_mode: Some("service:db".to_string()),
                                 ..Default::default()
@@ -6488,6 +6484,7 @@ RUN echo $RUBY_VERSION2
                                     source: Some("postgres-data".to_string()),
                                     target: "/var/lib/postgresql/data".to_string(),
                                     mount_type: Some("volume".to_string()),
+                                    ..Default::default()
                                 }],
                                 env_file: Some(vec![".env".to_string()]),
                                 ..Default::default()
