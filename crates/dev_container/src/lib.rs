@@ -125,13 +125,23 @@ impl DevContainerContext {
     }
 
     pub async fn environment(&self, cx: &mut impl AppContext) -> HashMap<String, String> {
-        let Ok(task) = self.environment.update(cx, |this, cx| {
-            this.local_directory_environment(&Shell::System, self.project_directory.clone(), cx)
-        }) else {
-            return HashMap::default();
+        let project_environment = match self.environment.update(cx, |environment, cx| {
+            environment.local_directory_environment(
+                &Shell::System,
+                self.project_directory.clone(),
+                cx,
+            )
+        }) {
+            Ok(task) => task.await,
+            Err(_) => None,
         };
-        task.await
-            .map_or_default(|env| env.into_iter().collect::<std::collections::HashMap<_, _>>())
+        // `localEnv` is resolved from this map alone. Layer the project environment over
+        // ZZZ's process environment, so variables stay available when the project
+        // environment is partial or missing.
+        std::env::vars_os()
+            .filter_map(|(name, value)| Some((name.into_string().ok()?, value.into_string().ok()?)))
+            .chain(project_environment.into_iter().flatten())
+            .collect()
     }
 }
 
@@ -1757,15 +1767,36 @@ fn first_manifest_layer_digest<'a>(
 
 #[cfg(test)]
 mod tests {
+    use std::{path::Path, sync::Arc};
+
     use anyhow::anyhow;
+    use fs::FakeFs;
+    use gpui::{TestAppContext, WeakEntity};
     use http_client::FakeHttpClient;
 
     use crate::{
-        DevContainerFeature, DevContainerTemplatesResponse, devcontainer_features_repository,
-        devcontainer_templates_repository, first_manifest_layer_digest,
-        get_deserializable_oci_blob, get_ghcr_features, ghcr_registry,
+        DevContainerContext, DevContainerFeature, DevContainerTemplatesResponse,
+        devcontainer_features_repository, devcontainer_templates_repository,
+        first_manifest_layer_digest, get_deserializable_oci_blob, get_ghcr_features, ghcr_registry,
         oci::DockerManifestsResponse, safe_id_lower, safe_id_upper,
     };
+
+    #[gpui::test]
+    async fn test_environment_falls_back_to_process_environment(cx: &mut TestAppContext) {
+        let context = DevContainerContext {
+            project_directory: Arc::from(Path::new("/project")),
+            use_podman: false,
+            use_buildkit: None,
+            fs: FakeFs::new(cx.executor()),
+            http_client: FakeHttpClient::with_404_response(),
+            environment: WeakEntity::new_invalid(),
+        };
+
+        let environment = context.environment(cx).await;
+
+        assert!(!environment.is_empty());
+        assert_eq!(environment, std::env::vars().collect());
+    }
 
     #[test]
     fn safe_ids_replace_non_ascii_characters() {
