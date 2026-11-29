@@ -5,7 +5,6 @@ name = "zzz"
 version = "1.31.0"
 publish.workspace = true
 license = "AGPL-3.0-or-later"
-authors = ["Xero Team"]
 default-run = "zzz"
 
 [lints]
