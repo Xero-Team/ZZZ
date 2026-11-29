@@ -1158,7 +1158,7 @@ impl Terminal {
             InternalEvent::Scroll(scroll) => {
                 trace!("Scrolling: scroll={scroll:?}");
                 term.scroll_display(*scroll);
-                self.refresh_hovered_word(window);
+                self.refresh_hovered_word(window, cx);
 
                 if self.vi_mode_enabled {
                     match *scroll {
@@ -1248,12 +1248,12 @@ impl Terminal {
             InternalEvent::ScrollToAlacPoint(point) => {
                 trace!("Scrolling to point: point={point:?}");
                 term.scroll_to_point(*point);
-                self.refresh_hovered_word(window);
+                self.refresh_hovered_word(window, cx);
             }
             InternalEvent::MoveViCursorToAlacPoint(point) => {
                 trace!("Move vi cursor to point: point={point:?}");
                 term.vi_goto_point(*point);
-                self.refresh_hovered_word(window);
+                self.refresh_hovered_word(window, cx);
             }
             InternalEvent::ToggleViMode => {
                 trace!("Toggling vi mode");
@@ -1837,15 +1837,7 @@ impl Terminal {
         window: &Window,
         cx: &mut Context<Self>,
     ) {
-        if self
-            .last_content
-            .terminal_bounds
-            .bounds
-            .contains(&window.mouse_position())
-            && modifiers.secondary()
-        {
-            self.refresh_hovered_word(window);
-        }
+        self.schedule_find_hyperlink(*modifiers, window.mouse_position(), cx);
         cx.notify();
     }
 
@@ -2006,6 +1998,16 @@ impl Terminal {
         self.last_content.mode.intersects(TermMode::MOUSE_MODE) && !shift
     }
 
+    fn can_open_links(&self, shift: bool, cx: &App) -> bool {
+        TerminalSettings::get_global(cx).open_links_in_mouse_mode || !self.mouse_mode(shift)
+    }
+
+    fn clear_hyperlink(&mut self, cx: &mut Context<Self>) {
+        if self.last_content.last_hovered_word.take().is_some() {
+            cx.emit(Event::NewNavigationTarget(None));
+        }
+    }
+
     pub fn mouse_move(&mut self, e: &MouseMoveEvent, cx: &mut Context<Self>) {
         let position = e.position - self.last_content.terminal_bounds.bounds.origin;
         if self.mouse_mode(e.modifiers.shift) {
@@ -2030,16 +2032,34 @@ impl Terminal {
                     self.write_to_pty(bytes);
                 }
             }
-        } else {
-            self.schedule_find_hyperlink(e.modifiers, e.position);
+            // A drag that did not start on a link belongs to the app, so
+            // releasing over a link will not open it.
+            if e.pressed_button.is_some()
+                && !self
+                    .mouse_down_hyperlink
+                    .as_ref()
+                    .is_some_and(|(.., hyperlink_range)| {
+                        hyperlink_range.contains(&grid_point(
+                            position,
+                            self.last_content.terminal_bounds,
+                            self.last_content.display_offset,
+                        ))
+                    })
+            {
+                self.clear_hyperlink(cx);
+                cx.notify();
+                return;
+            }
         }
+        self.schedule_find_hyperlink(e.modifiers, e.position, cx);
         cx.notify();
     }
 
-    fn schedule_find_hyperlink(&mut self, modifiers: Modifiers, position: Point<Pixels>) {
+    fn schedule_find_hyperlink(&mut self, modifiers: Modifiers, position: Point<Pixels>, cx: &App) {
         if self.selection_phase == SelectionPhase::Selecting
             || !modifiers.secondary()
             || !self.last_content.terminal_bounds.bounds.contains(&position)
+            || !self.can_open_links(modifiers.shift, cx)
         {
             self.last_content.last_hovered_word = None;
             return;
@@ -2145,8 +2165,7 @@ impl Terminal {
 
         if e.button == MouseButton::Left
             && e.modifiers.secondary()
-            && (TerminalSettings::get_global(cx).open_links_in_mouse_mode
-                || !self.mouse_mode(e.modifiers.shift))
+            && self.can_open_links(e.modifiers.shift, cx)
         {
             let term_lock = self.term.lock();
             self.mouse_down_hyperlink = terminal_hyperlinks::find_from_grid_point(
@@ -2327,8 +2346,8 @@ impl Terminal {
         }
     }
 
-    fn refresh_hovered_word(&mut self, window: &Window) {
-        self.schedule_find_hyperlink(window.modifiers(), window.mouse_position());
+    fn refresh_hovered_word(&mut self, window: &Window, cx: &App) {
+        self.schedule_find_hyperlink(window.modifiers(), window.mouse_position(), cx);
     }
 
     fn determine_scroll_lines(
@@ -3851,6 +3870,76 @@ mod tests {
             assert!(
                 terminal.take_pty_write_log().is_empty(),
                 "a consumed link click must not be reported to the PTY"
+            );
+        });
+    }
+
+    #[gpui::test]
+    async fn test_ctrl_hover_in_mouse_mode(cx: &mut TestAppContext) {
+        let terminal = init_ctrl_click_hyperlink_test(cx, b"Visit https://zed.dev/ for more\r\n");
+
+        terminal.update(cx, |terminal, cx| {
+            terminal.last_content.mode = TermMode::MOUSE_MODE;
+            terminal.last_hyperlink_search_position = None;
+            terminal.events.clear();
+
+            // Hovering with the secondary modifier under mouse reporting now
+            // runs the link lookup that a plain hover already did.
+            terminal.mouse_move(
+                &MouseMoveEvent {
+                    position: point(px(80.0), px(10.0)),
+                    pressed_button: None,
+                    modifiers: Modifiers::secondary_key(),
+                },
+                cx,
+            );
+            assert!(
+                terminal
+                    .events
+                    .iter()
+                    .any(|event| matches!(event, InternalEvent::FindHyperlink(..))),
+                "ctrl-hover in mouse mode should look up the link"
+            );
+        });
+
+        // With the setting off, the same hover must neither look the link up nor
+        // keep a stale highlight around.
+        cx.update_global(|store: &mut settings::SettingsStore, cx| {
+            store.update_user_settings(cx, |settings| {
+                settings
+                    .terminal
+                    .get_or_insert_default()
+                    .open_links_in_mouse_mode = Some(false);
+            });
+        });
+
+        terminal.update(cx, |terminal, cx| {
+            terminal.last_hyperlink_search_position = None;
+            terminal.events.clear();
+            terminal.last_content.last_hovered_word = Some(HoveredWord {
+                word: "https://zed.dev/".into(),
+                word_match: AlacPoint::new(Line(0), Column(1))..=AlacPoint::new(Line(0), Column(5)),
+                id: 0,
+            });
+
+            terminal.mouse_move(
+                &MouseMoveEvent {
+                    position: point(px(80.0), px(10.0)),
+                    pressed_button: None,
+                    modifiers: Modifiers::secondary_key(),
+                },
+                cx,
+            );
+            assert!(
+                !terminal
+                    .events
+                    .iter()
+                    .any(|event| matches!(event, InternalEvent::FindHyperlink(..))),
+                "ctrl-hover in mouse mode must not look up links when the setting is off"
+            );
+            assert!(
+                terminal.last_content.last_hovered_word.is_none(),
+                "the stale highlight should clear when links cannot be opened"
             );
         });
     }
