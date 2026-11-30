@@ -7092,21 +7092,15 @@ impl Editor {
 
     fn active_run_indicators(
         &self,
-        range: Range<DisplayRow>,
+        range: Range<Point>,
         snapshot: &EditorSnapshot,
         cx: &App,
     ) -> HashSet<DisplayRow> {
-        let offset_range_start =
-            snapshot.display_point_to_point(DisplayPoint::new(range.start, 0), Bias::Left);
-
-        let offset_range_end =
-            snapshot.display_point_to_point(DisplayPoint::new(range.end, 0), Bias::Right);
-
         self.runnables
             .all_runnables()
             .filter_map(|tasks| {
                 let multibuffer_point = tasks.offset.to_point(&snapshot.buffer_snapshot());
-                if multibuffer_point < offset_range_start || multibuffer_point > offset_range_end {
+                if multibuffer_point < range.start || multibuffer_point > range.end {
                     return None;
                 }
                 let multibuffer_row = MultiBufferRow(multibuffer_point.row);
@@ -7141,7 +7135,7 @@ impl Editor {
     fn active_bookmarks(
         &self,
         range: Range<DisplayRow>,
-        window: &mut Window,
+        snapshot: &EditorSnapshot,
         cx: &mut Context<Self>,
     ) -> HashSet<DisplayRow> {
         let mut bookmark_display_points = HashSet::default();
@@ -7150,7 +7144,9 @@ impl Editor {
             return bookmark_display_points;
         };
 
-        let snapshot = self.snapshot(window, cx);
+        if bookmark_store.read(cx).is_empty() {
+            return bookmark_display_points;
+        }
 
         let multi_buffer_snapshot = snapshot.buffer_snapshot();
         let Some(project) = self.project() else {
@@ -7230,27 +7226,30 @@ impl Editor {
     /// TODO debugger: Use this function to color toggle symbols that house nested breakpoints
     fn active_breakpoints(
         &self,
-        range: Range<DisplayRow>,
+        range: Range<Point>,
         snapshot: &EditorSnapshot,
         cx: &App,
     ) -> HashMap<DisplayRow, (Anchor, Breakpoint, Option<BreakpointSessionState>)> {
         let mut breakpoint_display_points = HashMap::default();
 
-        let Some(breakpoint_store) = self.breakpoint_store.clone() else {
+        let Some(breakpoint_store) = &self.breakpoint_store else {
             return breakpoint_display_points;
         };
 
+        if breakpoint_store.read(cx).is_empty() {
+            return breakpoint_display_points;
+        }
+
         let multi_buffer_snapshot = snapshot.buffer_snapshot();
 
-        let range = snapshot.display_point_to_point(DisplayPoint::new(range.start, 0), Bias::Left)
-            ..snapshot.display_point_to_point(DisplayPoint::new(range.end, 0), Bias::Right);
-
-        for (buffer_snapshot, range, _) in
-            multi_buffer_snapshot.range_to_buffer_ranges(range.start..range.end)
+        for (buffer_snapshot, range, _) in snapshot
+            .buffer
+            .range_to_buffer_ranges(range.start..range.end)
         {
             let Some(buffer) = self.buffer().read(cx).buffer(buffer_snapshot.remote_id()) else {
                 continue;
             };
+
             let breakpoints = breakpoint_store.read(cx).breakpoints(
                 &buffer,
                 Some(
@@ -7283,21 +7282,17 @@ impl Editor {
     fn gutter_context_menu(
         &self,
         anchor: Anchor,
+        snapshot: &EditorSnapshot,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Entity<ContextMenu> {
         let weak_editor = cx.weak_entity();
         let focus_handle = self.focus_handle(cx);
 
-        let row = self
-            .buffer
-            .read(cx)
-            .snapshot(cx)
-            .summary_for_anchor::<Point>(&anchor)
-            .row;
+        let row = snapshot.buffer.summary_for_anchor::<Point>(&anchor).row;
 
         let breakpoint = self
-            .breakpoint_at_row(row, window, cx)
+            .breakpoint_at_row(row, &snapshot, cx)
             .map(|(anchor, bp)| (anchor, Arc::from(bp)));
 
         let log_breakpoint_msg = if breakpoint.as_ref().is_some_and(|bp| bp.1.message.is_some()) {
@@ -7360,7 +7355,7 @@ impl Editor {
             tr(cx, "editor.git_blame.open", "Open Git Blame")
         };
 
-        let bookmark = self.bookmark_at_row(row, window, cx);
+        let bookmark = self.bookmark_at_row(row, &snapshot, cx);
 
         let set_bookmark_msg = if bookmark.as_ref().is_some() {
             tr(cx, "editor.bookmark.remove", "Remove Bookmark")
@@ -9134,7 +9129,7 @@ impl Editor {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let display_snapshot = self.display_snapshot(cx);
+        let display_snapshot = self.snapshot(window, cx);
         let display_point = display_row.as_display_point();
         let source = display_snapshot.display_point_to_anchor(display_point, Bias::Left);
         let anchor = position.unwrap_or(source);
@@ -9152,7 +9147,7 @@ impl Editor {
             return;
         }
 
-        let context_menu = self.gutter_context_menu(anchor, window, cx);
+        let context_menu = self.gutter_context_menu(anchor, &display_snapshot, window, cx);
 
         self.mouse_context_menu = MouseContextMenu::pinned_to_editor(
             self,
@@ -9271,13 +9266,14 @@ impl Editor {
     pub(crate) fn breakpoint_at_row(
         &self,
         row: u32,
-        window: &mut Window,
+        snapshot: &EditorSnapshot,
         cx: &mut Context<Self>,
     ) -> Option<(Anchor, Breakpoint)> {
-        let snapshot = self.snapshot(window, cx);
-        let breakpoint_position = snapshot.buffer_snapshot().anchor_before(Point::new(row, 0));
-
-        self.breakpoint_at_anchor(breakpoint_position, &snapshot, cx)
+        self.breakpoint_at_anchor(
+            snapshot.buffer_snapshot().anchor_before(Point::new(row, 0)),
+            &snapshot,
+            cx,
+        )
     }
 
     pub(crate) fn breakpoint_at_anchor(
@@ -9331,13 +9327,14 @@ impl Editor {
     pub(crate) fn bookmark_at_row(
         &self,
         row: u32,
-        window: &mut Window,
+        snapshot: &EditorSnapshot,
         cx: &mut Context<Self>,
     ) -> Option<Anchor> {
-        let snapshot = self.snapshot(window, cx);
-        let bookmark_position = snapshot.buffer_snapshot().anchor_before(Point::new(row, 0));
-
-        self.bookmark_at_anchor(bookmark_position, &snapshot, cx)
+        self.bookmark_at_anchor(
+            snapshot.buffer_snapshot().anchor_before(Point::new(row, 0)),
+            &snapshot,
+            cx,
+        )
     }
 
     pub(crate) fn bookmark_at_anchor(
@@ -9429,12 +9426,16 @@ impl Editor {
                 let cursor_position: Point = selection.head().to_point(&snapshot.buffer_snapshot());
 
                 let breakpoint_position = self
-                    .breakpoint_at_row(cursor_position.row, window, cx).map_or_else(|| {
-                        snapshot
-                            .display_snapshot
-                            .buffer_snapshot()
-                            .anchor_after(Point::new(cursor_position.row, 0))
-                    }, |bp| bp.0);
+                    .breakpoint_at_row(cursor_position.row, &snapshot, cx)
+                    .map_or_else(
+                        || {
+                            snapshot
+                                .display_snapshot
+                                .buffer_snapshot()
+                                .anchor_after(Point::new(cursor_position.row, 0))
+                        },
+                        |bp| bp.0,
+                    );
 
                 let breakpoint = self
                     .breakpoint_at_anchor(breakpoint_position, &snapshot, cx)

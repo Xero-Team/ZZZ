@@ -541,6 +541,10 @@ impl BookmarkStore {
         Ok(())
     }
 
+    pub fn is_empty(&self) -> bool {
+        self.bookmarks.is_empty()
+    }
+
     pub fn clear_bookmarks(&mut self, cx: &mut Context<Self>) {
         self.bookmarks.clear();
         cx.notify();

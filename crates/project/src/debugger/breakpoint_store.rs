@@ -775,6 +775,10 @@ impl BreakpointStore {
         })
     }
 
+    pub fn is_empty(&self) -> bool {
+        self.breakpoints.is_empty()
+    }
+
     pub fn all_breakpoints(&self) -> BTreeMap<Arc<Path>, Vec<BreakpointWithPosition>> {
         self.breakpoints
             .iter()
@@ -786,6 +790,7 @@ impl BreakpointStore {
             })
             .collect()
     }
+
     pub fn all_source_breakpoints(&self, cx: &App) -> BTreeMap<Arc<Path>, Vec<SourceBreakpoint>> {
         self.breakpoints
             .iter()
