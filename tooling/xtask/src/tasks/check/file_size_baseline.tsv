@@ -207,11 +207,11 @@ crates/language_tools/src/lsp_button.rs	1782
 crates/language_tools/src/lsp_log_view.rs	1356
 crates/lsp_command_selector/src/lsp_command_selector.rs	1176
 crates/lsp/src/lsp.rs	2686
-crates/markdown_preview/src/markdown_preview_view.rs	3682
+crates/markdown_preview/src/markdown_preview_view.rs	3991
 crates/markdown/src/clipboard_html.rs	1714
 crates/markdown/src/html/html_minifier.rs	829
 crates/markdown/src/html/html_parser.rs	1015
-crates/markdown/src/markdown.rs	7983
+crates/markdown/src/markdown.rs	8559
 crates/markdown/src/math.rs	1760
 crates/markdown/src/mermaid.rs	2022
 crates/markdown/src/parser.rs	2204
@@ -284,7 +284,7 @@ crates/search/src/text_finder/delegate.rs	1720
 crates/settings_content/src/editor.rs	1223
 crates/settings_content/src/language.rs	1379
 crates/settings_content/src/project.rs	1293
-crates/settings_content/src/settings_content.rs	1654
+crates/settings_content/src/settings_content.rs	1675
 crates/settings_content/src/theme.rs	1481
 crates/settings_content/src/workspace.rs	1277
 crates/settings_json/src/settings_json.rs	2797

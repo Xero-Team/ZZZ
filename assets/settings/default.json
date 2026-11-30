@@ -144,6 +144,10 @@
     // an untrusted document must not reveal the reader's address to the image
     // host, so remote images render as a placeholder unless this is enabled.
     "allow_remote_images": false,
+    // Whether clicking rendered text starts editing the document. The preview still
+    // opens for reading; set this to "off" to keep it read-only, where a click only
+    // selects text and follows links.
+    "editing": "on_click",
   },
   // Determines the modifier to be used to add multiple cursors with the mouse. The open hover link mouse gestures will adapt such that it do not conflict with the multicursor modifier.
   //

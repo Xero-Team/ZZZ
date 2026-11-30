@@ -2,6 +2,7 @@ use std::any::TypeId;
 use std::cmp::min;
 use std::ops::Range;
 use std::path::{Path, PathBuf};
+use std::rc::Rc;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -50,12 +51,14 @@ use workspace::{
     delete_unloaded_items,
 };
 
+use crate::markdown_preview_editing::{self, CaretMovement, Edit, EditingTarget};
 use crate::markdown_preview_settings::MarkdownPreviewSettings;
 use crate::{
-    CloseAndReturnToEditor, OpenFollowingPreview, OpenPreview, OpenPreviewToTheSide, ScrollDown,
-    ScrollDownByItem,
+    CloseAndReturnToEditor, EditBackspace, EditDelete, EditDown, EditEnter, EditLeft, EditLineEnd,
+    EditLineStart, EditOutdent, EditRight, EditTab, EditUp, OpenFollowingPreview, OpenPreview,
+    OpenPreviewToTheSide, ScrollDown, ScrollDownByItem, ScrollPageDown, ScrollPageUp,
+    ScrollToBottom, ScrollToTop, ScrollUp, ScrollUpByItem, StartEditing, StopEditing,
 };
-use crate::{ScrollPageDown, ScrollPageUp, ScrollToBottom, ScrollToTop, ScrollUp, ScrollUpByItem};
 
 const REPARSE_DEBOUNCE: Duration = Duration::from_millis(200);
 
@@ -73,6 +76,16 @@ pub struct MarkdownPreviewView {
     workspace_directory: Option<PathBuf>,
     pending_update_task: Option<Task<Result<()>>>,
     mode: MarkdownPreviewMode,
+    /// Whether the preview is only rendering the document or also writing to it.
+    ///
+    /// The preview opens for reading: a click on rendered text moves the caret into the
+    /// source, and Escape returns to reading.
+    editing: PreviewEditing,
+    /// The caret in source byte offsets while editing.
+    ///
+    /// `Markdown` mirrors this for rendering, but the mirror is cleared whenever the
+    /// rendered document is replaced, so the preview keeps the authoritative copy.
+    editing_caret: Option<usize>,
     /// Search results depend on the parsed markdown, which lags behind the source while a
     /// background parse is in flight. Tracked so matches can be invalidated once it lands.
     markdown_parse_pending: bool,
@@ -106,6 +119,16 @@ impl MarkdownPreviewMode {
 struct EditorState {
     editor: Entity<Editor>,
     _subscription: Subscription,
+}
+
+/// What the preview does with input.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PreviewEditing {
+    /// Renders the document; clicks select text and follow links.
+    Reading,
+    /// Renders the document and writes the same buffer the source editor shows. The block
+    /// holding the caret shows its own source so the markers can be edited.
+    Editing,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -374,6 +397,8 @@ impl MarkdownPreviewView {
                 workspace_directory,
                 pending_update_task: None,
                 mode,
+                editing: PreviewEditing::Reading,
+                editing_caret: None,
                 markdown_parse_pending: false,
                 nav_history: None,
             };
@@ -454,7 +479,11 @@ impl MarkdownPreviewView {
                 | EditorEvent::BufferEdited { .. }
                 | EditorEvent::DirtyChanged
                 | EditorEvent::BuffersEdited { .. } => {
-                    this.update_markdown_from_active_editor(true, false, window, cx);
+                    // While the preview is the editing surface, the user is watching it
+                    // react to their keystrokes, so the reparse cannot wait for them to
+                    // pause.
+                    let wait_for_debounce = this.editing == PreviewEditing::Reading;
+                    this.update_markdown_from_active_editor(wait_for_debounce, false, window, cx);
                 }
                 EditorEvent::FileHandleChanged => {
                     this.base_directory = Self::get_folder_for_active_editor(editor.read(cx), cx);
@@ -609,9 +638,19 @@ impl MarkdownPreviewView {
 
             view.update(cx, move |view, cx| {
                 if let Some((contents, selection_start)) = update {
+                    let editing_caret = view.editing_caret;
                     view.markdown.update(cx, |markdown, cx| {
                         markdown.reset(contents, cx);
+                        // `reset` drops the caret along with the parsed document it
+                        // belonged to, so the mirror has to be restored before the
+                        // re-render that follows.
+                        if editing_caret.is_some() {
+                            markdown.set_editing_caret(editing_caret, cx);
+                        }
                     });
+                    if view.editing == PreviewEditing::Editing {
+                        view.install_edit_callback(cx);
+                    }
                     view.markdown_parse_pending = view.markdown.read(cx).is_parsing();
                     view.sync_preview_to_source_index(selection_start, should_reveal_selection, cx);
                     cx.emit(SearchEvent::MatchesInvalidated);
@@ -953,16 +992,29 @@ impl MarkdownPreviewView {
         if let Some(active_editor) = active_editor {
             let editor_for_checkbox = active_editor.clone();
             let view_handle = cx.entity().downgrade();
+            let click_view_handle = view_handle.clone();
             markdown_element = markdown_element
                 .on_source_click(move |source_index, click_count, window, cx| {
                     if click_count == 1 {
-                        Self::change_selection_to_source_index(
-                            &active_editor,
-                            source_index,
-                            false,
-                            window,
-                            cx,
-                        );
+                        // The click is dispatched while `Markdown` is leased by the mouse
+                        // handler that called us, so entering the editing state — which
+                        // updates `Markdown` — has to wait until the dispatch is over.
+                        let view = click_view_handle.clone();
+                        let editor = active_editor.clone();
+                        window.defer(cx, move |window, cx| {
+                            Self::change_selection_to_source_index(
+                                &editor,
+                                source_index,
+                                false,
+                                window,
+                                cx,
+                            );
+                            if let Some(view) = view.upgrade() {
+                                view.update(cx, |this, cx| {
+                                    this.enter_editing(Some(source_index), window, cx);
+                                });
+                            }
+                        });
                     }
                     false
                 })
@@ -1510,6 +1562,194 @@ impl MarkdownPreviewView {
         self.markdown
             .update(cx, |markdown, cx| markdown.select_all(cx));
     }
+
+    /// The buffer and rendered document that the editing commands act on.
+    fn editing_target(&self) -> Option<EditingTarget> {
+        Some(EditingTarget {
+            editor: self.active_editor.as_ref()?.editor.clone(),
+            markdown: self.markdown.clone(),
+        })
+    }
+
+    /// Moves the caret into the document and starts writing.
+    fn enter_editing(&mut self, caret: Option<usize>, window: &mut Window, cx: &mut Context<Self>) {
+        if !MarkdownPreviewSettings::get_global(cx).editing {
+            return;
+        }
+        let Some(target) = self.editing_target() else {
+            return;
+        };
+        if !target.is_writable(cx) {
+            return;
+        }
+        let caret = caret.or(self.active_source_index).unwrap_or(0);
+        let was_reading = self.editing == PreviewEditing::Reading;
+        self.editing = PreviewEditing::Editing;
+        self.set_editing_caret(Some(caret), cx);
+        if was_reading {
+            self.install_edit_callback(cx);
+        }
+        window.focus(&self.focus_handle, cx);
+        cx.notify();
+    }
+
+    fn start_editing(&mut self, _: &StartEditing, window: &mut Window, cx: &mut Context<Self>) {
+        self.enter_editing(None, window, cx);
+    }
+
+    fn stop_editing(&mut self, _: &StopEditing, _window: &mut Window, cx: &mut Context<Self>) {
+        if self.editing == PreviewEditing::Reading {
+            return;
+        }
+        self.editing = PreviewEditing::Reading;
+        self.set_editing_caret(None, cx);
+        self.markdown.update(cx, |markdown, cx| {
+            markdown.set_edit_callback(None, cx);
+        });
+        cx.notify();
+    }
+
+    /// Sets the caret, keeping the rendered document's copy in sync.
+    fn set_editing_caret(&mut self, caret: Option<usize>, cx: &mut Context<Self>) {
+        self.editing_caret = caret;
+        if let Some(target) = self.editing_target() {
+            target.set_caret(caret, cx);
+        }
+    }
+
+    /// Routes text typed into the rendered document back to the buffer it came from.
+    ///
+    /// The callback is installed only while editing, which is what keeps typing in the
+    /// reading state inert.
+    fn install_edit_callback(&mut self, cx: &mut Context<Self>) {
+        let view = cx.entity().downgrade();
+        self.markdown.update(cx, |markdown, cx| {
+            markdown.set_edit_callback(
+                Some(Rc::new(move |range, text, _window, cx: &mut App| {
+                    let Some(view) = view.upgrade() else {
+                        return;
+                    };
+                    view.update(cx, |this, cx| {
+                        if let Some(target) = this.editing_target() {
+                            let edit = Edit {
+                                caret: range.start + text.len(),
+                                range,
+                                text: text.to_string(),
+                            };
+                            this.editing_caret = Some(target.apply(edit, cx));
+                        }
+                    });
+                })),
+                cx,
+            );
+        });
+    }
+
+    /// Deletes the selection if there is one, otherwise runs `command`.
+    fn delete_then(
+        &mut self,
+        command: impl FnOnce(&str, usize) -> Option<Edit>,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(target) = self.editing_target() else {
+            return;
+        };
+        if let Some(caret) = target.delete_selection(cx) {
+            self.editing_caret = Some(caret);
+            return;
+        }
+        self.run_command(command, cx);
+    }
+
+    /// Runs `command` against the source around the caret.
+    fn run_command(
+        &mut self,
+        command: impl FnOnce(&str, usize) -> Option<Edit>,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(target) = self.editing_target() else {
+            return;
+        };
+        let Some(caret) = self.editing_caret else {
+            return;
+        };
+        if let Some(caret) = target.run(caret, command, cx) {
+            self.editing_caret = Some(caret);
+        }
+    }
+
+    fn move_editing_caret(&mut self, movement: CaretMovement, cx: &mut Context<Self>) {
+        let Some(target) = self.editing_target() else {
+            return;
+        };
+        let Some(caret) = self.editing_caret else {
+            return;
+        };
+        if let Some(caret) = target.move_to(caret, movement, cx) {
+            self.editing_caret = Some(caret);
+        }
+    }
+
+    fn edit_backspace(&mut self, _: &EditBackspace, _window: &mut Window, cx: &mut Context<Self>) {
+        self.delete_then(markdown_preview_editing::backspace, cx);
+    }
+
+    fn edit_delete(&mut self, _: &EditDelete, _window: &mut Window, cx: &mut Context<Self>) {
+        self.delete_then(markdown_preview_editing::delete, cx);
+    }
+
+    fn edit_enter(&mut self, _: &EditEnter, _window: &mut Window, cx: &mut Context<Self>) {
+        self.delete_then(
+            |source, caret| Some(markdown_preview_editing::enter(source, caret)),
+            cx,
+        );
+    }
+
+    fn edit_tab(&mut self, _: &EditTab, _window: &mut Window, cx: &mut Context<Self>) {
+        self.run_command(
+            |source, caret| markdown_preview_editing::indent(source, caret, false),
+            cx,
+        );
+    }
+
+    fn edit_outdent(&mut self, _: &EditOutdent, _window: &mut Window, cx: &mut Context<Self>) {
+        self.run_command(
+            |source, caret| markdown_preview_editing::indent(source, caret, true),
+            cx,
+        );
+    }
+
+    fn edit_left(&mut self, _: &EditLeft, _window: &mut Window, cx: &mut Context<Self>) {
+        self.move_editing_caret(CaretMovement::Left, cx);
+    }
+
+    fn edit_right(&mut self, _: &EditRight, _window: &mut Window, cx: &mut Context<Self>) {
+        self.move_editing_caret(CaretMovement::Right, cx);
+    }
+
+    fn edit_up(&mut self, _: &EditUp, window: &mut Window, cx: &mut Context<Self>) {
+        if self.editing == PreviewEditing::Reading {
+            self.scroll_up(&ScrollUp, window, cx);
+            return;
+        }
+        self.move_editing_caret(CaretMovement::Up, cx);
+    }
+
+    fn edit_down(&mut self, _: &EditDown, window: &mut Window, cx: &mut Context<Self>) {
+        if self.editing == PreviewEditing::Reading {
+            self.scroll_down(&ScrollDown, window, cx);
+            return;
+        }
+        self.move_editing_caret(CaretMovement::Down, cx);
+    }
+
+    fn edit_line_start(&mut self, _: &EditLineStart, _window: &mut Window, cx: &mut Context<Self>) {
+        self.move_editing_caret(CaretMovement::LineStart, cx);
+    }
+
+    fn edit_line_end(&mut self, _: &EditLineEnd, _window: &mut Window, cx: &mut Context<Self>) {
+        self.move_editing_caret(CaretMovement::LineEnd, cx);
+    }
 }
 
 impl Item for MarkdownPreviewView {
@@ -1810,6 +2050,19 @@ impl Render for MarkdownPreviewView {
             .on_action(cx.listener(MarkdownPreviewView::scroll_to_top))
             .on_action(cx.listener(MarkdownPreviewView::scroll_to_bottom))
             .on_action(cx.listener(MarkdownPreviewView::close_and_return_to_editor))
+            .on_action(cx.listener(MarkdownPreviewView::stop_editing))
+            .on_action(cx.listener(MarkdownPreviewView::start_editing))
+            .on_action(cx.listener(MarkdownPreviewView::edit_backspace))
+            .on_action(cx.listener(MarkdownPreviewView::edit_delete))
+            .on_action(cx.listener(MarkdownPreviewView::edit_enter))
+            .on_action(cx.listener(MarkdownPreviewView::edit_tab))
+            .on_action(cx.listener(MarkdownPreviewView::edit_outdent))
+            .on_action(cx.listener(MarkdownPreviewView::edit_left))
+            .on_action(cx.listener(MarkdownPreviewView::edit_right))
+            .on_action(cx.listener(MarkdownPreviewView::edit_up))
+            .on_action(cx.listener(MarkdownPreviewView::edit_down))
+            .on_action(cx.listener(MarkdownPreviewView::edit_line_start))
+            .on_action(cx.listener(MarkdownPreviewView::edit_line_end))
             .w_full()
             .flex_1()
             .min_h_0()
@@ -2238,7 +2491,7 @@ mod persistence {
 #[cfg(test)]
 mod tests {
 
-    use crate::CloseAndReturnToEditor;
+    use crate::{CloseAndReturnToEditor, EditEnter, StartEditing, StopEditing};
     use base64::Engine as _;
     use buffer_diff::BufferDiff;
     use editor::Editor;
@@ -2258,7 +2511,7 @@ mod tests {
     };
 
     use super::{
-        ImageSource, MarkdownPreviewView, Resource, decode_image_destination,
+        ImageSource, MarkdownPreviewView, PreviewEditing, Resource, decode_image_destination,
         filter_non_rendered_matches, preview_path_with_position,
         resolve_preview_clipboard_image_src, resolve_preview_image, strip_workspace_root_prefix,
     };
@@ -2709,6 +2962,61 @@ mod tests {
                 .await
                 .unwrap(),
             "- [x] Finish work\n"
+        );
+    }
+
+    #[gpui::test]
+    async fn start_editing_writes_through_to_the_buffer(cx: &mut TestAppContext) {
+        let (multi_workspace, editor) = open_markdown_file(cx, "notes.md", "Hello\n").await;
+        let preview = open_preview_for_active_editor(cx, &multi_workspace);
+        cx.run_until_parked();
+
+        // `Window::dispatch_action` defers the dispatch to the next frame, so each
+        // step has to let the effect queue drain before checking the outcome.
+        multi_workspace
+            .update(cx, |_, window, cx| {
+                assert_eq!(preview.read(cx).editing, PreviewEditing::Reading);
+                window.dispatch_action(Box::new(StartEditing), cx);
+            })
+            .unwrap();
+        cx.run_until_parked();
+        multi_workspace
+            .update(cx, |_, _, cx| {
+                assert_eq!(
+                    preview.read(cx).editing,
+                    PreviewEditing::Editing,
+                    "the action puts the preview into the editing state"
+                );
+            })
+            .unwrap();
+
+        multi_workspace
+            .update(cx, |_, window, cx| {
+                preview.update(cx, |preview, cx| preview.set_editing_caret(Some(5), cx));
+                window.dispatch_action(Box::new(EditEnter), cx);
+            })
+            .unwrap();
+        cx.run_until_parked();
+
+        multi_workspace
+            .update(cx, |_, window, cx| {
+                window.dispatch_action(Box::new(StopEditing), cx);
+            })
+            .unwrap();
+        cx.run_until_parked();
+        multi_workspace
+            .update(cx, |_, _, cx| {
+                assert_eq!(preview.read(cx).editing, PreviewEditing::Reading);
+                assert_eq!(preview.read(cx).editing_caret, None);
+            })
+            .unwrap();
+
+        let contents = editor.read_with(cx, |editor, cx| {
+            editor.buffer().read(cx).snapshot(cx).text()
+        });
+        assert_eq!(
+            contents, "Hello\n\n",
+            "Enter in the preview inserts a new line into the source"
         );
     }
 

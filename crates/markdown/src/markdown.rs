@@ -1,5 +1,6 @@
 mod clipboard_html;
 pub mod html;
+mod markdown_editing;
 mod math;
 mod mermaid;
 pub mod parser;
@@ -69,6 +70,7 @@ use crate::parser::CodeBlockKind;
 use clipboard_html::{
     basic_html_from_plain_text, html_fragment_for_selection, plain_text_for_selection,
 };
+use markdown_editing::{EditingRender, RawBlock, clamp_source_offset};
 
 const MERMAID_MAX_ZOOM: f32 = 2.0;
 /// Zoom levels within this distance of 1.0 snap back to exactly 1.0.
@@ -494,9 +496,15 @@ impl Default for MermaidViewState {
     }
 }
 
+/// Replacement text for a source range, produced by typing into the rendered
+/// Markdown. The callback's owner writes the change back to the buffer.
+pub type MarkdownEditCallback = Rc<dyn Fn(Range<usize>, &str, &mut Window, &mut App)>;
+
 pub struct Markdown {
     source: SharedString,
     selection: Selection,
+    editing_caret: Option<usize>,
+    editing_callback: Option<MarkdownEditCallback>,
     pressed_link: Option<RenderedLink>,
     pressed_footnote_ref: Option<RenderedFootnoteRef>,
     autoscroll_request: Option<usize>,
@@ -709,6 +717,8 @@ impl Markdown {
         let mut this = Self {
             source,
             selection: Selection::default(),
+            editing_caret: None,
+            editing_callback: None,
             pressed_link: None,
             pressed_footnote_ref: None,
             autoscroll_request: None,
@@ -1086,6 +1096,9 @@ impl Markdown {
         }
         self.source = source;
         self.selection = Selection::default();
+        self.editing_caret = self
+            .editing_caret
+            .map(|caret| clamp_source_offset(&self.source, caret));
         self.autoscroll_request = None;
         self.pending_parse = None;
         self.should_reparse = false;
@@ -1127,6 +1140,84 @@ impl Markdown {
             return None;
         }
         self.source.get(self.selection.start..self.selection.end)
+    }
+
+    /// The caret drawn in editing mode, or `None` while the preview is in
+    /// reading mode.
+    ///
+    /// The caret mirrors the selection head: [`Self::set_editing_caret`] with
+    /// `Some` collapses the selection, and [`Self::set_selection`] moves the
+    /// caret to the selection head.
+    pub fn editing_caret(&self) -> Option<usize> {
+        self.editing_caret
+    }
+
+    /// Sets the editing caret, entering editing mode with `Some` and leaving it
+    /// with `None`.
+    ///
+    /// `Some(caret)` is equivalent to collapsing the selection to `caret..caret`.
+    /// `None` leaves the selection untouched, so reading mode can still select
+    /// text for copying.
+    pub fn set_editing_caret(&mut self, caret: Option<usize>, cx: &mut Context<Self>) {
+        let caret = caret.map(|caret| clamp_source_offset(&self.source, caret));
+        let collapsed =
+            caret.is_some_and(|caret| self.selection.start != caret || self.selection.end != caret);
+        if self.editing_caret == caret && !collapsed {
+            return;
+        }
+
+        self.editing_caret = caret;
+        if let Some(caret) = caret {
+            self.selection = Selection {
+                start: caret,
+                end: caret,
+                reversed: false,
+                pending: false,
+                mode: SelectMode::Character,
+            };
+        }
+        cx.notify();
+    }
+
+    /// The selection in source bytes. A collapsed selection means the start
+    /// equals the end.
+    pub fn selection_range(&self) -> Range<usize> {
+        self.selection.start..self.selection.end
+    }
+
+    /// Replaces the selection, keeping the current mode.
+    ///
+    /// Both ends are clamped into the source and onto character boundaries, and
+    /// a reversed range is normalized. In editing mode the caret follows the
+    /// selection head.
+    pub fn set_selection(&mut self, range: Range<usize>, cx: &mut Context<Self>) {
+        let start = clamp_source_offset(&self.source, range.start);
+        let end = clamp_source_offset(&self.source, range.end);
+        let (start, end) = if start <= end {
+            (start, end)
+        } else {
+            (end, start)
+        };
+        self.selection = Selection {
+            start,
+            end,
+            reversed: false,
+            pending: false,
+            mode: SelectMode::Character,
+        };
+        if self.editing_caret.is_some() {
+            self.editing_caret = Some(end);
+        }
+        cx.notify();
+    }
+
+    /// Registers the sink for text typed into the rendered Markdown.
+    pub fn set_edit_callback(
+        &mut self,
+        callback: Option<MarkdownEditCallback>,
+        _cx: &mut Context<Self>,
+    ) {
+        self.editing_callback = callback;
     }
 
     pub fn set_search_highlights(
@@ -1763,6 +1854,7 @@ struct MarkdownRenderInputs {
     mermaid_state: MermaidState,
     math_state: MathState,
     line_breaking: MarkdownLineBreaking,
+    editing_caret: Option<usize>,
 }
 
 #[derive(Default)]
@@ -1777,10 +1869,22 @@ struct MarkdownEventState {
     /// parsed events so the copy button never includes blockquote or list
     /// prefixes.
     current_code_block_text: Option<String>,
+    /// While set, the events of this block are skipped because the block itself
+    /// was already rendered as raw source.
+    raw_block: Option<RawBlock>,
 }
 
 impl MarkdownEventState {
     fn should_skip(&mut self, range: &Range<usize>, event: &MarkdownEvent) -> bool {
+        if let Some(raw_block) = self.raw_block {
+            if let MarkdownEvent::End(tag) = event
+                && raw_block.matches_end(tag)
+            {
+                self.raw_block = None;
+            }
+            return true;
+        }
+
         if let Some(current_image_block_range) = &self.current_image_block_range
             && current_image_block_range.end > range.end
         {
@@ -2394,6 +2498,29 @@ impl MarkdownElement {
         );
     }
 
+    /// Draws the editing caret at the selection head. The line is drawn even
+    /// when the selection is not collapsed, so typing always has a visible
+    /// insertion point.
+    fn paint_editing_caret(&self, rendered_text: &RenderedText, window: &mut Window, cx: &mut App) {
+        let Some(caret) = self.markdown.read(cx).editing_caret else {
+            return;
+        };
+        let Some((position, line_height)) = rendered_text.position_for_source_index(caret) else {
+            return;
+        };
+        window.paint_quad(quad(
+            Bounds {
+                origin: position,
+                size: size(px(1.), line_height),
+            },
+            Pixels::ZERO,
+            self.style.base_text_style.color,
+            Edges::default(),
+            Hsla::transparent_black(),
+            BorderStyle::default(),
+        ));
+    }
+
     fn paint_search_highlights(
         &self,
         rendered_text: &RenderedText,
@@ -2734,6 +2861,7 @@ impl MarkdownElement {
             mermaid_state: markdown.mermaid_state.clone(),
             math_state: markdown.math_state.clone(),
             line_breaking: markdown.line_breaking,
+            editing_caret: markdown.editing_caret,
         }
     }
 
@@ -3012,6 +3140,13 @@ impl Element for MarkdownElement {
             render_inputs.parsed_markdown.first_rendered_block_start(),
         );
         let parsed_markdown = &render_inputs.parsed_markdown;
+        builder.editing = render_inputs.editing_caret.map(|caret| {
+            EditingRender::new(
+                parsed_markdown.source.clone(),
+                caret,
+                cx.theme().colors().text_muted,
+            )
+        });
         let markdown_end = if let Some(last) = parsed_markdown.events.last() {
             last.0.end
         } else {
@@ -3021,6 +3156,47 @@ impl Element for MarkdownElement {
         for (index, (range, event)) in parsed_markdown.events.iter().enumerate() {
             if event_state.should_skip(range, event) {
                 continue;
+            }
+
+            if let MarkdownEvent::Start(tag) = event {
+                let raw_block = builder
+                    .editing
+                    .as_ref()
+                    .filter(|editing| editing.contains_caret(range))
+                    .and_then(|_| match tag {
+                        MarkdownTag::CodeBlock { .. } => Some(RawBlock::CodeBlock),
+                        MarkdownTag::Paragraph
+                            if block_math_for_paragraph(
+                                parsed_markdown.source.as_ref(),
+                                &parsed_markdown.math_expressions,
+                                range,
+                            )
+                            .is_some() =>
+                        {
+                            Some(RawBlock::MathParagraph)
+                        }
+                        MarkdownTag::Table(_) => Some(RawBlock::Table),
+                        MarkdownTag::HtmlBlock => Some(RawBlock::HtmlBlock),
+                        MarkdownTag::MetadataBlock(_) => Some(RawBlock::Metadata),
+                        _ => None,
+                    });
+                if let Some(raw_block) = raw_block {
+                    builder.push_raw_block(
+                        &parsed_markdown.source[range.clone()],
+                        range.clone(),
+                        self.style.code_block.text.clone(),
+                    );
+                    event_state.raw_block = Some(raw_block);
+                    continue;
+                }
+                if selection::is_inline_span_tag(tag) {
+                    builder.push_inline_span(range.clone());
+                }
+            } else if let MarkdownEvent::End(tag) = event
+                && selection::is_inline_span_tag_end(tag)
+            {
+                builder.reveal_gap_to(range.end);
+                builder.pop_inline_span();
             }
 
             match event {
@@ -3503,7 +3679,20 @@ impl Element for MarkdownElement {
                                     cursor..math.source_range.start,
                                 );
                             }
-                            if math.contents.display {
+                            // A formula renders as an element, so its source never
+                            // reaches the text runs. Reveal it as source when the
+                            // caret is inside it, the same way a block shows its own
+                            // markers, so it can be edited in place.
+                            let revealed = builder
+                                .editing
+                                .as_ref()
+                                .is_some_and(|editing| editing.contains_caret(&math.source_range));
+                            if revealed {
+                                builder.push_text(
+                                    &source[math.source_range.clone()],
+                                    math.source_range.clone(),
+                                );
+                            } else if math.contents.display {
                                 builder.begin_inline_flow();
                                 self.push_block_math(
                                     &mut builder,
@@ -3541,15 +3730,25 @@ impl Element for MarkdownElement {
                     builder.push_text(text, range.clone());
                 }
                 MarkdownEvent::Code => {
+                    let full_range =
+                        selection::inline_code_full_range(parsed_markdown.source.as_ref(), &range);
+                    builder.push_inline_span(full_range.clone());
                     self.push_markdown_code_span(
                         &mut builder,
                         &parsed_markdown.source[range.clone()],
                         range.clone(),
                         cx,
                     );
+                    builder.reveal_gap_to(full_range.end);
+                    builder.pop_inline_span();
                 }
                 MarkdownEvent::SubstitutedCode(text) => {
+                    let full_range =
+                        selection::inline_code_full_range(parsed_markdown.source.as_ref(), &range);
+                    builder.push_inline_span(full_range.clone());
                     self.push_markdown_code_span(&mut builder, text, range.clone(), cx);
+                    builder.reveal_gap_to(full_range.end);
+                    builder.pop_inline_span();
                 }
                 MarkdownEvent::Html => {
                     let html = &parsed_markdown.source[range.clone()];
@@ -3710,6 +3909,7 @@ impl Element for MarkdownElement {
         rendered_markdown.element.paint(window, cx);
         self.paint_search_highlights(&rendered_markdown.text, window, cx);
         self.paint_selection(&rendered_markdown.text, window, cx);
+        self.paint_editing_caret(&rendered_markdown.text, window, cx);
     }
 }
 
@@ -4033,6 +4233,8 @@ struct MarkdownElementBuilder {
     table: TableState,
     syntax_theme: Arc<SyntaxTheme>,
     line_breaking: MarkdownLineBreaking,
+    /// Set while the preview is in editing mode.
+    editing: Option<EditingRender>,
 }
 
 struct DivStackEntry {
@@ -4098,6 +4300,7 @@ impl MarkdownElementBuilder {
             table: TableState::default(),
             syntax_theme,
             line_breaking,
+            editing: None,
         }
     }
 
@@ -4259,7 +4462,7 @@ impl MarkdownElementBuilder {
         element: impl Into<AnyElement>,
     ) {
         self.flush_text();
-        let anchor = self.render_source_anchor(source_range);
+        let anchor = self.render_source_anchor(source_range.clone());
         let wrapper = div()
             .relative()
             .when(full_width, |wrapper| wrapper.w_full());
@@ -4269,6 +4472,9 @@ impl MarkdownElementBuilder {
                 .child(element.into())
                 .into_any_element(),
         );
+        // The element consumed its source range, so the syntax revealed before the
+        // next text run must start after it instead of repeating the block source.
+        self.current_source_index = self.current_source_index.max(source_range.end);
     }
 
     /// Switch the current container to a wrapping flex row so text and the
@@ -4340,6 +4546,78 @@ impl MarkdownElementBuilder {
     }
 
     fn push_text(&mut self, text: &str, source_range: Range<usize>) {
+        self.reveal_gap_to(source_range.start);
+        self.push_text_unrevealed(text, source_range);
+    }
+
+    /// Renders the syntax the parser skipped between the last rendered text and
+    /// `end` in the muted reveal color when the caret asks for it.
+    fn reveal_gap_to(&mut self, end: usize) {
+        let Some(editing) = self.editing.as_ref() else {
+            return;
+        };
+        if end < self.current_source_index {
+            return;
+        }
+        let gap = self.current_source_index..end;
+        let revealed = editing.revealed_gap(gap).map(|revealed| {
+            (
+                editing.text(revealed.clone()).to_owned(),
+                editing.marker_color(),
+                revealed,
+            )
+        });
+
+        // Consume the gap even when it stays hidden, so the next text run does
+        // not mistake skipped syntax for a block marker.
+        self.current_source_index = end;
+
+        let Some((text, color, revealed)) = revealed else {
+            return;
+        };
+        self.text_style_stack.push(TextStyleRefinement {
+            color: Some(color),
+            ..Default::default()
+        });
+        self.push_text_unrevealed(&text, revealed);
+        self.text_style_stack.pop();
+    }
+
+    fn push_inline_span(&mut self, range: Range<usize>) {
+        if let Some(editing) = self.editing.as_mut() {
+            editing.push_inline(range);
+        }
+    }
+
+    fn pop_inline_span(&mut self) {
+        if let Some(editing) = self.editing.as_mut() {
+            editing.pop_inline();
+        }
+    }
+
+    /// Renders a whole non-prose block as its raw source, one text run per line.
+    fn push_raw_block(
+        &mut self,
+        text: &str,
+        source_range: Range<usize>,
+        style: TextStyleRefinement,
+    ) {
+        self.push_text_style(style);
+        let mut offset = source_range.start;
+        for (index, line) in text.split('\n').enumerate() {
+            if index > 0 {
+                offset += 1;
+                self.push_line_break(offset..offset);
+            }
+            if !line.is_empty() {
+                self.push_text(line, offset..offset + line.len());
+                offset += line.len();
+            }
+        }
+        self.pop_text_style();
+    }
+
+    fn push_text_unrevealed(&mut self, text: &str, source_range: Range<usize>) {
         let rendered_start = self.pending_line.text.len();
         self.pending_line.source_mappings.push(SourceMapping {
             rendered_index: rendered_start,
@@ -5224,6 +5502,28 @@ impl MarkdownInputHandler {
             rendered_text,
         }
     }
+
+    /// Forwards a replacement to the edit callback. The document itself is
+    /// owned elsewhere, so the rendered Markdown never mutates its own source.
+    fn replace_text(
+        &mut self,
+        range_utf16: Option<Range<usize>>,
+        text: &str,
+        window: &mut Window,
+        cx: &mut App,
+    ) {
+        let range = if let Some(range_utf16) = range_utf16 {
+            self.rendered_text
+                .source_range_for_utf16_range(range_utf16)
+        } else {
+            let markdown = self.markdown.read(cx);
+            markdown.selection.start..markdown.selection.end
+        };
+        let Some(callback) = self.markdown.read(cx).editing_callback.clone() else {
+            return;
+        };
+        callback(range, text, window, cx);
+    }
 }
 
 impl InputHandler for MarkdownInputHandler {
@@ -5265,21 +5565,23 @@ impl InputHandler for MarkdownInputHandler {
 
     fn replace_text_in_range(
         &mut self,
-        _: Option<Range<usize>>,
-        _: &str,
-        _: &mut Window,
-        _: &mut App,
+        range_utf16: Option<Range<usize>>,
+        text: &str,
+        window: &mut Window,
+        cx: &mut App,
     ) {
+        self.replace_text(range_utf16, text, window, cx);
     }
 
     fn replace_and_mark_text_in_range(
         &mut self,
-        _: Option<Range<usize>>,
-        _: &str,
-        _: Option<Range<usize>>,
-        _: &mut Window,
-        _: &mut App,
+        range_utf16: Option<Range<usize>>,
+        text: &str,
+        _marked_range_utf16: Option<Range<usize>>,
+        window: &mut Window,
+        cx: &mut App,
     ) {
+        self.replace_text(range_utf16, text, window, cx);
     }
 
     fn unmark_text(&mut self, _: &mut Window, _: &mut App) {}
@@ -5320,8 +5622,8 @@ impl InputHandler for MarkdownInputHandler {
         )
     }
 
-    fn accepts_text_input(&mut self, _: &mut Window, _: &mut App) -> bool {
-        false
+    fn accepts_text_input(&mut self, _: &mut Window, cx: &mut App) -> bool {
+        self.markdown.read(cx).editing_caret.is_some()
     }
 }
 
@@ -5669,6 +5971,64 @@ mod tests {
 
     fn render_markdown(markdown: &str, cx: &mut TestAppContext) -> RenderedText {
         render_markdown_with_language_registry(markdown, None, cx)
+    }
+
+    fn render_markdown_with_editing_caret(
+        markdown: &str,
+        caret: Option<usize>,
+        cx: &mut TestAppContext,
+    ) -> RenderedText {
+        render_markdown_with_editing_caret_and_options(
+            markdown,
+            caret,
+            MarkdownOptions::default(),
+            cx,
+        )
+    }
+
+    fn render_markdown_with_editing_caret_and_options(
+        markdown: &str,
+        caret: Option<usize>,
+        options: MarkdownOptions,
+        cx: &mut TestAppContext,
+    ) -> RenderedText {
+        ensure_theme_initialized(cx);
+
+        let (_, cx) = cx.add_window_view(|_, _| TestWindow);
+        let markdown_entity = cx.new(|cx| {
+            Markdown::new_with_options(markdown.to_string().into(), None, None, options, cx)
+        });
+        markdown_entity.update(cx, |markdown, cx| markdown.set_editing_caret(caret, cx));
+        cx.run_until_parked();
+        let (rendered, _) = cx.draw(
+            Default::default(),
+            size(px(600.0), px(600.0)),
+            |_window, _cx| {
+                MarkdownElement::new(markdown_entity, MarkdownStyle::default()).code_block_renderer(
+                    CodeBlockRenderer::Default {
+                        copy_button_visibility: CopyButtonVisibility::Hidden,
+                        wrap_button_visibility: WrapButtonVisibility::Hidden,
+                        border: false,
+                    },
+                )
+            },
+        );
+        rendered.text
+    }
+
+    fn line_source_ranges(rendered: &RenderedText) -> Vec<(usize, usize)> {
+        rendered
+            .lines
+            .iter()
+            .map(|line| {
+                (
+                    line.source_mappings
+                        .first()
+                        .map_or(0, |mapping| mapping.source_index),
+                    line.source_end,
+                )
+            })
+            .collect()
     }
 
     #[gpui::test]
@@ -7894,6 +8254,222 @@ mod tests {
             "Hello world"
         );
         assert_eq!(sibling_renders.get(), initial_sibling_renders);
+    }
+
+    #[gpui::test]
+    fn test_editing_disabled_renders_identically(cx: &mut TestAppContext) {
+        let source = "# Title\n\nA **bold** and `code` paragraph.\n\n- item\n\n```rust\nfn main() {}\n```\n\n| a | b |\n| - | - |\n| 1 | 2 |\n";
+        let expected_text = "Title\nA bold and code paragraph.\nitem\nfn main() {}\na\nb\n1\n2";
+        let expected_line_ranges = vec![
+            (2, 7),
+            (9, 41),
+            (45, 49),
+            (59, 71),
+            (79, 80),
+            (83, 84),
+            (99, 100),
+            (103, 104),
+        ];
+
+        let reading_mode = render_markdown(source, cx);
+        assert_eq!(
+            reading_mode.text_for_range(0..source.len()),
+            expected_text,
+            "reading mode must keep skipping all syntax"
+        );
+        assert_eq!(line_source_ranges(&reading_mode), expected_line_ranges);
+
+        let explicit_reading_mode = render_markdown_with_editing_caret(source, None, cx);
+        assert_eq!(
+            explicit_reading_mode.text_for_range(0..source.len()),
+            expected_text,
+            "leaving editing mode must render exactly like reading mode"
+        );
+        assert_eq!(
+            line_source_ranges(&explicit_reading_mode),
+            expected_line_ranges
+        );
+    }
+
+    #[gpui::test]
+    fn test_editing_reveals_inline_markers(cx: &mut TestAppContext) {
+        let source = "A **bold** and `code` here.";
+
+        let inside_bold = render_markdown_with_editing_caret(source, Some(5), cx);
+        assert_eq!(
+            inside_bold.text_for_range(0..source.len()),
+            "A **bold** and code here.",
+            "the caret inside bold reveals its delimiters but not other spans"
+        );
+
+        let inside_code = render_markdown_with_editing_caret(source, Some(17), cx);
+        assert_eq!(
+            inside_code.text_for_range(0..source.len()),
+            "A bold and `code` here.",
+            "the caret inside inline code reveals its backticks"
+        );
+
+        let plain = render_markdown_with_editing_caret(source, Some(23), cx);
+        assert_eq!(
+            plain.text_for_range(0..source.len()),
+            "A bold and code here.",
+            "syntax markers stay hidden when the caret is not inside the element"
+        );
+    }
+
+    #[gpui::test]
+    fn test_editing_reveals_block_markers_on_caret_line(cx: &mut TestAppContext) {
+        let source = "# Head\n\npara\n\n- item\n";
+
+        let in_heading = render_markdown_with_editing_caret(source, Some(3), cx);
+        assert_eq!(
+            in_heading.text_for_range(0..source.len()),
+            "# Head\npara\nitem"
+        );
+
+        let in_paragraph = render_markdown_with_editing_caret(source, Some(10), cx);
+        assert_eq!(
+            in_paragraph.text_for_range(0..source.len()),
+            "Head\npara\nitem",
+            "block markers on other lines stay hidden"
+        );
+
+        let in_list_item = render_markdown_with_editing_caret(source, Some(17), cx);
+        assert_eq!(
+            in_list_item.text_for_range(0..source.len()),
+            "Head\npara\n- item",
+            "the list marker is revealed only on its own line"
+        );
+    }
+
+    #[gpui::test]
+    fn test_editing_renders_code_block_as_source(cx: &mut TestAppContext) {
+        let source = "before\n\n```rust\nfn main() {}\n```\n\nafter\n";
+
+        let reading_mode = render_markdown(source, cx);
+        assert!(
+            !reading_mode.text_for_range(0..source.len()).contains("```"),
+            "reading mode keeps the code block rendered"
+        );
+
+        let editing = render_markdown_with_editing_caret(source, Some(20), cx);
+        let text = editing.text_for_range(0..source.len());
+        assert!(
+            text.contains("```rust\nfn main() {}\n```"),
+            "the whole code block renders as source while the caret is inside it: {text:?}"
+        );
+    }
+
+    #[gpui::test]
+    fn test_editing_reveals_formula_source_only_while_the_caret_is_inside_it(
+        cx: &mut TestAppContext,
+    ) {
+        let source = "before $\\frac{1}{2}$\n\nafter the formula\n";
+        let options = MarkdownOptions {
+            render_math: true,
+            ..Default::default()
+        };
+        let formula_start = source.find("frac").unwrap();
+
+        let inside = render_markdown_with_editing_caret_and_options(
+            source,
+            Some(formula_start),
+            options,
+            cx,
+        );
+        let inside_text = inside.text_for_range(0..source.len());
+        assert_eq!(
+            inside_text.matches("frac").count(),
+            1,
+            "the formula source must appear exactly once while it is editable: {inside_text:?}"
+        );
+        assert!(
+            inside_text.contains("before $\\frac{1}{2}$"),
+            "the formula shows its own source at the caret: {inside_text:?}"
+        );
+        assert!(
+            inside_text.contains("after the formula"),
+            "the paragraph after the formula still renders: {inside_text:?}"
+        );
+
+        let before_formula =
+            render_markdown_with_editing_caret_and_options(source, Some(6), options, cx);
+        let before_text = before_formula.text_for_range(0..source.len());
+        assert!(
+            !before_text.contains("frac"),
+            "the formula stays rendered when the caret is elsewhere on its line: {before_text:?}"
+        );
+        assert!(
+            !before_text.contains("after the formula$"),
+            "the rendered paragraph must not repeat hidden syntax: {before_text:?}"
+        );
+    }
+
+    #[gpui::test]
+    fn test_editing_reveals_display_formula_paragraph_as_source(cx: &mut TestAppContext) {
+        let source = "$$\\frac{1}{2}$$\n\nafter\n";
+        let options = MarkdownOptions {
+            render_math: true,
+            ..Default::default()
+        };
+
+        let editing = render_markdown_with_editing_caret_and_options(
+            source,
+            Some(source.find("frac").unwrap()),
+            options,
+            cx,
+        );
+        let text = editing.text_for_range(0..source.len());
+        assert!(
+            text.contains("$$\\frac{1}{2}$$"),
+            "a display formula renders as source while the caret is inside it: {text:?}"
+        );
+        assert!(text.contains("after"), "{text:?}");
+
+        let reading =
+            render_markdown_with_editing_caret_and_options(source, None, options, cx);
+        assert!(
+            !reading.text_for_range(0..source.len()).contains("frac"),
+            "the formula renders as an element while reading"
+        );
+    }
+
+    #[gpui::test]
+    fn test_editing_caret_clamps_to_source(cx: &mut TestAppContext) {
+        let markdown = cx.new(|cx| Markdown::new("a√b".into(), None, None, cx));
+        markdown.update(cx, |markdown, cx| {
+            markdown.set_editing_caret(Some(99), cx);
+            assert_eq!(
+                markdown.editing_caret(),
+                Some(5),
+                "out-of-range offsets clamp to the source length"
+            );
+
+            markdown.set_editing_caret(Some(2), cx);
+            assert_eq!(
+                markdown.editing_caret(),
+                Some(1),
+                "offsets inside a character snap back to its start"
+            );
+            assert_eq!(markdown.selection_range(), 1..1);
+
+            let (start, end) = (5, 2);
+            markdown.set_selection(start..end, cx);
+            assert_eq!(
+                markdown.selection_range(),
+                1..5,
+                "reversed ranges are ordered"
+            );
+            assert_eq!(markdown.editing_caret(), Some(5));
+
+            markdown.set_editing_caret(None, cx);
+            assert_eq!(markdown.editing_caret(), None);
+            assert_eq!(
+                markdown.selection_range(),
+                1..5,
+                "leaving editing mode keeps the selection for copying"
+            );
+        });
     }
 
     #[gpui::test]

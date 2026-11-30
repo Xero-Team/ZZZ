@@ -1323,6 +1323,27 @@ pub struct MarkdownPreviewSettingsContent {
     ///
     /// Default: false
     pub allow_remote_images: Option<bool>,
+    /// Whether clicking rendered text in the markdown preview starts editing the
+    /// document. The preview still opens for reading; while editing, the block
+    /// holding the caret shows its own source so the markdown markers can be
+    /// changed. Set this to `"off"` to keep the preview read-only, where a click
+    /// only selects text and follows links.
+    ///
+    /// Default: "on_click"
+    pub editing: Option<MarkdownPreviewEditing>,
+}
+
+/// Whether the markdown preview writes to the document it renders.
+#[derive(
+    Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema, MergeFrom,
+)]
+#[serde(rename_all = "snake_case")]
+pub enum MarkdownPreviewEditing {
+    /// A click on rendered text moves the caret into the source and starts editing.
+    #[default]
+    OnClick,
+    /// The preview stays read-only.
+    Off,
 }
 
 /// The settings for the image viewer.

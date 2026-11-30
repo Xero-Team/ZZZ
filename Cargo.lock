@@ -9517,6 +9517,7 @@ dependencies = [
  "theme",
  "theme_settings",
  "ui",
+ "unicode-segmentation",
  "url",
  "urlencoding",
  "util",

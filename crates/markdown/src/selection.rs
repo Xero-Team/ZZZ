@@ -19,7 +19,7 @@ impl InlineSpan {
     }
 }
 
-fn is_inline_span_tag(tag: &MarkdownTag) -> bool {
+pub(crate) fn is_inline_span_tag(tag: &MarkdownTag) -> bool {
     matches!(
         tag,
         MarkdownTag::Emphasis
@@ -31,7 +31,7 @@ fn is_inline_span_tag(tag: &MarkdownTag) -> bool {
     )
 }
 
-fn is_inline_span_tag_end(tag: &MarkdownTagEnd) -> bool {
+pub(crate) fn is_inline_span_tag_end(tag: &MarkdownTagEnd) -> bool {
     matches!(
         tag,
         MarkdownTagEnd::Emphasis
@@ -43,7 +43,7 @@ fn is_inline_span_tag_end(tag: &MarkdownTagEnd) -> bool {
     )
 }
 
-fn inline_code_full_range(source: &str, content: &Range<usize>) -> Range<usize> {
+pub(crate) fn inline_code_full_range(source: &str, content: &Range<usize>) -> Range<usize> {
     let opening_ticks = source[..content.start]
         .bytes()
         .rev()

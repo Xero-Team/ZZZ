@@ -13,6 +13,8 @@ pub struct MarkdownPreviewSettings {
     /// Whether the preview may fetch `http(s)` images. When disabled, a remote
     /// image renders as a placeholder and no request is made.
     pub allow_remote_images: bool,
+    /// Whether a click on rendered text starts editing the document.
+    pub editing: bool,
 }
 
 impl Settings for MarkdownPreviewSettings {
@@ -27,6 +29,10 @@ impl Settings for MarkdownPreviewSettings {
             max_width,
             render_math: content.render_math.unwrap_or(true),
             allow_remote_images: content.allow_remote_images.unwrap_or(false),
+            editing: !matches!(
+                content.editing.unwrap_or(settings::MarkdownPreviewEditing::OnClick),
+                settings::MarkdownPreviewEditing::Off
+            ),
         }
     }
 }
@@ -34,6 +40,24 @@ impl Settings for MarkdownPreviewSettings {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn editing_is_enabled_by_default() {
+        let content = settings::SettingsContent::default();
+        assert!(MarkdownPreviewSettings::from_settings(&content).editing);
+    }
+
+    #[test]
+    fn editing_can_be_turned_off() {
+        let content = settings::SettingsContent {
+            markdown_preview: Some(settings::MarkdownPreviewSettingsContent {
+                editing: Some(settings::MarkdownPreviewEditing::Off),
+                ..Default::default()
+            }),
+            ..Default::default()
+        };
+        assert!(!MarkdownPreviewSettings::from_settings(&content).editing);
+    }
 
     #[test]
     fn remote_images_are_disabled_by_default() {
