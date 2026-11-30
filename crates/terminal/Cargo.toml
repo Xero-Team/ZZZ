@@ -17,7 +17,6 @@ workspace = true
 
 [lib]
 path = "src/terminal.rs"
-doctest = false
 
 [dependencies]
 async-channel.workspace = true

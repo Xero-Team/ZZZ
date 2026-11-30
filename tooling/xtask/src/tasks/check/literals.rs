@@ -6,14 +6,17 @@
 //! and its tests build attributes as string literals, so a scanner without this
 //! step flags itself.
 //!
-//! [`mask`] keeps the input's byte length, so a caller can find a match in the
-//! masked text and use that offset to slice the original.
+//! [`mask`] keeps the input's byte length and its line structure, so a caller
+//! can find a match in the masked text and use that offset or line number
+//! against the original.
 
 /// Masks the contents of every string, raw string, and char literal.
 ///
 /// The delimiters stay, because a scan over the masked text still has to see
 /// where the literal was. Each masked byte becomes a space, so the result has
-/// the input's length and stays valid UTF-8.
+/// the input's length and stays valid UTF-8. Newlines inside a multi-line
+/// literal are kept: a line number computed from the masked text has to be the
+/// same line number in the original.
 ///
 /// Lifetimes are left alone: a `'` only opens a char literal when one closes
 /// within a few bytes, which is what separates `'\n'` and `'\''` from `&'a str`.
@@ -52,16 +55,16 @@ fn mask_quoted(bytes: &[u8], from: usize, masked: &mut [u8]) -> usize {
             // An escape covers the backslash and one ASCII escape character, so
             // masking both keeps `\"` from closing the literal.
             b'\\' => {
-                masked[index] = b' ';
+                blank(&mut masked[index]);
                 index += 1;
                 if index < bytes.len() {
-                    masked[index] = b' ';
+                    blank(&mut masked[index]);
                     index += 1;
                 }
             }
             b'"' => return index + 1,
             _ => {
-                masked[index] = b' ';
+                blank(&mut masked[index]);
                 index += 1;
             }
         }
@@ -101,10 +104,18 @@ fn mask_raw(bytes: &[u8], from: usize, hashes: usize, masked: &mut [u8]) -> usiz
         {
             return index + hashes + 1;
         }
-        masked[index] = b' ';
+        blank(&mut masked[index]);
         index += 1;
     }
     index
+}
+
+/// Replaces one masked byte with a space, keeping the line break that a
+/// multi-line literal carries so line numbers survive the mask.
+fn blank(byte: &mut u8) {
+    if *byte != b'\n' && *byte != b'\r' {
+        *byte = b' ';
+    }
 }
 
 /// The content range of a char literal starting at `index`, delimiters excluded.
@@ -196,5 +207,13 @@ mod tests {
             mask("let a = \"unterminated"),
             format!("let a = \"{}", " ".repeat(12))
         );
+    }
+
+    #[test]
+    fn a_multi_line_literal_keeps_its_line_numbers() {
+        let source = "let text = r#\"first\nsecond\"#;\nlet value = 1;\n";
+        assert_eq!(mask(source).lines().count(), source.lines().count());
+        let source = "let text = \"first \\\nsecond\";\nlet value = 1;\n";
+        assert_eq!(mask(source).lines().count(), source.lines().count());
     }
 }

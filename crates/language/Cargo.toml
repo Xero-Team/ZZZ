@@ -10,7 +10,6 @@ workspace = true
 
 [lib]
 path = "src/language.rs"
-doctest = false
 
 [features]
 test-support = [

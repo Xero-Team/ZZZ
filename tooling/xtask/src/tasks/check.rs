@@ -16,6 +16,7 @@
     reason = "repository gates drive git and the policy scripts, and stream their output"
 )]
 
+use std::collections::BTreeMap;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -25,6 +26,8 @@ use clap::{Args, Subcommand, ValueEnum};
 
 mod ci_wiring;
 mod clippy_copies;
+mod count_baseline;
+mod doctests;
 mod file_size;
 mod gpui_api;
 mod keymaps;
@@ -41,6 +44,7 @@ mod release;
 mod repo;
 mod scroll_handlers;
 mod test_markers;
+mod unsafe_safety;
 mod unsafe_surface;
 
 pub use repo::Repo;
@@ -58,7 +62,8 @@ enum CheckCommand {
     /// lint inheritance, lint suppressions, crate-level clippy configuration
     /// copies, locale catalog structure, keys, i18n call sites and catalog
     /// values, the nightly tool configuration (Miri and sanitizers), the
-    /// `unsafe` surface ledger, DCO, philosophy, ledger, workflows, CI gate
+    /// `unsafe` surface ledger, a `// SAFETY:` argument on every `unsafe` item,
+    /// DCO, philosophy, ledger, workflows, CI gate
     /// wiring, the `gpui` public API snapshot, documentation formatting, and
     /// shell scripts.
     All,
@@ -85,6 +90,10 @@ enum CheckCommand {
     TestMarkers,
     /// Require every crate that contains `unsafe` to be listed in the ledger.
     UnsafeSurface,
+    /// Require every `unsafe` item to carry a `// SAFETY:` argument.
+    UnsafeSafety,
+    /// Require a crate with doc examples to keep doctests enabled.
+    Doctests,
     /// Require every workspace member to opt into `[workspace.lints]`.
     LintsInheritance,
     /// Require a crate-level `clippy.toml` to repeat the root configuration.
@@ -167,6 +176,8 @@ pub fn run_check(args: CheckArgs) -> Result<()> {
         CheckCommand::LintSuppressions => lint_suppressions::check(),
         CheckCommand::TestMarkers => test_markers::check(),
         CheckCommand::UnsafeSurface => unsafe_surface::check(),
+        CheckCommand::UnsafeSafety => unsafe_safety::check(),
+        CheckCommand::Doctests => doctests::check(),
         CheckCommand::LintsInheritance => lints_inheritance::check(),
         CheckCommand::ClippyCopies => clippy_copies::check(),
         CheckCommand::LocaleCatalog => locale_catalog::check(),
@@ -202,6 +213,8 @@ const GATES: &[(&str, fn() -> Result<()>)] = &[
     ("release metadata", release::check),
     ("test markers", test_markers::check),
     ("unsafe surface", unsafe_surface::check),
+    ("unsafe safety comments", unsafe_safety::check),
+    ("doctest configuration", doctests::check),
     ("lint inheritance", lints_inheritance::check),
     ("lint suppressions", lint_suppressions::check),
     ("clippy configuration copies", clippy_copies::check),
@@ -243,10 +256,20 @@ fn run_all() -> Result<()> {
     )
 }
 
+/// Unfinished-work markers that predate the marker rule, as `path<TAB>count`
+/// rows. Hard markers (`tod[o]!` and `FIXM[E]`) have no rows: they must stay at
+/// zero, and a new one pushes its file over its recorded count.
+const TODO_BASELINE: &str = include_str!("check/todo_baseline.tsv");
+
+const TODO_BASELINE_PATH: &str = "tooling/xtask/src/tasks/check/todo_baseline.tsv";
+
 fn check_todos() -> Result<()> {
     let repo = Repo::discover()?;
     // Brackets around a character keep the pattern out of plain-text searches.
-    let matches = repo.grep(&[
+    // `tod[o]!` and `FIXM[E]` are hard failures anywhere in the tree; the softer
+    // comment marker only applies to Rust sources, where it records work the
+    // code still owes.
+    let hard = repo.grep(&[
         "--no-color",
         "--ignore-case",
         "--line-number",
@@ -260,11 +283,52 @@ fn check_todos() -> Result<()> {
         ":(exclude)vendor/**",
         ":(exclude)crates/grammars/vendor/**",
     ])?;
+    let comments = repo.grep(&[
+        "--no-color",
+        "--ignore-case",
+        "--line-number",
+        "--extended-regexp",
+        "-e",
+        "//[!/]*[[:space:]]*TODO\\b",
+        "--",
+        "*.rs",
+        ":(exclude)vendor/**",
+        ":(exclude)crates/grammars/vendor/**",
+    ])?;
 
-    if matches.is_empty() {
+    let counts = count_by_file(&comments);
+    let baseline = count_baseline::parse(TODO_BASELINE, TODO_BASELINE_PATH)?;
+    let mut failures = count_baseline::compare(
+        TODO_BASELINE_PATH,
+        &baseline,
+        &counts,
+        "unfinished-work markers",
+        "finish the work or delete the marker",
+    );
+
+    if !hard.is_empty() {
+        failures.push(format!("hard markers must be resolved:\n{hard}"));
+    }
+
+    if failures.is_empty() {
         return Ok(());
     }
-    bail!("found markers for unfinished work:\n{matches}");
+    bail!(
+        "found markers for unfinished work:\n{}",
+        failures.join("\n")
+    )
+}
+
+/// The number of matches per file in `git grep` output.
+fn count_by_file(matches: &str) -> BTreeMap<String, usize> {
+    let mut counts = BTreeMap::new();
+    for line in matches.lines().filter(|line| !line.trim().is_empty()) {
+        let Some((path, _rest)) = line.split_once(':') else {
+            continue;
+        };
+        *counts.entry(path.to_owned()).or_insert(0) += 1;
+    }
+    counts
 }
 
 fn check_licenses() -> Result<()> {
@@ -475,7 +539,7 @@ fn run_script(command: &[&str], description: &str) -> Result<()> {
 mod tests {
     /// Deleting a line from `GATES` silently disables a gate for both local
     /// runs and CI, so the list length is pinned; adding a gate bumps it.
-    const GATE_COUNT: usize = 26;
+    const GATE_COUNT: usize = 28;
 
     #[test]
     fn gate_list_keeps_every_gate() {

@@ -47,6 +47,7 @@ const REQUIRED_RUNS: &[&str] = &[
     "cargo xtask sanitize",
     "cargo doc --no-deps",
     "cargo nextest run",
+    "cargo test --workspace --doc",
 ];
 
 pub fn check() -> Result<()> {

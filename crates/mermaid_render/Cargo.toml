@@ -10,7 +10,6 @@ workspace = true
 
 [lib]
 path = "src/mermaid_render.rs"
-doctest = false
 
 [features]
 test-support = []

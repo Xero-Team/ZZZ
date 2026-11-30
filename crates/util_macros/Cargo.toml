@@ -12,7 +12,6 @@ workspace = true
 [lib]
 path = "src/util_macros.rs"
 proc-macro = true
-doctest = false
 
 [dependencies]
 quote.workspace = true

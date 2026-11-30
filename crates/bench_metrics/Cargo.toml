@@ -11,7 +11,6 @@ workspace = true
 
 [lib]
 path = "src/bench_metrics.rs"
-doctest = false
 
 [dependencies]
 anyhow.workspace = true

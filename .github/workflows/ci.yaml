@@ -301,6 +301,12 @@ jobs:
       - name: Run tests
         run: CARGO_NET_OFFLINE=true cargo nextest run --workspace --no-fail-fast --success-output never --show-progress none
 
+      - name: Run doctests
+        # nextest does not run doctests, so a broken example in the API docs is
+        # invisible to the test job above. `gpui` is the crate downstream code
+        # copies from, which makes its examples part of the public surface.
+        run: CARGO_NET_OFFLINE=true cargo test --workspace --doc --no-fail-fast
+
   miri:
     name: Miri
     # Miri interprets every instruction, so this job runs a curated crate list
