@@ -106,7 +106,7 @@ Docs (`docs/AGENTS.md`):
 - Keybindings use `{#kb ...}` / `{#action ...}`, never hardcoded.
 - Settings: Settings Editor first, then complete JSON.
 - Prettier `printWidth` 80. Format only files this session touched:
-  `cd docs && npx --yes prettier@3.9.10 --write src/<touched.md>`. `3.9.10`
+  `cd docs && npx --yes prettier@3.10.1 --write src/<touched.md>`. `3.10.1`
   is the version pinned in `script/prettier`, which `cargo xtask check docs`
   runs over all of `docs/`; a scoped write must use the same version or the
   check will disagree.
@@ -236,8 +236,8 @@ cargo test --locked -p <crate> <test_filter>
 Docs, only touched files:
 
 ```sh
-cd docs && npx --yes prettier@3.9.10 --write src/<file.md>
-cd docs && npx --yes prettier@3.9.10 --check src/<file.md>
+cd docs && npx --yes prettier@3.10.1 --write src/<file.md>
+cd docs && npx --yes prettier@3.10.1 --check src/<file.md>
 ```
 
 Do not run `cargo test --workspace`, `cargo fmt --all`, or Prettier on

@@ -258,11 +258,11 @@ Create or append `REPORT` using the 2026-08-07 shape:
    `CONFLICT`.
 
 ```sh
-cd docs && npx --yes prettier@3.9.10 --write src/development/upstream/<report>.md
-cd docs && npx --yes prettier@3.9.10 --check src/development/upstream/<report>.md
+cd docs && npx --yes prettier@3.10.1 --write src/development/upstream/<report>.md
+cd docs && npx --yes prettier@3.10.1 --check src/development/upstream/<report>.md
 ```
 
-`3.9.10` is the version pinned in `script/prettier`, which
+`3.10.1` is the version pinned in `script/prettier`, which
 `cargo xtask check docs` runs over all of `docs/`; a scoped write must use
 the same version or the check will disagree. Read `PRETTIER_VERSION` from
 `script/prettier` if the pin moves. Do not run Prettier across all of
