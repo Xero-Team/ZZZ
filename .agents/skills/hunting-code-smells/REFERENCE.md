@@ -145,7 +145,7 @@ authoritative text. So never cite either model as "the rule". Cite the
 Reference's `r[undefined.alias]` outline, and treat Miri as the executable
 oracle:
 
-- Miri needs a nightly toolchain; `rust-toolchain.toml` pins `1.100.0`, so the
+- Miri needs a nightly toolchain; `rust-toolchain.toml` pins `1.100.1`, so the
   entry point is `cargo xtask miri -p <crate>`, which addresses `cargo +nightly
   miri` itself. The curated list in `tooling/xtask/src/tasks/miri.rs` is a CI
   gate, so a crate on that list is covered; one that is not is a manual lead.
@@ -523,7 +523,7 @@ Tests for a behavior-affecting change:
 
 ```sh
 cargo test -p <crate>
-# optional, manual, needs nightly in addition to the pinned 1.100.0
+# optional, manual, needs nightly in addition to the pinned 1.100.1
 cargo xtask miri -p <crate>
 ```
 

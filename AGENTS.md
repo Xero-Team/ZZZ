@@ -5,7 +5,7 @@
 - `crates/zzz` is the app and the only crate whose version tracks upstream Zed; `[workspace.package] publish = false` everywhere, so versions exist to satisfy cargo, not a compatibility window.
 - Crate kinds, and where a rule about one belongs: `docs/src/development/crates.md`. Crates that shadow a Zed crate (`gpui`, `editor`, `project`, `workspace`, `ui`, `vim`) get overwritten by the next sync, so a local edit there is a recorded divergence, not a free fix. `telegram`/`telegram_ui` are local-original.
 - Upstream moves by selective cherry-pick, never by merge or fast-forward: `absorbing-upstream` skill plus `docs/src/development/upstream-cherrypick.md`. Rejected surfaces are policy data (`script/check-philosophy`, `docs/src/development/upstream-rejected.tsv`) — do not weaken them.
-- Toolchain is pinned to 1.100.0 in four places that `check msrv` compares: `rust-toolchain.toml` `channel`, `clippy.toml` `msrv`, `Cargo.toml` `rust-version`, and the `toolchain:` line in `.github/workflows/ci.yaml`. Bump all four together. Installed targets cover `wasm32-wasip2` (extensions), `wasm32-unknown-unknown` (gpui web), and musl (embedded remote server).
+- Toolchain is pinned to 1.100.1 in four places that `check msrv` compares: `rust-toolchain.toml` `channel`, `clippy.toml` `msrv`, `Cargo.toml` `rust-version`, and the `toolchain:` line in `.github/workflows/ci.yaml`. Bump all four together. Installed targets cover `wasm32-wasip2` (extensions), `wasm32-unknown-unknown` (gpui web), and musl (embedded remote server).
 - Linux build deps: `./script/linux`, which CI runs before every Rust job.
 
 ## Commands

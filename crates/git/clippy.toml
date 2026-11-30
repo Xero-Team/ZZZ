@@ -1,4 +1,4 @@
-msrv = "1.100.0"
+msrv = "1.100.1"
 allow-private-module-inception = true
 avoid-breaking-exported-api = false
 ignore-interior-mutability = [
