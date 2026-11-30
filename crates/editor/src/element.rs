@@ -1713,7 +1713,7 @@ impl EditorElement {
         editor_with_selections.update(cx, |editor, cx| {
             if editor.show_local_selections {
                 let mut layouts = Vec::new();
-                let newest = editor.selections.newest(&editor.display_snapshot(cx));
+                let newest = editor.selections.newest(&snapshot.display_snapshot);
                 for selection in local_selections.iter().cloned() {
                     let is_empty = selection.start == selection.end;
                     let is_newest = selection == newest;
@@ -10784,12 +10784,12 @@ impl Element for EditorElement {
 
                     let current_selection_head = self.current_selection_head(&snapshot, cx);
 
-                    let run_indicator_rows = self.editor.update(cx, |editor, cx| {
-                        editor.active_run_indicators(start_row..end_row, window, cx)
+                    let run_indicator_rows = self.editor.read_with(cx, |editor, cx| {
+                        editor.active_run_indicators(start_row..end_row, &snapshot, cx)
                     });
 
-                    let mut breakpoint_rows = self.editor.update(cx, |editor, cx| {
-                        editor.active_breakpoints(start_row..end_row, window, cx)
+                    let mut breakpoint_rows = self.editor.read_with(cx, |editor, cx| {
+                        editor.active_breakpoints(start_row..end_row, &snapshot, cx)
                     });
 
                     for (display_row, (_, bp, state)) in &breakpoint_rows {
