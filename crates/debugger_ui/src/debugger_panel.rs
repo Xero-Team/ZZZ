@@ -250,6 +250,7 @@ impl DebugPanel {
         let quirks = SessionQuirks {
             compact: adapter.compact_child_session(),
             prefer_thread_name: adapter.prefer_thread_name(),
+            ..Default::default()
         };
         let worktree = worktree_id.or_else(|| {
             active_buffer
