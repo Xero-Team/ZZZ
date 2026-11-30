@@ -47,13 +47,8 @@ fn main() {
             fetch_conpty(&target_arch);
         }
 
-        let release_channel = option_env!("RELEASE_CHANNEL").unwrap_or("dev");
-        let _icon = match release_channel {
-            "stable" => "resources/windows/app-icon.ico",
-            "preview" | "nightly" => "resources/windows/app-icon.ico",
-            "dev" => "resources/windows/app-icon-dev.ico",
-            _ => "resources/windows/app-icon-dev.ico",
-        };
+        // `windows_resources::compile` reads `RELEASE_CHANNEL` to pick the icon,
+        // so the dependency is declared here even though this script does not.
         println!("cargo:rerun-if-env-changed=RELEASE_CHANNEL");
         println!("cargo:rerun-if-env-changed=GITHUB_RUN_NUMBER");
 
@@ -376,9 +371,8 @@ fn icon_path() -> std::path::PathBuf {
         _ => "-dev",
     };
 
-    #[cfg(windows)]
-    let icon = format!("resources/windows/app-icon{}.ico", channel);
-    #[cfg(not(windows))]
+    // The png the X11 backend embeds; this function only exists on targets that
+    // build the X11 icon, so no windows branch is reachable here.
     let icon = format!("resources/app-icon{}.png", channel);
 
     std::path::PathBuf::from_str(&icon).unwrap()
