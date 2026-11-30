@@ -102,14 +102,25 @@ fn targeting_linux_or_freebsd() -> bool {
     )
 }
 
+/// The profile directory the executable is written to, `target/<triple>/<profile>`.
+///
+/// Cargo keeps build script output under `<profile>/build/`, and the depth below
+/// that point is not stable: it was `build/<package>-<hash>/out` and is now
+/// `build/<package>/<hash>/out`, one level deeper. Counting parents therefore
+/// copies `conpty.dll` into `build/`, where the executable never looks for it, so
+/// anchor on the `build` component instead.
+fn artifacts_dir(out_dir: &std::path::Path) -> &std::path::Path {
+    out_dir
+        .ancestors()
+        .find(|ancestor| ancestor.file_name() == Some(std::ffi::OsStr::new("build")))
+        .and_then(std::path::Path::parent)
+        .expect("Failed to find the artifact directory")
+}
+
 fn fetch_conpty(target_arch: &str) {
     let out_dir = std::env::var("OUT_DIR").unwrap();
     let out_dir: &std::path::Path = out_dir.as_ref();
-    let target_dir = std::path::Path::new(&out_dir)
-        .parent()
-        .and_then(|p| p.parent())
-        .and_then(|p| p.parent())
-        .expect("Failed to find target directory");
+    let target_dir = artifacts_dir(out_dir);
 
     // TODO: Switch back to the stable channel once Microsoft finally decides to publish v1.26
     let conpty_url = "https://github.com/microsoft/terminal/releases/download/v1.25.1912.0/Microsoft.Windows.Console.ConPTY.1.25.260710002-preview.nupkg";
