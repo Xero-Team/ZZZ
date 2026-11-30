@@ -118,7 +118,7 @@ patches = ["vendor/patches/nvim-rs/0001-rustfmt.patch"]
 name = "stacker"
 repository = "https://github.com/rust-lang/stacker.git"
 source_ref = "refs/heads/master"
-revision = "f289c05e5a5f16bc667c48f63a2aa7b4cfb764f5"
+revision = "16752712286cac7fffe516f957043ecb030c3385"
 include = [
     "psm/Cargo.toml",
     "psm/LICENSE-APACHE",

@@ -1084,7 +1084,7 @@ reqwest = { path = "vendor/reqwest" }
 # Vendored from https://github.com/notify-rs/notify @ 7edda71990a9c7f05c3e5e64cf873e1f0652d858
 notify = { path = "vendor/notify/notify" }
 notify-types = { path = "vendor/notify/notify-types" }
-# Vendored from https://github.com/rust-lang/stacker @ f289c05e5a5f16bc667c48f63a2aa7b4cfb764f5
+# Vendored from https://github.com/rust-lang/stacker @ 16752712286cac7fffe516f957043ecb030c3385
 # `psm` (which `stacker` needs) selects GAS assembly for MSVC targets built off
 # a Windows host, but `clang-cl` cannot preprocess a `.s` file, so the Windows
 # cross build fails in its `build.rs`. Stage the source as `.S` so the driver
