@@ -66,7 +66,7 @@ crates/debugger_ui/src/session/running.rs	2143
 crates/debugger_ui/src/session/running/stack_frame_list.rs	1076
 crates/debugger_ui/src/session/running/variable_list.rs	1753
 crates/dev_container/src/devcontainer_json.rs	1837
-crates/dev_container/src/devcontainer_manifest.rs	8735
+crates/dev_container/src/devcontainer_manifest.rs	8810
 crates/dev_container/src/docker.rs	1417
 crates/dev_container/src/lib.rs	1938
 crates/diagnostics/src/buffer_diagnostics.rs	1011
@@ -85,8 +85,8 @@ crates/editor/src/display_map.rs	4380
 crates/editor/src/display_map/tab_map.rs	2158
 crates/editor/src/display_map/wrap_map.rs	2150
 crates/editor/src/document_symbols.rs	1276
-crates/editor/src/editor.rs	25489
-crates/editor/src/element.rs	15206
+crates/editor/src/editor.rs	25490
+crates/editor/src/element.rs	15225
 crates/editor/src/folding_ranges.rs	1194
 crates/editor/src/fold.rs	1170
 crates/editor/src/git/blame.rs	1419
@@ -191,7 +191,7 @@ crates/inspector_ui/src/div_inspector.rs	841
 crates/keymap_editor/src/keymap_editor.rs	4663
 crates/keymap_editor/src/ui_components/keystroke_input.rs	1634
 crates/language_model_core/src/tool_schema.rs	1240
-crates/language/src/buffer.rs	6184
+crates/language/src/buffer.rs	6196
 crates/language/src/language_registry.rs	1248
 crates/language/src/language.rs	2089
 crates/language/src/language_settings.rs	945
@@ -218,7 +218,7 @@ crates/markdown/src/parser.rs	2204
 crates/markdown/src/spec_compat.rs	1002
 crates/migrator/src/migrator.rs	5412
 crates/miniprofiler_ui/src/miniprofiler_ui.rs	837
-crates/multi_buffer/src/multi_buffer.rs	8528
+crates/multi_buffer/src/multi_buffer.rs	8580
 crates/node_runtime/src/node_runtime.rs	2012
 crates/open_path_prompt/src/open_path_prompt.rs	1186
 crates/outline_panel/src/outline_panel.rs	8285
@@ -293,7 +293,7 @@ crates/settings/src/settings_store.rs	3350
 crates/settings/src/vscode_import.rs	1351
 crates/settings_ui/src/page_data.rs	9876
 crates/settings_ui/src/settings_ui.rs	6221
-crates/shell_command_parser/src/shell_command_parser.rs	1931
+crates/shell_command_parser/src/shell_command_parser.rs	1995
 crates/sidebar/src/sidebar.rs	6623
 crates/sum_tree/src/cursor.rs	892
 crates/sum_tree/src/sum_tree.rs	2194
@@ -361,7 +361,7 @@ crates/workspace/src/notifications.rs	1695
 crates/workspace/src/pane_group.rs	1511
 crates/workspace/src/pane.rs	10185
 crates/workspace/src/persistence.rs	6486
-crates/workspace/src/workspace.rs	17814
+crates/workspace/src/workspace.rs	17856
 crates/worktree/src/worktree.rs	8777
 crates/zlog/src/filter.rs	857
 crates/zzz_actions/src/lib.rs	920
@@ -369,7 +369,7 @@ crates/zzz/src/main.rs	1939
 crates/zzz/src/visual_test_runner.rs	3774
 crates/zzz/src/zzz/open_listener.rs	2737
 crates/zzz/src/zzz/quick_action_bar.rs	878
-crates/zzz/src/zzz.rs	7765
+crates/zzz/src/zzz.rs	7812
 tooling/compliance/src/checks.rs	1248
 tooling/perf/src/implementation.rs	910
 tooling/perf/src/main.rs	901
