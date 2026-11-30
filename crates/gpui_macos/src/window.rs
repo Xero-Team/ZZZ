@@ -1005,7 +1005,6 @@ impl MacWindow {
                 ),
             );
 
-            let native_window: *mut AnyObject = msg_send![native_window, alloc];
             let native_window: *mut AnyObject = msg_send![
                 native_window,
                 initWithContentRect: window_rect
