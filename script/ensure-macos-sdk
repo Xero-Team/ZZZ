@@ -5,7 +5,7 @@ set -euo pipefail
 source "$(dirname "$0")/lib/github-release.sh"
 
 # Prints the path to a usable macOS SDK, downloading the newest one on
-# non-Darwin hosts. Pass a release tag (for example `14.5`) to select a
+# non-Darwin hosts. Pass a release tag (for example `26.1`) to select a
 # specific SDK instead.
 
 sdk_ok() {

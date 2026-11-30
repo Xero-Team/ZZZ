@@ -150,7 +150,7 @@ pub fn setup_node() -> Step<Use> {
         "setup-node",
         "49933ea5288caeca8642d1e84afbd3f7d6820020", // v4
     )
-    .add_with(("node-version", "20"))
+    .add_with(("node-version", "26"))
 }
 
 pub fn setup_sentry() -> Step<Use> {

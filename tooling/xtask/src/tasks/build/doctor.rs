@@ -627,12 +627,12 @@ fn macos_sdk_candidates() -> Vec<std::path::PathBuf> {
                 })
         });
     if let Ok(cache) = cache {
-        candidates.push(cache.join("MacOSX14.5.sdk"));
+        candidates.push(cache.join("MacOSX26.1.sdk"));
     }
     candidates.push(
         std::env::temp_dir()
             .join("zzz-macos-sdk")
-            .join("MacOSX14.5.sdk"),
+            .join("MacOSX26.1.sdk"),
     );
     candidates
 }

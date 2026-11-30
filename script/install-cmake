@@ -13,7 +13,7 @@
 # Note this is similar to how GitHub Actions runners install cmake:
 # https://github.com/actions/runner-images/blob/main/images/ubuntu/scripts/build/install-cmake.sh
 #
-# Upstream:  3.30.4 (2024-09-27)
+# Upstream:  4.5.1 (2026-11-19)
 
 set -euo pipefail
 

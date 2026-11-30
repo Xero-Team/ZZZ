@@ -255,7 +255,7 @@ Both work; only the file ownership differs.
 
 The image covers the Linux build, the macOS cross build (zig, `cargo-zigbuild`,
 `cargo-bundle`, `hfsprogs`, libdmg-hfsplus, and a macOS SDK), and PGO
-(llvm-profdata, Xvfb, a software rasterizer). The image pins SDK 14.5 so the
+(llvm-profdata, Xvfb, a software rasterizer). The image pins SDK 26.1 so the
 image tag keeps describing all of its inputs. Cross-building outside the image
 goes through `script/ensure-macos-sdk`, which resolves the newest release
 instead; both work because the bindgen step asserts `TARGET_OS_OSX` for the

@@ -21,7 +21,7 @@ RUN ./script/linux
 COPY script/install-cmake script/
 # `install-cmake` sources `lib/github-release.sh`.
 COPY script/lib script/lib
-RUN ./script/install-cmake "3.30.4"
+RUN ./script/install-cmake "4.5.1"
 
 COPY . .
 
