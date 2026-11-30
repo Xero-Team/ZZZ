@@ -31,6 +31,11 @@ CI runs `cargo nextest run --workspace --no-fail-fast`. A test that passes
 locally under `cargo test` should pass there too; the difference is
 parallelism and the timeouts below.
 
+nextest does not run doctests, so CI follows it with
+`cargo test --workspace --doc --no-fail-fast`. A crate that documents an
+example keeps its library target doctest-enabled; `cargo xtask check doctests`
+rejects `doctest = false` on a crate whose sources contain a doc code fence.
+
 ## Markdown conformance
 
 `crates/markdown/src/spec_compat.rs` measures the renderer against the

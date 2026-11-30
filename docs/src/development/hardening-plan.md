@@ -45,6 +45,47 @@ Test modules are out of scope: `*_tests.rs`, `*_test.rs`, and `tests/` are
 skipped, so a fixture-heavy test file does not compete for the budget of
 the code it covers.
 
+### `unsafe` `// SAFETY:` arguments {#unsafe-safety}
+
+`.rules` requires a `// SAFETY:` comment on every `unsafe` block and
+`unsafe fn`, and nothing enforced it. `cargo xtask check unsafe-surface`
+answers a different question — which crates may contain `unsafe` at all —
+and `clippy::missing_safety_doc` only sees the public `unsafe fn`
+signature. `cargo xtask check unsafe-safety` now counts each `unsafe`
+block, `unsafe impl`, `unsafe extern` block, and `unsafe fn` that has no
+argument on the same line or in the comment run directly above it, with
+`unsafe_safety_baseline.tsv` grandfathering the ones that predate the rule.
+
+Why it exists: the comment is the only record of the reasoning a reviewer
+has to agree with. A crate could add a hundred uncommented blocks and
+every gate stayed green, so the rule's second half was a convention that
+only review could catch, and did not.
+
+### Unfinished-work markers {#work-markers}
+
+`cargo xtask check todos` rejected the `todo` macro and fix-me comments
+and ignored `// TODO`, which is the marker the tree actually uses: 152
+files carry one. The gate now counts the comment marker in Rust sources
+against a shrink-only `todo_baseline.tsv`, while the macro and fix-me
+comments stay at zero.
+
+Why it exists: two spellings of the same promise, one of them unwatched.
+A marker that no gate sees stops being a note to the author and becomes
+part of the code.
+
+### Doctest opt-outs {#doctests}
+
+`cargo xtask check doctests` fails when a crate sets `[lib] doctest =
+false` while its sources contain a doc code fence, and CI now runs
+`cargo test --workspace --doc --no-fail-fast` after nextest. Crates with
+no examples keep the opt-out, because there it only saves a build.
+
+Why it exists: nextest does not run doctests, and a single `doctest =
+false` removed a crate's examples from CI silently. `gpui`'s 86 documented
+code blocks were disabled that way while `gpui` is the crate downstream
+code documents against, so the first reader to copy one found out whether
+it compiled.
+
 ### PGO profile age {#pgo-age}
 
 [Profile-guided optimization](./build-pipeline.md#pgo) already refuses a
