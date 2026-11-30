@@ -869,6 +869,7 @@ e96ffb0fd3	C	diverged	Shows ACP session messages through v2 session updates and 
 e9ddcdaf98	C	absent-api	`From<u64> for ElementId` has no local caller.	upstream-sync-2026-09-24.md
 ea701d40	C	absent-api	Agent persistence worker targets deleted/diverged native-agent paths.	upstream-sync-2026-08-27.md
 ead5672e16	C	philosophy	Fixes compaction being billed as un-cached input tokens in `crates/agent/src/thread.rs` and provider crates. The native agent thread and the compaction strategy were deleted locally with the native agent tools.	upstream-sync-2026-11-04.md
+eadc1a4897	C	absent-api	Renames the OpenRouter `data_collection` variant; `settings_content` has no language-model schema and the gateway doc is absent.	upstream-sync-2026-11-30.md
 eb1ca9768b	C	upstream-infra	GitHub workflow build-step plumbing.	upstream-sync-2026-09-30.md
 eb2f43d982	C	unisolatable	`*Map` randomized-test fix depends on an unabsorbed `path_key` excerpt-reuse rewrite.	upstream-sync-2026-09-24.md
 eb354c8d	C	unisolatable	Unisolatable Wayland/GPUI render-loop architecture rewrite.	upstream-sync-2026-08-27.md
@@ -918,6 +919,7 @@ f620cbc0	C	philosophy	Native agent sandbox bundling.	upstream-sync-2026-08-07.md
 f621145963	C	absent-api	Adds Claude Sonnet and Haiku models to the absent `crates/bedrock`.	upstream-sync-2026-11-24.md
 f693ad0847	C	absent-api	Depends on `crates/git_ui_core` and worktree root-repository discovery APIs that are absent locally.	upstream-sync-2026-11-20-e.md
 f792c2d7	C	absent-api	New unused `ShapedLineCursor` public API.	upstream-sync-2026-09-18.md
+f83299f6a2	C	absent-api	Quotes the post-start marker script; this tree has no marker script and no joined `sh -c` exec path.	upstream-sync-2026-11-30.md
 f87356210a	C	untriaged	ACP v2 notice definitions add unused v2 shared state without a negotiated local v2 session.	upstream-sync-2026-10-09.md
 f8c27835	C	diverged	Large git-panel multi-select rewrite conflicts with ZZZ's divergent panel and is not safely isolatable in this batch.	upstream-sync-2026-09-02.md
 f91e908cad	C	absent-api	Parent-owned subagent registries depend on the absent ACP v2/receipt thread ownership and native subagent session machinery.	upstream-sync-2026-10-21.md
