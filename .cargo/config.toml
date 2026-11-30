@@ -49,3 +49,14 @@ MIMALLOC_ALLOW_THP = { value = "0", force = false }
 # pruning), so Miri's isolation has to be off for a bare run to reach the code
 # those tests mean to check.
 MIRIFLAGS = { value = "-Zmiri-ignore-leaks -Zmiri-disable-isolation", force = false }
+# tree-sitter's `wasm` feature compiles the wasmtime C API glue from source, and
+# wasmtime declares that C API `__declspec(dllimport)` on Windows unless the
+# caller passes `-DWASM_API_EXTERN=` and `-DWASI_API_EXTERN=` (see "Linking
+# against the C API" in wasmtime.h). tree-sitter 0.27.2 passes neither, so its
+# `wasm_*`/`wasmtime_*` calls compiled to `__imp_` references, the linker left
+# those slots zeroed because nothing imports them, and the first wasm grammar
+# load called through a null pointer into the image base. `cc` appends these
+# target-prefixed variables to its own compilations, which covers both the
+# native Windows build and the clang-cl cross build.
+CFLAGS_x86_64-pc-windows-msvc = { value = "-DWASM_API_EXTERN= -DWASI_API_EXTERN=", force = false }
+CFLAGS_aarch64-pc-windows-msvc = { value = "-DWASM_API_EXTERN= -DWASI_API_EXTERN=", force = false }
