@@ -49,7 +49,7 @@ crates/gpui/src/elements/deferred.rs	2
 crates/gpui/src/elements/div.rs	8
 crates/gpui/src/elements/image_cache.rs	1
 crates/gpui/src/elements/img.rs	2
-crates/gpui/src/elements/list.rs	4
+crates/gpui/src/elements/list.rs	2
 crates/gpui/src/elements/text.rs	18
 crates/gpui/src/elements/uniform_list.rs	1
 crates/gpui/src/executor.rs	12

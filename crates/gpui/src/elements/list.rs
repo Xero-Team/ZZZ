@@ -1630,17 +1630,16 @@ impl<'a> sum_tree::Dimension<'a, ListItemSummary> for Height {
 
 impl sum_tree::SeekTarget<'_, ListItemSummary, ListItemSummary> for Count {
     fn cmp(&self, other: &ListItemSummary, _: ()) -> std::cmp::Ordering {
-        self.0
-            .partial_cmp(&other.count)
-            .expect("partial_cmp should be present")
+        self.0.cmp(&other.count)
     }
 }
 
 impl sum_tree::SeekTarget<'_, ListItemSummary, ListItemSummary> for Height {
     fn cmp(&self, other: &ListItemSummary, _: ()) -> std::cmp::Ordering {
-        self.0
-            .partial_cmp(&other.height)
-            .expect("partial_cmp should be present")
+        // A non-finite height has no ordering, and the previous `partial_cmp`
+        // turned that into a panic inside the scroll path. `total_cmp` keeps
+        // scrolling working instead of taking the window down with it.
+        self.0.0.total_cmp(&other.height.0)
     }
 }
 
@@ -1655,6 +1654,18 @@ mod test {
         self as gpui, AppContext, Context, Element, FollowMode, InteractiveElement, IntoElement,
         ListState, Render, Styled, TestAppContext, Window, div, list, point, px, size,
     };
+
+    #[test]
+    fn seeking_by_height_orders_a_non_finite_height_instead_of_panicking() {
+        let summary = super::ListItemSummary {
+            height: px(f32::NAN),
+            ..Default::default()
+        };
+        assert_eq!(
+            sum_tree::SeekTarget::cmp(&super::Height(px(1.)), &summary, ()),
+            std::cmp::Ordering::Less
+        );
+    }
 
     #[gpui::test]
     fn test_reset_after_paint_before_scroll(cx: &mut TestAppContext) {
