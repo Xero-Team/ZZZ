@@ -428,6 +428,14 @@ fn prepare_gradient_color(tag: u32, color_space: u32,
     return result;
 }
 
+// Rotates a vector by `angle` radians, in the column order the HLSL and MSL
+// backends build the same matrix in.
+fn rotate2d(angle: f32) -> mat2x2<f32> {
+    let s = sin(angle);
+    let c = cos(angle);
+    return mat2x2<f32>(c, -s, s, c);
+}
+
 fn gradient_color(background: Background, position: vec2<f32>, bounds: Bounds,
     solid_color: vec4<f32>, color0: vec4<f32>, color1: vec4<f32>) -> vec4<f32> {
     var background_color = vec4<f32>(0.0);
@@ -477,6 +485,18 @@ fn gradient_color(background: Background, position: vec2<f32>, bounds: Bounds,
                     background_color = oklab_to_linear_srgb(oklab_color);
                 }
             }
+
+            // Dither to reduce banding in gradients (especially dark/alpha).
+            // Triangular-distributed noise breaks up 8-bit quantization steps.
+            // ±2/255 for RGB (enough for dark-on-dark compositing),
+            // ±3/255 for alpha (needs more because alpha × dark color = tiny steps).
+            let dither_seed = position * 0.6180339887; // golden ratio spread
+            let dither_r1 = fract(sin(dot(dither_seed, vec2<f32>(12.9898, 78.233))) * 43758.5453);
+            let dither_r2 = fract(sin(dot(dither_seed, vec2<f32>(39.3460, 11.135))) * 24634.6345);
+            let dither_tri = dither_r1 + dither_r2 - 1.0; // triangular PDF, range [-1, +1]
+            background_color = vec4<f32>(
+                background_color.rgb + vec3<f32>(dither_tri) * 2.0 / 255.0,
+                background_color.a + dither_tri * 3.0 / 255.0);
         }
         case 2u: {
             // pattern slash
@@ -486,12 +506,8 @@ fn gradient_color(background: Background, position: vec2<f32>, bounds: Bounds,
             let pattern_height = pattern_width + pattern_interval;
             let stripe_angle = M_PI_F / 4.0;
             let pattern_period = pattern_height * sin(stripe_angle);
-            let rotation = mat2x2<f32>(
-                cos(stripe_angle), -sin(stripe_angle),
-                sin(stripe_angle), cos(stripe_angle)
-            );
             let relative_position = position - bounds.origin;
-            let rotated_point = rotation * relative_position;
+            let rotated_point = rotate2d(stripe_angle) * relative_position;
             let pattern = rotated_point.x % pattern_period;
             let distance = min(pattern, pattern_period - pattern) - pattern_period * (pattern_width / pattern_height) /  2.0f;
             background_color = solid_color;
