@@ -33,7 +33,7 @@ sha	class	verify	report
 0294cfb58e	B	unknown	upstream-sync-2026-11-04.md
 02c6dd95	B	unknown	upstream-sync-2026-08-07.md
 02d47bf64f	B	unknown	upstream-sync-2026-10-29.md
-03a874000c	B	verified	upstream-sync-2026-11-29-b.md
+03a874000c	B	unknown	upstream-sync-2026-11-29-b.md
 03c9c4e707	B	unknown	upstream-sync-2026-10-02.md
 03e5ad8a	A	unknown	upstream-sync-2026-08-18.md
 0418cb5b60	B	unknown	upstream-sync-2026-10-09.md
@@ -81,7 +81,7 @@ sha	class	verify	report
 10c56fa0c6	B	unknown	upstream-sync-2026-11-20-e.md
 1102219f	B	unknown	upstream-sync-2026-08-07.md
 11262f9256	B	unknown	upstream-sync-2026-10-21-c.md
-11e4141daa	B	verified	upstream-sync-2026-11-29-b.md
+11e4141daa	B	unknown	upstream-sync-2026-11-29-b.md
 125ca8672e	A	unknown	upstream-sync-2026-11-17.md
 1274a5dc	B	unknown	upstream-sync-2026-08-27.md
 130f1e92a4	B	unknown	upstream-sync-2026-10-24.md
@@ -92,7 +92,7 @@ sha	class	verify	report
 1416404b88	B	unknown	upstream-sync-2026-10-21.md
 14b7b0ef37	B	unknown	upstream-sync-2026-10-31.md
 14dd03e896	B	unknown	upstream-sync-2026-09-30.md
-150c2aaeca	B	verified	upstream-sync-2026-11-29-b.md
+150c2aaeca	B	unknown	upstream-sync-2026-11-29-b.md
 15591019b6	B	unknown	upstream-sync-2026-10-20.md
 15d136bf8e	B	unknown	upstream-sync-2026-11-16.md
 15ea61ea39	B	unknown	upstream-sync-2026-11-17.md
@@ -124,7 +124,7 @@ sha	class	verify	report
 1e47770804	A	unknown	upstream-sync-2026-11-02.md
 1e77078b3a	B	unknown	upstream-sync-2026-11-02.md
 1e9923014d	B	unknown	upstream-sync-2026-10-21.md
-1ee5d079e0	B	verified	upstream-sync-2026-11-29-b.md
+1ee5d079e0	B	unknown	upstream-sync-2026-11-29-b.md
 1efdc3e6	B	unknown	upstream-sync-2026-08-07.md
 1f36e4b0	A	unknown	upstream-sync-2026-08-18.md
 1f99101e	B	unknown	upstream-sync-2026-11-14.md
@@ -207,6 +207,7 @@ sha	class	verify	report
 34d68ec5e6	A	unknown	upstream-sync-2026-10-10.md
 351899e5	B	unknown	upstream-sync-2026-08-27.md
 35695410	B	unknown	upstream-sync-2026-09-06.md
+356a43efb8	B	verified	upstream-sync-2026-12-01.md
 35aab214	B	unknown	upstream-sync-2026-08-27.md
 35bba8eef7	B	unknown	upstream-sync-2026-10-05.md
 35cb7558	B	unknown	upstream-sync-2026-08-07.md
@@ -232,6 +233,7 @@ sha	class	verify	report
 3de8ad91	A	unknown	upstream-sync-2026-11-14.md
 3e23a0c482	B	unknown	upstream-sync-2026-11-12.md
 3ea4d186	B	unknown	upstream-sync-2026-08-27.md
+3ee90a2278	A	verified	upstream-sync-2026-12-01.md
 3f00b5d7	B	unknown	upstream-sync-2026-09-02.md
 3f57e8d1	B	unknown	upstream-sync-2026-11-14.md
 3f660a0a	B	unknown	upstream-sync-2026-08-27.md
@@ -263,7 +265,7 @@ sha	class	verify	report
 45ae0572	B	unknown	upstream-sync-2026-08-27.md
 45cd77bb	A	unknown	upstream-sync-2026-08-27.md
 4605a0f8dc	A	unknown	upstream-sync-2026-10-28-elicitation-entries.md
-46375fbf64	A	verified	upstream-sync-2026-11-29-b.md
+46375fbf64	A	unknown	upstream-sync-2026-11-29-b.md
 47825fe0	B	unknown	upstream-sync-2026-08-18.md
 4814ef66aa	A	unknown	upstream-sync-2026-11-08.md
 482963d5	B	unknown	upstream-sync-2026-11-14.md
@@ -365,12 +367,14 @@ sha	class	verify	report
 5dd0666d	A	unknown	upstream-sync-2026-08-27.md
 5dea5cab32	B	unknown	upstream-sync-2026-11-26.md
 5e03f2d3	B	unknown	upstream-sync-2026-08-07.md
+5e0441335b	B	verified	upstream-sync-2026-12-01.md
 5e548b8ad9	B	unknown	upstream-sync-2026-10-27.md
 5e549b87	B	unknown	upstream-sync-2026-08-07.md
 5eed2397a8	B	unknown	upstream-sync-2026-10-05.md
 5f180e06	A	unknown	upstream-sync-2026-08-07.md
 5f27a0a02a	B	unknown	upstream-sync-2026-11-16.md
 5fa87423	A	unknown	upstream-sync-2026-08-18.md
+60852b679a	B	verified	upstream-sync-2026-12-01.md
 60919b0248	B	unknown	upstream-sync-2026-10-27.md
 60e8c18598	B	unknown	upstream-sync-2026-10-20.md
 6109c2e6	A	unknown	upstream-sync-2026-08-07.md
@@ -398,6 +402,7 @@ sha	class	verify	report
 6569db7470	A	unknown	upstream-sync-2026-11-02.md
 65a5c89a	A	unknown	upstream-sync-2026-08-07.md
 65bbc884e9	A	verified	upstream-sync-2026-11-29.md
+65ca41bc48	A	verified	upstream-sync-2026-12-01.md
 6634c945	B	unknown	upstream-sync-2026-08-18.md
 66432e4ca9	B	unknown	upstream-sync-2026-10-04.md
 664935cb5e	B	unknown	upstream-sync-2026-10-16.md
@@ -417,11 +422,12 @@ sha	class	verify	report
 6990d3f678	B	unknown	upstream-sync-2026-09-24.md
 69af529e	B	unknown	upstream-sync-2026-09-18.md
 6a37cc11	A	unknown	upstream-sync-2026-08-27.md
+6a55b1cc65	B	verified	upstream-sync-2026-12-01.md
 6a8f5a30	B	unknown	upstream-sync-2026-11-14.md
 6b72097302	A	unknown	upstream-sync-2026-11-17.md
 6b95ac3d	B	unknown	upstream-sync-2026-09-18.md
 6b985a8b26	B	unknown	upstream-sync-2026-10-27.md
-6ba65ce3be	A	equivalent	upstream-sync-2026-11-29-b.md
+6ba65ce3be	A	unknown	upstream-sync-2026-11-29-b.md
 6c365698	B	unknown	upstream-sync-2026-09-06.md
 6c706fb9	A	unknown	upstream-sync-2026-08-18.md
 6c7508a133	B	unknown	upstream-sync-2026-11-17.md
@@ -440,7 +446,7 @@ sha	class	verify	report
 71b60bba	B	unknown	upstream-sync-2026-09-18.md
 7230a5acc5	B	unknown	upstream-sync-2026-10-10.md
 72b02bf1	A	unknown	upstream-sync-2026-09-18.md
-72bad71c41	A	verified	upstream-sync-2026-11-29-b.md
+72bad71c41	A	unknown	upstream-sync-2026-11-29-b.md
 72d073d642	B	unknown	upstream-sync-2026-10-09.md
 7362739f94	B	unknown	upstream-sync-2026-10-05.md
 73a6e0ba61	A	unknown	upstream-sync-2026-10-21.md
@@ -472,6 +478,7 @@ sha	class	verify	report
 7aec07ccde	A	unknown	upstream-sync-2026-10-09.md
 7b48fc68	A	unknown	upstream-sync-2026-08-27.md
 7b5cc722a1	A	unknown	upstream-sync-2026-11-17.md
+7bd9ab53a1	A	verified	upstream-sync-2026-12-01.md
 7bddd16a	A	unknown	upstream-sync-2026-08-18.md
 7c409ecdc2	B	unknown	upstream-sync-2026-11-10.md
 7c4f6ddad1	A	unknown	upstream-sync-2026-10-09.md
@@ -492,11 +499,12 @@ sha	class	verify	report
 80f1bb45fa	A	unknown	upstream-sync-2026-10-16.md
 810c6a04	B	unknown	upstream-sync-2026-09-02.md
 81da416e	A	unknown	upstream-sync-2026-09-06.md
-8202394e98	A	verified	upstream-sync-2026-11-29-b.md
+8202394e98	A	unknown	upstream-sync-2026-11-29-b.md
 8231a43e45	A	unknown	upstream-sync-2026-10-13.md
+824b0f1825	B	verified	upstream-sync-2026-12-01.md
 82854434	B	unknown	upstream-sync-2026-08-27.md
 82aeef2d	A	unknown	upstream-sync-2026-09-02.md
-82f4d197c8	B	verified	upstream-sync-2026-11-29-b.md
+82f4d197c8	B	unknown	upstream-sync-2026-11-29-b.md
 8323e23277	B	unknown	upstream-sync-2026-10-09.md
 83726412	A	unknown	upstream-sync-2026-09-02.md
 8385157b2f	A	unknown	upstream-sync-2026-10-09.md
@@ -510,17 +518,18 @@ sha	class	verify	report
 8720fd1d09	B	unknown	upstream-sync-2026-09-24.md
 876c1b0c5f	B	unknown	upstream-sync-2026-10-27.md
 8780e3a1	B	unknown	upstream-sync-2026-08-07.md
-8795f8f3b0	A	verified	upstream-sync-2026-11-29-b.md
+8795f8f3b0	A	unknown	upstream-sync-2026-11-29-b.md
 87a1ea30	A	unknown	upstream-sync-2026-09-18.md
 87e6a02e1e	B	unknown	upstream-sync-2026-11-20-e.md
 8819060897	B	verified	upstream-sync-2026-11-30.md
 887149bb	B	unknown	upstream-sync-2026-09-24.md
+88e9dce0e4	A	verified	upstream-sync-2026-12-01.md
 89722948b8	B	verified	upstream-sync-2026-11-29.md
 8a21d136a7	B	unknown	upstream-sync-2026-10-16.md
 8a3f841f	A	unknown	upstream-sync-2026-09-18.md
 8a47b35109	B	unknown	upstream-sync-2026-11-04.md
 8a4fd5704c	B	unknown	upstream-sync-2026-09-30.md
-8aeb64f744	B	verified	upstream-sync-2026-11-29-b.md
+8aeb64f744	B	unknown	upstream-sync-2026-11-29-b.md
 8ba35e5eac	B	unknown	upstream-sync-2026-09-22-acp-elicitation.md
 8bbbeb3d	A	unknown	upstream-sync-2026-08-27.md
 8ce383f2	B	unknown	upstream-sync-2026-09-02.md
@@ -551,6 +560,7 @@ sha	class	verify	report
 91bf967e	B	unknown	upstream-sync-2026-08-27.md
 91c57e81	A	unknown	upstream-sync-2026-09-06.md
 91ebd505	B	unknown	upstream-sync-2026-08-27.md
+9375f21c2d	A	verified	upstream-sync-2026-12-01.md
 939d2d70	A	unknown	upstream-sync-2026-08-18.md
 93d7456688	B	unknown	upstream-sync-2026-10-10.md
 93f07f6d	B	unknown	upstream-sync-2026-08-27.md
@@ -561,7 +571,7 @@ sha	class	verify	report
 9535c9d29d	B	unknown	upstream-sync-2026-10-16.md
 953ac75529	B	unknown	upstream-sync-2026-10-16.md
 95c0d74b	A	unknown	upstream-sync-2026-09-18.md
-961ac220b8	B	verified	upstream-sync-2026-11-29-b.md
+961ac220b8	B	unknown	upstream-sync-2026-11-29-b.md
 96362135eb	B	unknown	upstream-sync-2026-11-20.md
 96382d8e	B	unknown	upstream-sync-2026-08-27.md
 96508041c7	A	unknown	upstream-sync-2026-11-10.md
@@ -569,7 +579,7 @@ sha	class	verify	report
 968be64a	B	unknown	upstream-sync-2026-09-18.md
 96b617fa37	B	unknown	upstream-sync-2026-10-27.md
 96e95edac4	B	unknown	upstream-sync-2026-09-24.md
-9727b5a7f6	A	verified	upstream-sync-2026-11-29-b.md
+9727b5a7f6	A	unknown	upstream-sync-2026-11-29-b.md
 97511be201	B	unknown	upstream-sync-2026-10-16.md
 97961c2a	B	unknown	upstream-sync-2026-08-07.md
 979cd3fdf0	B	unknown	upstream-sync-2026-10-27.md
@@ -591,6 +601,7 @@ sha	class	verify	report
 9a76a39d	B	unknown	upstream-sync-2026-09-02.md
 9bb47879	B	unknown	upstream-sync-2026-08-27.md
 9bda6b4e	B	unknown	upstream-sync-2026-09-06.md
+9c31b31d66	B	verified	upstream-sync-2026-12-01.md
 9c3e2a07	B	unknown	upstream-sync-2026-09-06.md
 9c7a5c94	A	unknown	upstream-sync-2026-08-07.md
 9caf263a	B	unknown	upstream-sync-2026-11-14.md
@@ -602,12 +613,13 @@ sha	class	verify	report
 9de0590a81	B	unknown	upstream-sync-2026-09-22-acp-elicitation.md
 9f03ff88e4	B	unknown	upstream-sync-2026-10-21.md
 9f1c56d6f2	B	unknown	upstream-sync-2026-11-20-b.md
+9f2b32cf31	B	verified	upstream-sync-2026-12-01.md
 9f305aaf88	B	unknown	upstream-sync-2026-10-24-c.md
 9f94d13160	B	unknown	upstream-sync-2026-10-10.md
-9fa23a0cf0	B	verified	upstream-sync-2026-11-29-b.md
+9fa23a0cf0	B	unknown	upstream-sync-2026-11-29-b.md
 9fa6fd3f44	B	unknown	upstream-sync-2026-11-04.md
 a034d870	B	unknown	upstream-sync-2026-11-14.md
-a0e666ae93	A	verified	upstream-sync-2026-11-29-b.md
+a0e666ae93	A	unknown	upstream-sync-2026-11-29-b.md
 a0f8fa7b	B	unknown	upstream-sync-2026-09-18.md
 a11083f9	B	unknown	upstream-sync-2026-08-07.md
 a170a124	A	unknown	upstream-sync-2026-08-27.md
@@ -618,7 +630,7 @@ a2651e3b	A	unknown	upstream-sync-2026-09-18.md
 a2a92fe7c4	B	unknown	upstream-sync-2026-10-10.md
 a36d4850f3	A	verified	upstream-sync-2026-11-30.md
 a39324bf99	A	unknown	upstream-sync-2026-09-24.md
-a3ce8d5e88	A	verified	upstream-sync-2026-11-29-b.md
+a3ce8d5e88	A	unknown	upstream-sync-2026-11-29-b.md
 a3e93fff	B	unknown	upstream-sync-2026-09-18.md
 a4227490e1	A	unknown	upstream-sync-2026-11-26.md
 a473ea63	B	unknown	upstream-sync-2026-08-07.md
@@ -637,6 +649,7 @@ a6ade22288	B	verified	upstream-sync-2026-11-29.md
 a6ffd721	B	unknown	upstream-sync-2026-08-27.md
 a701d985a8	B	unknown	upstream-sync-2026-11-20.md
 a72cb6a214	B	unknown	upstream-sync-2026-10-27.md
+a733bee245	B	verified	upstream-sync-2026-12-01.md
 a7c7219d	A	unknown	upstream-sync-2026-09-18.md
 a7e23df6	B	unknown	upstream-sync-2026-08-27.md
 a84858acb9	B	unknown	upstream-sync-2026-09-24.md
@@ -658,14 +671,14 @@ ad251e0a	B	unknown	upstream-sync-2026-09-02.md
 ad4512a2e5	B	unknown	upstream-sync-2026-10-09.md
 ad51f682	A	unknown	upstream-sync-2026-09-17.md
 ad54befbc6	B	unknown	upstream-sync-2026-11-04.md
-ae31872139	B	verified	upstream-sync-2026-11-29-b.md
+ae31872139	B	unknown	upstream-sync-2026-11-29-b.md
 ae99a867	B	unknown	upstream-sync-2026-08-07.md
 aecb6364b3	B	unknown	upstream-sync-2026-10-09.md
 afecd6d719	B	unknown	upstream-sync-2026-10-04.md
 b005c0de	B	unknown	upstream-sync-2026-08-07.md
 b01d137ad7	B	unknown	upstream-sync-2026-10-10.md
 b04ae5ed81	B	unknown	upstream-sync-2026-09-22-acp-elicitation.md
-b0aa2a9a41	B	verified	upstream-sync-2026-11-29-b.md
+b0aa2a9a41	B	unknown	upstream-sync-2026-11-29-b.md
 b0d4fd203d	A	unknown	upstream-sync-2026-10-09.md
 b0db8327	B	unknown	upstream-sync-2026-09-18.md
 b0e37a6c	B	unknown	upstream-sync-2026-08-27.md
@@ -701,6 +714,7 @@ b840e80bf2	B	unknown	upstream-sync-2026-11-20-b.md
 b914ba5c	A	unknown	upstream-sync-2026-08-07.md
 b92c029538	B	unknown	upstream-sync-2026-10-09.md
 b9419ae7	A	unknown	upstream-sync-2026-09-18.md
+b9424ad2ec	B	verified	upstream-sync-2026-12-01.md
 b95b188b	B	unknown	upstream-sync-2026-09-17.md
 b961b495	A	unknown	upstream-sync-2026-09-18.md
 b9d1fe59	A	unknown	upstream-sync-2026-08-27.md
@@ -713,7 +727,7 @@ badfb8d31f	A	unknown	upstream-sync-2026-10-05.md
 baee1ca6de	B	unknown	upstream-sync-2026-09-24.md
 bb5e6dfd07	B	unknown	upstream-sync-2026-11-20.md
 bbd198f5	B	unknown	upstream-sync-2026-08-07.md
-bbde02be43	A	verified	upstream-sync-2026-11-29-b.md
+bbde02be43	A	unknown	upstream-sync-2026-11-29-b.md
 bc463bc2	A	unknown	upstream-sync-2026-08-18.md
 bc538def	A	unknown	upstream-sync-2026-08-18.md
 bc6fc11740	A	unknown	upstream-sync-2026-11-02.md
@@ -727,7 +741,7 @@ bd747337d7	B	unknown	upstream-sync-2026-09-30.md
 bd9aa0ac05	B	unknown	upstream-sync-2026-10-27.md
 bda9c0bd43	B	unknown	upstream-sync-2026-09-27.md
 be52d3b7	A	unknown	upstream-sync-2026-08-18.md
-be8084623b	B	verified	upstream-sync-2026-11-29-b.md
+be8084623b	B	unknown	upstream-sync-2026-11-29-b.md
 bed9563afc	B	unknown	upstream-sync-2026-10-27.md
 bf921d03	B	unknown	upstream-sync-2026-09-18.md
 c016f436e6	B	verified	upstream-sync-2026-11-29.md
@@ -767,6 +781,7 @@ cb48e27ceb	A	unknown	upstream-sync-2026-11-13.md
 cb73ee1d45	A	unknown	upstream-sync-2026-10-10.md
 cb811b48c7	B	unknown	upstream-sync-2026-10-09.md
 cb981d5ac6	B	unknown	upstream-sync-2026-10-10.md
+cbe7f44373	B	verified	upstream-sync-2026-12-01.md
 cc23f35a7d	B	unknown	upstream-sync-2026-10-21-b.md
 cd4902bfa2	B	unknown	upstream-sync-2026-11-11.md
 cd585371e8	A	equivalent	upstream-sync-2026-11-29.md
@@ -784,7 +799,7 @@ d0bfe0a4	B	unknown	upstream-sync-2026-08-18.md
 d0f797a3	B	unknown	upstream-sync-2026-08-07.md
 d12e456b	B	unknown	upstream-sync-2026-09-18.md
 d1446d66	B	unknown	upstream-sync-2026-09-02.md
-d1db0e7288	A	verified	upstream-sync-2026-11-29-b.md
+d1db0e7288	A	unknown	upstream-sync-2026-11-29-b.md
 d2779c34	A	unknown	upstream-sync-2026-08-18.md
 d27ad54dd6	B	unknown	upstream-sync-2026-10-24.md
 d3267a39ff	A	unknown	upstream-sync-2026-10-13.md
@@ -812,7 +827,7 @@ d9ad6aff	A	unknown	upstream-sync-2026-08-27.md
 d9afb21688	A	unknown	upstream-sync-2026-10-05.md
 da0a7a78cf	B	unknown	upstream-sync-2026-10-10.md
 da294762d6	B	unknown	upstream-sync-2026-11-20.md
-da3a274033	B	verified	upstream-sync-2026-11-29-b.md
+da3a274033	B	unknown	upstream-sync-2026-11-29-b.md
 daec37bd	A	unknown	upstream-sync-2026-08-18.md
 db43f05e39	B	unknown	upstream-sync-2026-11-08.md
 db7f9cee	B	unknown	upstream-sync-2026-09-18.md
@@ -850,9 +865,9 @@ e463c5ab74	B	unknown	upstream-sync-2026-10-16.md
 e4671f71	B	unknown	upstream-sync-2026-11-14.md
 e4945b5d09	A	unknown	upstream-sync-2026-11-14.md
 e4a3732b94	B	unknown	upstream-sync-2026-10-27.md
-e4fa164225	B	verified	upstream-sync-2026-11-29-b.md
+e4fa164225	B	unknown	upstream-sync-2026-11-29-b.md
 e5be9608dd	B	unknown	upstream-sync-2026-11-17-b.md
-e5f67788a8	B	verified	upstream-sync-2026-11-29-b.md
+e5f67788a8	B	unknown	upstream-sync-2026-11-29-b.md
 e5ff5550e4	A	unknown	upstream-sync-2026-10-09.md
 e621c4f4	B	unknown	upstream-sync-2026-09-04.md
 e6ea825f	A	unknown	upstream-sync-2026-11-14.md
@@ -876,7 +891,7 @@ ec18126b1d	B	unknown	upstream-sync-2026-10-02.md
 ec23721646	A	unknown	upstream-sync-2026-11-10.md
 ec609f84c1	B	unknown	upstream-sync-2026-09-24.md
 ec6a4a4b5e	A	unknown	upstream-sync-2026-11-12.md
-ec7624f165	B	verified	upstream-sync-2026-11-29-b.md
+ec7624f165	B	unknown	upstream-sync-2026-11-29-b.md
 ec86047d67	B	unknown	upstream-sync-2026-10-27.md
 eca87ab896	B	unknown	upstream-sync-2026-10-09.md
 ed54236e41	A	unknown	upstream-sync-2026-10-09.md
@@ -941,7 +956,7 @@ fbceb2823b	B	unknown	upstream-sync-2026-10-28-elicitation-entries.md
 fbd911ed3e	A	unknown	upstream-sync-2026-10-02.md
 fc952d52	A	unknown	upstream-sync-2026-08-18.md
 fceace0b	B	unknown	upstream-sync-2026-09-18.md
-fd0b7732b8	B	verified	upstream-sync-2026-11-29-b.md
+fd0b7732b8	B	unknown	upstream-sync-2026-11-29-b.md
 fd1e8f04b6	A	unknown	upstream-sync-2026-10-09.md
 fd5cd939	B	unknown	upstream-sync-2026-08-27.md
 fd82517a	A	unknown	upstream-sync-2026-08-27.md
