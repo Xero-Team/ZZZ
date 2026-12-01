@@ -1140,7 +1140,57 @@ Upstream: divergence。
 提交：`7401ea2bff` 之后为 `d3714bbd1d`（特征测试与 `frame.rs` 上限）、`43ba4122b8`（测试改用
 `require_presentation` 的帧请求）。
 
-下一步：B1（`div.rs` 4718 行、`geometry.rs` 4033 行、`app.rs` 3350 行的拆分与上限回降）。
+下一步：B1。
+
+### B1：拆分三个超限模块
+
+状态：`COMPLETE`
+
+`file-size` 把三个文件记为债务：`app.rs` 3350、`geometry.rs` 4033、`elements/div.rs` 4718。三者
+都超过单文件可读范围，且 `app.rs` 的上限是 A1/A3 为注释行临时抬高的，当时就写明由 B1 降回。拆分
+只搬位置，不改行为；每个子模块都是父模块转发自己的子模块（`.rules` 明确允许），所以路径不变，公开
+API 快照各多一行转发记录。
+
+| 文件              | 拆分前 | 拆分后 | 新上限 | 搬出的内容                                                                                                             |
+| ----------------- | ------ | ------ | ------ | ---------------------------------------------------------------------------------------------------------------------- |
+| `app.rs`          | 3350   | 2652   | 2652   | `app/borrow.rs`：`AppCell`、`AppRef`、`AppRefMut`、`GpuiBorrow`                                                        |
+| `app.rs`          | 2652   | 2652   | —      | `app/application.rs`：`Application`、`ApplicationHandle`、`QuitMode`、`CursorHideMode`、`SystemWindowTab*`、`GpuiMode` |
+| `geometry.rs`     | 4033   | 3439   | 3439   | `geometry/scalars.rs`：`Pixels`、`DevicePixels`、`ScaledPixels`                                                        |
+| `elements/div.rs` | 4718   | 4472   | 4472   | `elements/div/scroll.rs`：`ScrollAnchor`、`ScrollHandle`、状态、active item 与策略                                     |
+
+可见性方向：父模块仍然要读子模块的内部状态（`Div` 在 prepaint/paint 里写 `child_bounds`、
+`overflow`、`max_offset`、`offset`；`app` 的测试直接构造 `Application`；div 测试构造
+`ScrollActiveItem`），因此这些字段与方法标成 `pub(super)`，而不是为了“干净”新增一批 accessor。
+`GpuiBorrow::new` 也降为 `pub(super)`，因为父模块是它唯一的调用者。
+
+`cargo xtask clippy` 在 B 阶段开始时首次运行（A 阶段记录为 `NOT RUN`），报出的是 A2 门禁代码里的
+`clippy::single_char_pattern`：`literals.rs` 的 `text.starts_with("*")`。已改为 `'*'`。
+
+验证：
+
+| 命令或检查                    | 结果                          | 证据                                                                                        |
+| ----------------------------- | ----------------------------- | ------------------------------------------------------------------------------------------- |
+| `cargo nextest run -p gpui`   | `PASS`                        | 309 passed，四个拆分各自重新跑过                                                            |
+| `cargo xtask check file-size` | `PASS`                        | 三处上限按实际行数降回，另有两处未经拆分仍为债务                                            |
+| `cargo xtask check gpui-api`  | `PASS`                        | 快照只新增 `* use borrow::*`、`* use application::*`、`* use scalars::*`、`* use scroll::*` |
+| `cargo xtask check all`       | `PASS`                        | all 30 repository checks passed                                                             |
+| `cargo xtask clippy`          | `NOT RUN（在本节提交后运行）` | 上一轮报出的 `single_char_pattern` 已修复                                                   |
+
+偏差与代价：
+
+- 四个拆分都落在会被上游覆盖的 crate 上（`gpui` 影子 Zed 的 crate），因此每次同步都要按
+  `docs/src/development/upstream-cherrypick.md` 重放，而不是让上游 patch 直接落地。这是 B1 的
+  已知成本；后续阶段不再继续拆这两个模块，除非有第二个理由。
+- `app.rs` 仍然 2652 行，`impl App` 的近两千行没有动：拆 `impl App` 需要把一个 impl 块散到多个
+  子模块，属于可读性问题而不是文件大小问题，留待后续阶段按需处理。
+- `elements/div.rs` 依然是最大的文件（4472 行）；`Interactivity` 与其 impl 耦合在 `Div` 的
+  prepaint/paint 流程里，拆分收益低于风险，未在本阶段处理。
+
+提交：`0950515420`（修 `single_char_pattern`）、`13c77c0950`（`app/borrow.rs`）、
+`0218ea827b`（`app/application.rs` 与上限）、`46690749ba`（`geometry/scalars.rs` 与上限）、
+`fcad54ccd9`（`elements/div/scroll.rs` 与上限）。
+
+下一步：B2（`platform.rs` 的 capability 结构整理）。
 
 ## Upstream A/B/C 记录
 
