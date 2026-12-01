@@ -8438,6 +8438,9 @@ mod tests {
         );
     }
 
+    // `AnyView::cached` bypasses its prepaint cache whenever accessibility is
+    // compiled in, so there is no cache to observe in those builds.
+    #[cfg(not(feature = "accessibility"))]
     #[gpui::test]
     fn test_parsing_painted_markdown_does_not_redraw_cached_siblings(cx: &mut TestAppContext) {
         ensure_theme_initialized(cx);
@@ -8784,8 +8787,10 @@ mod tests {
         });
     }
 
+    #[cfg(not(feature = "accessibility"))]
     struct RenderCounter(Rc<Cell<usize>>);
 
+    #[cfg(not(feature = "accessibility"))]
     impl Render for RenderCounter {
         fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
             self.0.set(self.0.get() + 1);
@@ -8793,12 +8798,14 @@ mod tests {
         }
     }
 
+    #[cfg(not(feature = "accessibility"))]
     struct MarkdownWithCachedSibling {
         markdown: Entity<Markdown>,
         sibling: Entity<RenderCounter>,
         rendered_text: Rc<RefCell<Option<RenderedText>>>,
     }
 
+    #[cfg(not(feature = "accessibility"))]
     impl Render for MarkdownWithCachedSibling {
         fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
             let rendered_text = self.rendered_text.clone();

@@ -13,6 +13,9 @@ path = "src/markdown.rs"
 doctest = false
 
 [features]
+# `gpui` disables cached view prepaint when accessibility is compiled in, so
+# tests that assert on that cache only build without it.
+accessibility = ["gpui/accessibility"]
 test-support = [
     "gpui/test-support",
     "util/test-support"
