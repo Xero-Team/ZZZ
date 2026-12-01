@@ -12,6 +12,7 @@
 * use async_context::*
 * use atlas::*
 * use binding::*
+* use borrow::*
 * use canvas::*
 * use color::*
 * use conditional::*
