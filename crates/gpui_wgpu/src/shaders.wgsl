@@ -928,14 +928,24 @@ fn dash_alpha(t: f32, period: f32, length: f32, dash_velocity: f32, antialias_th
 //
 // Negative on the outside and positive on the inside.
 fn quarter_ellipse_sdf(point: vec2<f32>, radii: vec2<f32>) -> f32 {
-    // Scale the space to treat the ellipse like a unit circle.
-    let circle_vec = point / radii;
-    let unit_circle_sdf = length(circle_vec) - 1.0;
-    // Approximate up-scaling of the length by using the average of the radii.
-    //
-    // TODO: A better solution would be to use the gradient of the implicit
-    // function for an ellipse to approximate a scaling factor.
-    return unit_circle_sdf * (radii.x + radii.y) * -0.5;
+    // A zero radius degenerates the inner edge into a sharp corner, where the
+    // larger component is the exact distance. This also keeps the divisions
+    // below finite.
+    if (min(radii.x, radii.y) <= 0.0) {
+        return -max(point.x, point.y);
+    }
+
+    // Scale the space to treat the ellipse like a unit circle. The scaling
+    // factor is the length of the implicit function's gradient, which approaches
+    // the exact distance near the surface and stays conservative further out.
+    let k0 = length(point / radii);
+    let k1 = length(point / (radii * radii));
+    if (k1 < 1e-8) {
+        // At the center of the corner, the nearest point is along the smaller
+        // radius.
+        return min(radii.x, radii.y);
+    }
+    return -k0 * (k0 - 1.0) / k1;
 }
 
 // Modulus that has the same sign as `a`.
