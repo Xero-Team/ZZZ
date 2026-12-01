@@ -57,6 +57,47 @@ crates/<crate>/.rules
 
 Write the trap, not the map: what goes wrong, and what to do instead.
 
+## Rules a gate enforces
+
+A rule a command can check does not belong in a crate-level `.rules` file.
+The failed command already says what went wrong, and a prose copy goes stale.
+Three rules about `gpui` and its platform crates work this way:
+
+| Rule                                                                | Check                               |
+| ------------------------------------------------------------------- | ----------------------------------- |
+| No `unwrap()`, `expect()` or panicking macro on a production path   | `cargo xtask check panicking-calls` |
+| No discarded fallible result (`let _ =`, `.ok();`) without a reason | `cargo xtask check silent-discards` |
+| No public API change without a refreshed snapshot                   | `cargo xtask check gpui-api`        |
+
+The panic baseline is shrink-only. When you replace a panic with an error
+path, lower the recorded count in the same change. Raising it means arguing
+that the panic is the right answer, which is a design discussion, not a
+baseline edit.
+
+## How a backend answers "can I do this?"
+
+There are two kinds of answer, and their defaults are opposite.
+
+`PlatformCapabilities` declares the subsystems that are either wired up at
+startup or not: text input, IME candidate positioning, accessibility, the
+headless renderer, frame callbacks, the system bell, native prompts, clipboard
+directions, and window-host services. Every flag defaults to `false`, so a
+backend that forgets to declare one is treated as not having it.
+
+`PlatformWindow::window_controls()` is a runtime query, because the answer
+depends on the compositor or window manager in front of the window. Its
+`Default` reports `true` for everything, so a backend that forgets to
+implement it claims it can move, resize, maximize, minimize, show a window
+menu, request attention, and go fullscreen.
+
+The window-control matrix lives only in that query; `PlatformCapabilities` has
+no window-control field. It used to have one, and the two answers drifted: the
+title bar read the live query while `Window` gated on the declared copy, so a
+backend could offer a resize in its chrome that its own matrix refused to
+perform. When a backend cannot perform an operation, say so in its own
+`window_controls()` and assert it in a test. The trait default means forgetting
+is a silent lie, not a compile error.
+
 ## Why there is no CODEOWNERS
 
 Review routing by path assumes reviewers per path. This repository's history
