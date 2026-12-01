@@ -939,12 +939,13 @@ impl InputLatencyTracker {
     fn record_frame_presented(&mut self) {
         if let Some(first_input_at) = self.first_input_at.take() {
             let latency_nanos = first_input_at.elapsed().as_nanos() as u64;
+            // reason: a sample past the histogram range is dropped; these counters are diagnostics.
             self.latency_histogram.record(latency_nanos).ok();
         }
         if self.pending_input_count > 0 {
             self.events_per_frame_histogram
                 .record(self.pending_input_count)
-                .ok();
+                .ok(); // reason: a sample past the histogram range is dropped; it is a diagnostic.
             self.pending_input_count = 0;
         }
     }

@@ -199,6 +199,7 @@ impl<'a, T: 'static> Context<'a, T> {
     {
         let handle = self.weak_entity();
         self.app.on_app_restart(move |cx| {
+            // reason: the entity is held weakly and may be released before the restart callback.
             handle.update(cx, |entity, cx| on_restart(entity, cx)).ok();
         })
     }
@@ -255,6 +256,7 @@ impl<'a, T: 'static> Context<'a, T> {
     ) -> impl Fn(&E, &mut Window, &mut App) + 'static {
         let view = self.entity().downgrade();
         move |e: &E, window: &mut Window, cx: &mut App| {
+            // reason: the view is held weakly, so it may be released before the event fires.
             view.update(cx, |view, cx| f(view, e, window, cx)).ok();
         }
     }
@@ -279,6 +281,7 @@ impl<'a, T: 'static> Context<'a, T> {
         let this = self.weak_entity();
         let mut cx = self.to_async();
         gpui_util::defer(move || {
+            // reason: the entity is held weakly and may be released before the update runs.
             this.update(&mut cx, f).ok();
         })
     }
@@ -312,6 +315,7 @@ impl<'a, T: 'static> Context<'a, T> {
         self.ensure_window(entity_id, window.handle.id);
         self.app.defer(move |cx| {
             cx.with_window(entity_id, |window, cx| {
+                // reason: the view is held weakly and may be released before the update runs.
                 view.update(cx, |view, cx| f(view, window, cx)).ok();
             });
         });
@@ -418,7 +422,7 @@ impl<'a, T: 'static> Context<'a, T> {
                     .update(cx, |observer, cx| {
                         on_release(observer, observed, window, cx)
                     })
-                    .ok();
+                    .ok(); // reason: the observer entity is held weakly and may be released.
             })
     }
 
@@ -742,7 +746,7 @@ impl<'a, T: 'static> Context<'a, T> {
                 .update(cx, |view, cx| {
                     listener(view, action, phase, window, cx);
                 })
-                .ok();
+                .ok(); // reason: the listener entity is held weakly and may be released.
         });
     }
 

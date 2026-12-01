@@ -270,6 +270,7 @@ impl AsyncApp {
         let entity = entity.clone();
         let mut cx = self.clone();
         gpui_util::defer(move || {
+            // reason: the entity may be released before the deferred update runs.
             entity.update(&mut cx, f).ok();
         })
     }
@@ -315,6 +316,7 @@ impl AsyncWindowContext {
 
     /// A convenience method for [`Window::on_next_frame`].
     pub fn on_next_frame(&mut self, f: impl FnOnce(&mut Window, &mut App) + 'static) {
+        // reason: the window may have closed before the next-frame callback is registered.
         self.app
             .update_window(self.window, |_, window, _| window.on_next_frame(f))
             .ok();

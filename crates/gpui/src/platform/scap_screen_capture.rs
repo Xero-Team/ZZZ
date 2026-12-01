@@ -48,6 +48,7 @@ fn get_screen_targets(sources_tx: oneshot::Sender<Result<Vec<ScapCaptureSource>>
         let targets = match scap::get_all_targets() {
             Ok(targets) => targets,
             Err(err) => {
+                // reason: the caller may have dropped the receiver for these sources.
                 sources_tx.send(Err(err)).ok();
                 return;
             }
@@ -68,6 +69,7 @@ fn get_screen_targets(sources_tx: oneshot::Sender<Result<Vec<ScapCaptureSource>>
                 scap::Target::Window(_) => None,
             })
             .collect::<Vec<_>>();
+        // reason: the caller may have dropped the receiver for these sources.
         sources_tx.send(Ok(sources)).ok();
     });
 }
@@ -98,6 +100,7 @@ impl ScreenCaptureSource for ScapCaptureSource {
                     run_capture(capturer, target.clone(), frame_callback, stream_tx);
                 }
                 Err(e) => {
+                    // reason: the caller may have dropped the receiver for this stream.
                     stream_tx.send(Err(e)).ok();
                 }
             }
@@ -148,19 +151,20 @@ fn start_default_target_screen_capture(
                         size,
                         target: display.clone(),
                     }]))
-                    .ok();
+                    .ok(); // reason: the caller may have dropped the receiver for these sources.
                 let Ok((stream_tx, frame_callback)) = stream_rx.recv() else {
                     return;
                 };
                 run_capture(capturer, display, frame_callback, stream_tx);
             }
             Err(e) => {
+                // reason: the caller may have dropped the receiver for these sources.
                 sources_tx.send(Err(e)).ok();
             }
             _ => {
                 sources_tx
                     .send(Err(anyhow!("The screen capture source is not a display")))
-                    .ok();
+                    .ok(); // reason: the caller may have dropped the receiver for these sources.
             }
         }
     });
@@ -192,7 +196,7 @@ impl ScreenCaptureSource for ScapDefaultTargetCaptureSource {
                 tx.send(Err(anyhow!(
                     "Can't call ScapDefaultTargetCaptureSource::stream multiple times."
                 )))
-                .ok();
+                .ok(); // reason: this stream was already rejected, so its receiver may be gone.
             }
         }
         to_dyn_screen_capture_stream(rx, foreground_executor)

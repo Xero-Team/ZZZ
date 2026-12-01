@@ -109,6 +109,7 @@ impl Scheduler for PlatformScheduler {
             .metadata(RunnableMeta { location })
             .spawn(
                 move |_| async move {
+                    // reason: the Timer is dropped when its waiter gives up, so nobody reads this.
                     let _ = tx.send(());
                 },
                 move |runnable| {

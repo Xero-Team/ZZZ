@@ -43,6 +43,7 @@ impl PromptHandle {
         let window_handle = window.window_handle();
         cx.subscribe(&view, move |_: Entity<V>, e: &PromptResponse, cx| {
             if let Some(sender) = sender.take() {
+                // reason: the caller may have dropped the prompt receiver.
                 sender.send(e.0).ok();
                 window_handle
                     .update(cx, |_, window, cx| {

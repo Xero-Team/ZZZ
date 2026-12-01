@@ -1960,6 +1960,7 @@ impl Interactivity {
         cx: &mut App,
         f: impl FnOnce(Style, &mut Window, &mut App) -> LayoutId,
     ) -> LayoutId {
+        // reason: inspector_id is only read when the inspector or debug assertions are compiled in.
         #[cfg(not(any(feature = "inspector", debug_assertions)))]
         let _ = inspector_id;
         #[cfg(any(feature = "inspector", debug_assertions))]
@@ -2049,6 +2050,7 @@ impl Interactivity {
         cx: &mut App,
         f: impl FnOnce(&Style, Point<Pixels>, Option<Hitbox>, &mut Window, &mut App) -> R,
     ) -> R {
+        // reason: inspector_id is only read when the inspector or debug assertions are compiled in.
         #[cfg(not(any(feature = "inspector", debug_assertions)))]
         let _ = inspector_id;
         self.content_size = content_size;
@@ -2225,6 +2227,7 @@ impl Interactivity {
         cx: &mut App,
         f: impl FnOnce(&Style, &mut Window, &mut App),
     ) {
+        // reason: inspector_id is only read when the inspector or debug assertions are compiled in.
         #[cfg(not(any(feature = "inspector", debug_assertions)))]
         let _ = inspector_id;
         self.hovered = hitbox.map(|hitbox| hitbox.is_hovered(window));
@@ -2365,7 +2368,7 @@ impl Interactivity {
                     .and_then(|mut text| text.pop())
                 {
                     text.paint(hitbox.origin, FONT_SIZE, TextAlign::Left, None, window, cx)
-                        .ok();
+                        .log_err();
 
                     let text_bounds = crate::Bounds {
                         origin: hitbox.origin,
@@ -3496,7 +3499,7 @@ fn handle_tooltip_mouse_move(
                         *active_tooltip.borrow_mut() = new_tooltip;
                         window.refresh();
                     })
-                    .ok();
+                    .ok(); // reason: the application may be shutting down before the rebuild lands.
                 }
             });
             active_tooltip
@@ -3567,6 +3570,7 @@ fn handle_tooltip_check_visible_and_update(
                         return;
                     };
                     if active_tooltip.borrow_mut().take().is_some() {
+                        // reason: the application may be shutting down before the refresh runs.
                         cx.update(|window, _cx| window.refresh()).ok();
                     }
                 }

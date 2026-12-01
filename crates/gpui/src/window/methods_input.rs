@@ -744,6 +744,7 @@ impl Window {
     ) -> impl Fn(&E, &mut Window, &mut App) + 'static {
         let view = view.downgrade();
         move |e: &E, window: &mut Window, cx: &mut App| {
+            // reason: the view is held weakly, so it may be released before the event fires.
             view.update(cx, |view, cx| f(view, e, window, cx)).ok();
         }
     }
@@ -756,6 +757,7 @@ impl Window {
     ) -> impl Fn(&mut Window, &mut App) + 'static {
         let entity = entity.downgrade();
         move |window: &mut Window, cx: &mut App| {
+            // reason: the entity is held weakly, so it may be released before the event fires.
             entity.update(cx, |entity, cx| f(entity, window, cx)).ok();
         }
     }
@@ -933,6 +935,7 @@ impl Window {
 
     /// Returns true if the window is in inspector mode.
     pub fn is_inspector_picking(&self, cx: &App) -> bool {
+        // reason: cx is only read when the inspector or debug assertions are compiled in.
         #[cfg(not(any(feature = "inspector", debug_assertions)))]
         let _ = cx;
         #[cfg(any(feature = "inspector", debug_assertions))]

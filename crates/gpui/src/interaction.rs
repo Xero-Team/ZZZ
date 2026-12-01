@@ -191,7 +191,7 @@ impl InteractionOwner {
                     .update(cx, |_, window, cx| {
                         window.pending_input_changed(cx);
                     })
-                    .ok();
+                    .ok(); // reason: the window may have closed before the update runs.
             });
         }
     }

@@ -907,6 +907,7 @@ impl Window {
     pub fn defer(&self, cx: &mut App, f: impl FnOnce(&mut Window, &mut App) + 'static) {
         let handle = self.handle;
         cx.defer(move |cx| {
+            // reason: the window may have closed before the deferred closure runs.
             handle.update(cx, |_, window, cx| f(window, cx)).ok();
         });
     }

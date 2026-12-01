@@ -1824,6 +1824,7 @@ impl App {
         drop(focus_handles);
 
         for window_handle in windows {
+            // reason: the window may have closed before the blur runs.
             window_handle
                 .update(self, |_, window, cx| window.blur(cx))
                 .ok();
@@ -2480,7 +2481,7 @@ impl App {
                         window.clear_pending_keystrokes(cx);
                     }
                 })
-                .ok();
+                .ok(); // reason: the window may have closed with input still pending.
         }
     }
 

@@ -421,7 +421,7 @@ impl Element for Img {
                                         cx.update(move |_, cx| {
                                             cx.notify(current_view);
                                         })
-                                        .ok();
+                                        .ok(); // reason: the view may be released before the image loads.
                                     });
                                     state.started_loading = Some((Instant::now(), task));
                                 }

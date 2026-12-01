@@ -183,11 +183,12 @@ fn is_justified(original: &[&str], code_lines: &[&str], index: usize) -> bool {
     if has_reason(original[index]) {
         return true;
     }
-    // The reason sits above the statement, which may span several lines.
+    // The reason sits above the statement, which may span several lines and may
+    // be preceded by the attributes that gate it.
     let mut cursor = statement_start(code_lines, index);
     while cursor > 0 {
         let previous = original[cursor - 1].trim();
-        if previous.is_empty() || !is_comment(previous) {
+        if previous.is_empty() || !(is_comment(previous) || previous.starts_with("#[")) {
             break;
         }
         if has_reason(previous) {
@@ -240,6 +241,12 @@ mod tests {
             ),
             Vec::<usize>::new()
         );
+    }
+
+    #[test]
+    fn a_reason_above_the_gating_attribute_justifies_the_discard() {
+        let source = "fn f() {\n    // reason: the value is only read with the feature on\n    #[cfg(feature = \"inspector\")]\n    let _ = value;\n}\n";
+        assert_eq!(unjustified_discards(source), Vec::<usize>::new());
     }
 
     #[test]

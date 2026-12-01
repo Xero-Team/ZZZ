@@ -327,7 +327,7 @@ pub trait Platform: AppLifecycle + 'static {
             .send(Err(anyhow::anyhow!(
                 "gpui was compiled without the screen-capture feature"
             )))
-            .ok();
+            .ok(); // reason: the caller may have dropped the receiver.
         sources_rx
     }
 
@@ -1625,7 +1625,7 @@ impl TextInputClient {
                 self.handler
                     .replace_text_in_range(replacement_range, text, window, cx);
             })
-            .ok();
+            .ok(); // reason: the window can close between the platform event and this update.
     }
 
     pub fn replace_and_mark_text_in_range(
@@ -1644,7 +1644,7 @@ impl TextInputClient {
                     cx,
                 )
             })
-            .ok();
+            .ok(); // reason: the window can close between the platform event and this update.
     }
 
     #[cfg_attr(
@@ -1655,6 +1655,7 @@ impl TextInputClient {
         )
     )]
     pub fn unmark_text(&mut self) {
+        // reason: the window can close between the platform event and this update.
         self.cx
             .update(|window, cx| self.handler.unmark_text(window, cx))
             .ok();
@@ -1768,6 +1769,7 @@ impl TextInputClient {
 
     /// See [`InputHandler::paste`].
     pub fn paste(&mut self, item: ClipboardItem) {
+        // reason: the window can close between the platform event and this update.
         self.cx
             .update(|window, cx| self.handler.paste(item, window, cx))
             .ok();
@@ -1790,7 +1792,7 @@ impl TextInputClient {
                 self.handler
                     .set_selected_text_range(range_utf16, window, cx)
             })
-            .ok();
+            .ok(); // reason: the window can close between the platform event and this update.
     }
 
     /// See [`InputHandler::element_bounds`].
