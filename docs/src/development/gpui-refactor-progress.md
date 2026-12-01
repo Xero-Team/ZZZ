@@ -19,9 +19,12 @@ description: Execution ledger for the staged GPUI infrastructure refactor.
 | 执行基线                   | `152a5eb983a883c69a6cc4eae082312ba75aa9f9` |
 | 2026-10-04 续作基线        | `101f0985632b6134ee096308ed02cc7bdaea5175` |
 | 2026-10-05 续作基线        | `c4fc7df24af6e096efb01fece5a6dafec0145f2e` |
+| 2026-12-01 续作基线        | `a23384f81224b6aa6d397dc488d7bdbfa06be7a8` |
+| 2026-12-01 续作分支        | `refactor/gpui-architecture-cont`          |
 | 基线复核                   | `PASS`：开始执行时 HEAD 与计划基线相同     |
 | 通用 Zed reviewed baseline | `decbf641b18f1982b3475c037e7c5c554471574f` |
 | 当前阶段                   | 阶段 9 完成                                |
+| 2026-12-01 续作阶段        | 阶段 A（正确性）执行中                     |
 | Goal 状态                  | `COMPLETE`                                 |
 
 开始执行时，工作树包含用户已有的 GUI 研究文档修改、未跟踪的计划文档和
@@ -860,6 +863,68 @@ invalidation API、双实现或 compatibility path，完整 `cx.notify()` 语义
 `.tmp/gpui-refactor/phase-9/final-validation-summary.txt`。阶段 0–7 均完成，阶段 8 已明确拒绝，
 阶段 9 的核心代码、文档和当前主机验证均完成；剩余风险仅为 runbook 中列明的外部平台 runtime
 QA。Goal 标记 `COMPLETE`。
+
+## 2026-12-01 续作：阶段 A（正确性）
+
+### 续作基线
+
+工作树 clean，checkout 位于 `main@a23384f812`。计划使用的
+`refactor/gpui-architecture` 已是该 HEAD 的祖先（`git merge-base --is-ancestor` 成立，
+`refactor...main` 为 0 ahead / 1284 behind），阶段 0–9 的全部提交都已包含在当前 `main`
+中。为避免重写既有分支，从当前 HEAD 创建 `refactor/gpui-architecture-cont` 继续；
+没有 reset、clean、覆盖、rebase，也没有合并 `main`。
+
+计划与代码的偏差复核（执行以代码为准）：
+
+| 计划描述                             | 实际代码                                                                                 |
+| ------------------------------------ | ---------------------------------------------------------------------------------------- |
+| `debug_panic!` 在 gpui 内多点使用    | `crates/gpui/src` 只有 2 处，都在 `app.rs` 的 `spawn` / `spawn_with_priority`            |
+| 站点行号 2012 / 2030                 | 续作开始时两处 `if self.quitting` 正在 `app.rs:2012` 与 `app.rs:2030`；A1 改动后行号后移 |
+| 未提及第三个退出期检查               | `App::foreground_executor()`（`app.rs:1997`）用 `assert!`，debug/release 都 panic        |
+| A2 审计目标文件（scap/app/platform） | 文件均存在；`let _ =` 13 处、语句级 `.ok();` 25 处，清单见 A2 记录                       |
+
+### A1：`debug_panic!` 的 debug/release 分歧收敛
+
+状态：`COMPLETE`
+
+基线事实：`crates/gpui_util/src/lib.rs:51` 的 `debug_panic!` 在 `cfg!(debug_assertions)`
+下 panic，release 下 `log::error!` 后继续执行。`App::spawn` 与
+`App::spawn_with_priority` 在 `quitting` 为真时仍把 future 交给 foreground executor：
+debug 下 panic，release 下任务进入一个不再被驱动的 executor，调用方既拿不到结果也拿不到
+错误；此前没有测试覆盖这条 release 路径。
+
+站点分类：
+
+| 站点                                          | 档                 | 处理                                                                                         |
+| --------------------------------------------- | ------------------ | -------------------------------------------------------------------------------------------- |
+| `App::spawn` 的 `quitting` 分支               | (c) 生命周期边界   | 记 `log::error!`（含调用点）并返回已取消的 `Task`                                            |
+| `App::spawn_with_priority` 的 `quitting` 分支 | (c) 生命周期边界   | 同上                                                                                         |
+| `App::foreground_executor()`                  | (a) 不可恢复不变量 | 保留 `assert!`：返回一个无法运行前台工作的 executor 会让每个调用方都变成永不 resolve 的 task |
+
+实现：新增 `gpui::Task::cancelled()`（`pub(crate)`），在 `crates/gpui/src/executor.rs`
+用 `async_task::Builder::spawn_local` 构造一个 runnable 在调度前即被 drop 的任务：future
+从不被 poll，`Task::fallible()` 解析为 `None`，直接 `await` 按既有取消语义 panic。`spawn`
+与 `spawn_with_priority` 的签名和公开面不变；`spawn_with_priority` 补 `#[track_caller]`，
+让错误日志指向真实调用点。
+
+验证：
+
+| 命令或检查                                     | 结果              | 证据                                                                                    |
+| ---------------------------------------------- | ----------------- | --------------------------------------------------------------------------------------- |
+| `cargo check --locked -p gpui`                 | `PASS`            | 6.27 s                                                                                  |
+| `cargo test --locked -p gpui --lib after_quit` | `PASS`            | 2 passed、0 failed                                                                      |
+| `cargo xtask clippy -p gpui`                   | `PASS`            | all-target/all-feature release clippy、manifest、`future_not_send`、philosophy 全部通过 |
+| `cargo fmt --all -- --check`                   | `FAIL (baseline)` | 只剩 `markdown`/`markdown_preview` 的既有格式漂移，本任务文件无 diff                    |
+
+反向验证：两个测试要求任务 `is_ready()`、`fallible().await` 为 `None`，且闭包从未执行。
+把分支改回 `Task::ready(())` 会得到 `Some(())`，改回 `debug_panic!` 会在测试里 panic，
+两种退化都会让测试失败。
+
+Upstream: divergence（本地生命周期语义，无上游对应改动）。
+
+提交：`e7b6375684`。
+
+下一步：A2 静默丢弃审计与 `silent-discards` 门禁。
 
 ## Upstream A/B/C 记录
 
