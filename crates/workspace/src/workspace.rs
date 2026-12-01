@@ -8039,22 +8039,42 @@ fn notify_if_database_failed(window: WindowHandle<MultiWorkspace>, cx: &mut Asyn
         .update(cx, |multi_workspace, _, cx| {
             let workspace = multi_workspace.workspace().clone();
             workspace.update(cx, |workspace, cx| {
-                if (*db::ALL_FILE_DB_FAILED).load(std::sync::atomic::Ordering::Acquire) {
-                    struct DatabaseFailedNotification;
+                let Some(failure) = db::file_db_failure() else {
+                    return;
+                };
 
-                    workspace.show_notification(
-                        NotificationId::unique::<DatabaseFailedNotification>(),
-                        cx,
-                        |cx| {
-                            cx.new(|cx| {
-                                MessageNotification::new(
+                struct DatabaseFailedNotification;
+
+                workspace.show_notification(
+                    NotificationId::unique::<DatabaseFailedNotification>(),
+                    cx,
+                    |cx| {
+                        cx.new(|cx| {
+                            let notification = match failure {
+                                db::FileDbFailure::NewerVersion => MessageNotification::new(
+                                    tr(
+                                        cx,
+                                        "workspace.notification.database_newer_version",
+                                        "A newer version of ZZZ changed the database.",
+                                    ),
+                                    cx,
+                                )
+                                .secondary_message(tr(
+                                    cx,
+                                    "workspace.notification.database_newer_version_detail",
+                                    "Update ZZZ to restore your workspace; until then, nothing is saved.",
+                                )),
+                                db::FileDbFailure::Other => MessageNotification::new(
                                     tr(
                                         cx,
                                         "workspace.notification.database_failed",
                                         "Failed to load the database file.",
                                     ),
                                     cx,
-                                )
+                                ),
+                            };
+
+                            notification
                                 .primary_message(tr(
                                     cx,
                                     "workspace.notification.file_an_issue",
@@ -8064,10 +8084,9 @@ fn notify_if_database_failed(window: WindowHandle<MultiWorkspace>, cx: &mut Asyn
                                 .primary_on_click(|window, cx| {
                                     window.dispatch_action(Box::new(FileBugReport), cx)
                                 })
-                            })
-                        },
-                    );
-                }
+                        })
+                    },
+                );
             });
         })
         .log_err();
