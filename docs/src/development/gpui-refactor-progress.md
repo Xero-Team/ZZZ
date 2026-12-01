@@ -975,14 +975,16 @@ test-support 辅助代码里，按精确、只减的行记录在
 
 验证：
 
-| 命令或检查                          | 结果              | 证据                                                      |
-| ----------------------------------- | ----------------- | --------------------------------------------------------- |
-| `cargo test -p xtask`               | `PASS`            | 297 passed；含门禁 12 项与 `GATE_COUNT` 断言              |
-| `cargo xtask check silent-discards` | `PASS`            | 基线 12 行、0 未归类站点                                  |
-| `cargo xtask check file-size`       | `PASS`            | 上限由 `f8f65262c8` 单独调整                              |
-| `cargo check --locked -p gpui`      | `PASS`            | `.log_err()` 改动与注释编译通过                           |
-| `cargo fmt --all -- --check`        | `FAIL (baseline)` | 只剩 `markdown`/`markdown_preview` 的既有漂移             |
-| `cargo nextest run -p gpui`         | `PASS`            | 308 passed、0 failed（本阶段只改注释与一处 `.log_err()`） |
+| 命令或检查                          | 结果   | 证据                                         |
+| ----------------------------------- | ------ | -------------------------------------------- |
+| `cargo test -p xtask`               | `PASS` | 297 passed；含门禁 12 项与 `GATE_COUNT` 断言 |
+| `cargo xtask check silent-discards` | `PASS` | 基线 12 行、0 未归类站点                     |
+
+| `cargo xtask check file-size` | `PASS（本阶段结束时）` | 归类注释把 10 个文件推过上限；`f8f65262c8` 只处理了 `app.rs`，其余由 `616691f105` 一并抬升 |
+
+> | `cargo check --locked -p gpui` | `PASS` | `.log_err()` 改动与注释编译通过 |
+> | `cargo fmt --all -- --check` | `FAIL (baseline)` | 只剩 `markdown`/`markdown_preview` 的既有漂移 |
+> | `cargo nextest run -p gpui` | `PASS` | 308 passed、0 failed（本阶段只改注释与一处 `.log_err()`） |
 
 反向验证：把任一已归类的 `// reason:` 删掉，门禁会报该文件计数超过基线；把
 `div.rs` 的 `.log_err()` 改回 `.ok();`，`.log_err` 不再豁免，同样失败；新增一处未归类的
@@ -993,6 +995,87 @@ Upstream: divergence（`.rules` 的本地规则加上本地门禁，无上游对
 提交：`696cb51a1f`（门禁与基线）、`8009154d25`（归类与基线收窄）。
 
 下一步：A3。
+
+### A3：panic 审计与 `panicking-calls` 门禁
+
+状态：`COMPLETE`
+
+基线事实：`.rules` 禁止在生产路径新增 `unwrap()`/`expect()`，但没有任何门禁；审查者无法在
+数百处既有站点里分辨新增的那一处，而它导致的是一次窗口消失，不是一条错误消息。范围取门禁的
+实际边界 `crates/gpui*`：排除 `#[cfg(test)]` 模块、`test_code` 列出的 test-support 文件、
+`tests/` 与 `examples/` 之后，共 **356 处 / 74 个文件**，其中 `crates/gpui/src` 183 处。
+
+门禁规则：
+
+| 项目     | 规则                                                                                                |
+| -------- | --------------------------------------------------------------------------------------------------- |
+| 计入     | `.unwrap()`、`.expect(`、`panic!(`、`unreachable!(`、`unimplemented!(`                              |
+| 不计入   | `assert!`/`assert_eq!`/`debug_assert!`（代码声明自身不变量）、`unwrap_or*`/`expect_err`（不 panic） |
+| 豁免     | `#[cfg(test)]` 模块、`test_code.rs` 的 test-support 文件清单、`tests/`、`examples/`                 |
+| 通过条件 | 该行本身、或与语句紧邻的注释带 `// reason: ...`（复用 A2 的 `reasons::justified` 语句回退）         |
+
+`test_code.rs` 与 `literals::mask_test_modules` 的复合 cfg 支持在 A2 收尾提交里完成，A3 直接
+复用；`reasons.rs` 先把 A2 的语句回退与注释查找抽出，panic 门禁与 discard 门禁共享同一判定。
+
+审计结论（三类）：
+
+| 类别               | 数量     | 处理                                                                           |
+| ------------------ | -------- | ------------------------------------------------------------------------------ |
+| 真正可达           | 2 类     | 修复：`list.rs` 高度 seek 的 `partial_cmp`、`with_json_metadata` 的 serde_json |
+| 不变量、消息未说明 | 14 处    | 补 `// reason:`                                                                |
+| 不变量、消息已说明 | 其余 338 | 留在基线（downcast、`entry should be present`、泄漏检测、平台后端）            |
+
+两处真正可达的 panic：
+
+1. `elements/list.rs` 的 `Height`/`Count` seek 用 `partial_cmp().expect(...)`。高度来自元素的实测
+   尺寸，未设置的尺寸或除零产生的 NaN 会让一次接近该条目的滚动 panic。改为 `total_cmp`
+   （有限值顺序不变，NaN 有确定位置），计数改用 `cmp`；新增
+   `seeking_by_height_orders_a_non_finite_height_instead_of_panicking`。
+2. `ClipboardItem::with_json_metadata` 对 `serde_json::to_string` 用 `expect`。调用者类型含非字符串
+   键的 map 或非有限浮点时序列化会失败。改为 `.log_err()`：元数据丢失，剪贴板条目仍可用，失败
+   进日志。
+
+补 `// reason:` 的 14 处：`App` 的 `borrow`/`borrow_mut` 重入、`window.root` 的存在、
+layout engine 取出期间的访问、atlas 回调必返回 `Some`、字体族与全部平台 fallback 都缺失、
+`KeyBinding::new` 的文档化 panic、`with_runs` 的长度契约、`begin_lease`/`end_lease` 配对、
+`FocusHandle` 的引用计数。
+
+基线收窄：356 处 / 74 文件 → **338 处 / 71 文件**（`frame.rs`、`keymap/binding.rs`、`window.rs`
+整行消失）。
+
+偏差与残余风险：
+
+- `#[cfg(any(test, feature = "leak-detection"))]` 与 `#[cfg(any(test, feature = "test-support"))]`
+  修饰的是函数而不是模块，`literals` 的遮罩只处理 `mod`，因此 `entity_map.rs` 的泄漏检测与
+  `executor.rs` 的 test-support 方法仍计入基线。它们属于 test-support 语义，B3 统一测试上下文时
+  一并归类。
+- 切片越界（`text[..n]`）、整数溢出与 `abort` 都不产生 `.unwrap()`/`expect()` 文本，门禁看不到。
+  A3 只按 `.rules` 的“索引可能 panic”条目抽查了文本 run 与 `with_runs`，没有做全量切片审计。
+- `assert!` 不计数是刻意选择（它是声明不变量的手段），代价是滥用 `assert!` 不会被拦。
+
+验证：
+
+| 命令或检查                          | 结果              | 证据                                                 |
+| ----------------------------------- | ----------------- | ---------------------------------------------------- |
+| `cargo test -p xtask`               | `PASS`            | 320 passed；含 reasons 7、test_code 3、panic 门禁 10 |
+| `cargo xtask check panicking-calls` | `PASS`            | 基线 71 行、0 未归类站点                             |
+| `cargo xtask check silent-discards` | `PASS`            | 基线 11 行                                           |
+| `cargo xtask check all`             | `PASS`            | all 30 repository checks passed                      |
+| `cargo nextest run -p gpui`         | `PASS`            | 309 passed（含新增 NaN 排序测试）                    |
+| `cargo check --locked -p gpui`      | `PASS`            | 注释、`log_err` 与 `total_cmp` 改动编译通过          |
+| `cargo fmt --all -- --check`        | `FAIL (baseline)` | 只剩 `markdown`/`markdown_preview` 的既有漂移        |
+| `cargo xtask clippy`                | `NOT RUN`         | 留给 B 阶段开始前统一跑（B1 会再次触及这些文件）     |
+
+反向验证：新增一处无 `// reason:` 的 `unwrap()` 会因无基线行失败；把 `with_json_metadata` 改回
+`expect` 会失败；`total_cmp` 换回 `partial_cmp` 不会失败门禁，但会让新增的 NaN 测试失败。
+
+Upstream: divergence（`.rules` 的本地规则加上本地门禁）。
+
+提交：`8a04829824`（抽出 `reasons`）、`f0ed004dd0`（识别 test-support 文件与复合 cfg）、
+`b01a5381bf`（门禁、基线与 `.rules`/`AGENTS.md`）、`af5ef3776c`（NaN 排序修复）、
+`616691f105`（抬升被注释推高的 10 个 file-size 上限）、`0ade17aeec`（`// reason:` 归类与基线收窄）。
+
+下一步：A4。
 
 ## Upstream A/B/C 记录
 
