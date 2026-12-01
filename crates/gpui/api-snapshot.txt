@@ -15,6 +15,7 @@
 * use canvas::*
 * use color::*
 * use conditional::*
+* use container_query::*
 * use content_mask::*
 * use context::*
 * use deferred::*
@@ -608,6 +609,7 @@ Colors::get_global method cx : & App -> & Arc < Colors >
 Colors::light method  -> Self
 Component struct 
 Component<C>::new method component : C -> Self
+ContainerQuery struct 
 ContentMask struct bounds
 ContentMask<Pixels>::intersect method & self , other : & Self -> Self
 ContentMask<Pixels>::scale method & self , factor : f32 -> ContentMask < ScaledPixels >
@@ -2732,6 +2734,7 @@ canvas fn <T>  prepaint : impl 'static + FnOnce (Bounds < Pixels > , & mut Windo
 checkerboard fn color : impl Into < Hsla > , size : f32 -> Background
 colors mod 
 combine_highlights fn a : impl IntoIterator < Item = (Range < usize > , HighlightStyle) > , b : impl IntoIterator < Item = (Range < usize > , HighlightStyle) > , -> impl Iterator < Item = (Range < usize > , HighlightStyle) >
+container_query fn <E> where E : IntoElement , render : impl 'static + FnOnce (Size < Pixels > , & mut Window , & mut App) -> E , -> ContainerQuery
 ctor use ctor::ctor
 cursor_style_methods use gpui_macros::cursor_style_methods
 deferred fn child : impl IntoElement -> Deferred
