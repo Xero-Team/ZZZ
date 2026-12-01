@@ -43,6 +43,7 @@ mod nightly_tools;
 mod release;
 mod repo;
 mod scroll_handlers;
+mod silent_discards;
 mod test_markers;
 mod unsafe_safety;
 mod unsafe_surface;
@@ -63,6 +64,7 @@ enum CheckCommand {
     /// copies, locale catalog structure, keys, i18n call sites and catalog
     /// values, the nightly tool configuration (Miri and sanitizers), the
     /// `unsafe` surface ledger, a `// SAFETY:` argument on every `unsafe` item,
+    /// a stated reason on every discarded fallible result,
     /// DCO, philosophy, ledger, workflows, CI gate
     /// wiring, the `gpui` public API snapshot, documentation formatting, and
     /// shell scripts.
@@ -92,6 +94,8 @@ enum CheckCommand {
     UnsafeSurface,
     /// Require every `unsafe` item to carry a `// SAFETY:` argument.
     UnsafeSafety,
+    /// Require a `// reason:` on a discarded fallible result in a `gpui` crate.
+    SilentDiscards,
     /// Require a crate with doc examples to keep doctests enabled.
     Doctests,
     /// Require every workspace member to opt into `[workspace.lints]`.
@@ -177,6 +181,7 @@ pub fn run_check(args: CheckArgs) -> Result<()> {
         CheckCommand::TestMarkers => test_markers::check(),
         CheckCommand::UnsafeSurface => unsafe_surface::check(),
         CheckCommand::UnsafeSafety => unsafe_safety::check(),
+        CheckCommand::SilentDiscards => silent_discards::check(),
         CheckCommand::Doctests => doctests::check(),
         CheckCommand::LintsInheritance => lints_inheritance::check(),
         CheckCommand::ClippyCopies => clippy_copies::check(),
@@ -214,6 +219,7 @@ const GATES: &[(&str, fn() -> Result<()>)] = &[
     ("test markers", test_markers::check),
     ("unsafe surface", unsafe_surface::check),
     ("unsafe safety comments", unsafe_safety::check),
+    ("silent discards", silent_discards::check),
     ("doctest configuration", doctests::check),
     ("lint inheritance", lints_inheritance::check),
     ("lint suppressions", lint_suppressions::check),
@@ -539,7 +545,7 @@ fn run_script(command: &[&str], description: &str) -> Result<()> {
 mod tests {
     /// Deleting a line from `GATES` silently disables a gate for both local
     /// runs and CI, so the list length is pinned; adding a gate bumps it.
-    const GATE_COUNT: usize = 28;
+    const GATE_COUNT: usize = 29;
 
     #[test]
     fn gate_list_keeps_every_gate() {

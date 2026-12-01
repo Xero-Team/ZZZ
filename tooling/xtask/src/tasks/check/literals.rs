@@ -46,6 +46,177 @@ pub fn mask(source: &str) -> String {
         .expect("masking only replaces literal contents with spaces, which cannot break UTF-8")
 }
 
+/// Masks out `//` and `/* */` comment text while keeping every newline.
+///
+/// Rust block comments nest, and a string literal can contain `//`, so this
+/// runs on text whose literals are already masked by [`mask`]. Line structure
+/// survives, so a line index in the result is the same line index in the
+/// original.
+pub fn mask_comments(source: &str) -> String {
+    let bytes = source.as_bytes();
+    let mut masked = bytes.to_vec();
+    let mut index = 0;
+    let mut block_depth = 0usize;
+    let mut in_line_comment = false;
+
+    while index < bytes.len() {
+        let byte = bytes[index];
+        if in_line_comment {
+            if byte == b'\n' {
+                in_line_comment = false;
+            } else {
+                masked[index] = b' ';
+            }
+            index += 1;
+            continue;
+        }
+        if block_depth > 0 {
+            if byte == b'/' && bytes.get(index + 1) == Some(&b'*') {
+                block_depth += 1;
+                masked[index] = b' ';
+                masked[index + 1] = b' ';
+                index += 2;
+                continue;
+            }
+            if byte == b'*' && bytes.get(index + 1) == Some(&b'/') {
+                block_depth -= 1;
+                masked[index] = b' ';
+                masked[index + 1] = b' ';
+                index += 2;
+                continue;
+            }
+            if byte != b'\n' && byte != b'\r' {
+                masked[index] = b' ';
+            }
+            index += 1;
+            continue;
+        }
+        if byte == b'/' && bytes.get(index + 1) == Some(&b'/') {
+            in_line_comment = true;
+            masked[index] = b' ';
+            masked[index + 1] = b' ';
+            index += 2;
+            continue;
+        }
+        if byte == b'/' && bytes.get(index + 1) == Some(&b'*') {
+            block_depth = 1;
+            masked[index] = b' ';
+            masked[index + 1] = b' ';
+            index += 2;
+            continue;
+        }
+        index += 1;
+    }
+    String::from_utf8(masked)
+        .expect("masking only replaces comment bytes with spaces, which cannot break UTF-8")
+}
+
+/// Masks out the body of every `#[cfg(test)] mod … { … }` block.
+///
+/// `.rules` exempts test code from the production rules, so a gate that scans
+/// for one has to skip the in-file test module instead of demanding the rule be
+/// satisfied by fixtures. The mask keeps every newline and byte offset, so a
+/// finding's line number is still the line number in the original.
+///
+/// Only an attribute that applies to a `mod` is masked; `#[cfg(test)]` on a
+/// single statement or a module declaration without a body is left alone.
+pub fn mask_test_modules(source: &str) -> String {
+    let mut masked = source.as_bytes().to_vec();
+    let line_starts = line_starts(source);
+    for line in 0..line_starts.len() {
+        if line_text(source, &line_starts, line).trim() != "#[cfg(test)]" {
+            continue;
+        }
+        if let Some((start, end)) = test_module_span(source, &line_starts, line) {
+            for byte in &mut masked[start..end] {
+                blank(byte);
+            }
+        }
+    }
+    String::from_utf8(masked)
+        .expect("masking only replaces source bytes with spaces, which cannot break UTF-8")
+}
+
+/// The byte offset every line starts at.
+fn line_starts(source: &str) -> Vec<usize> {
+    let mut starts = vec![0];
+    starts.extend(source.match_indices('\n').map(|(at, _)| at + 1));
+    starts
+}
+
+/// The byte offset one line ends at, before its line break.
+fn line_end(source: &str, line_starts: &[usize], line: usize) -> usize {
+    line_starts
+        .get(line + 1)
+        .map_or(source.len(), |next| next - 1)
+}
+
+/// One line's text, without its line break.
+fn line_text<'a>(source: &'a str, line_starts: &[usize], line: usize) -> &'a str {
+    source
+        .get(line_starts[line]..line_end(source, line_starts, line))
+        .unwrap_or_default()
+}
+
+/// The byte range a `#[cfg(test)] mod` attribute on `line` covers.
+///
+/// Further attributes or comment lines may sit between the attribute and the
+/// `mod`, so the header is the first line after them that is not blank, not an
+/// attribute, and not masked-out comment text.
+fn test_module_span(
+    source: &str,
+    line_starts: &[usize],
+    attribute_line: usize,
+) -> Option<(usize, usize)> {
+    let mut header = attribute_line + 1;
+    loop {
+        if header >= line_starts.len() {
+            return None;
+        }
+        let text = line_text(source, line_starts, header).trim();
+        if text.is_empty()
+            || text.starts_with("#[")
+            || text.starts_with("//")
+            || text.starts_with("*")
+        {
+            header += 1;
+            continue;
+        }
+        if !is_module_header(text) {
+            return None;
+        }
+        break;
+    }
+
+    let mut depth = 0usize;
+    for line in header..line_starts.len() {
+        for byte in line_text(source, line_starts, line).bytes() {
+            match byte {
+                b'{' => depth += 1,
+                b'}' => depth = depth.saturating_sub(1),
+                _ => {}
+            }
+        }
+        if depth == 0 && line > header {
+            return Some((
+                line_starts[attribute_line],
+                line_end(source, line_starts, line),
+            ));
+        }
+    }
+    None
+}
+
+/// Whether a trimmed line opens a module body.
+fn is_module_header(text: &str) -> bool {
+    let text = text
+        .strip_prefix("pub(crate) ")
+        .or_else(|| text.strip_prefix("pub(super) "))
+        .or_else(|| text.strip_prefix("pub "))
+        .unwrap_or(text);
+    text.starts_with("mod ")
+}
+
 /// Masks a `"` literal that starts at `from`, returning the index after its
 /// closing quote or the end of input for an unterminated one.
 fn mask_quoted(bytes: &[u8], from: usize, masked: &mut [u8]) -> usize {
@@ -150,7 +321,7 @@ fn char_literal_contents(source: &str, index: usize) -> Option<(usize, usize)> {
 
 #[cfg(test)]
 mod tests {
-    use super::mask;
+    use super::{mask, mask_test_modules};
 
     #[test]
     fn an_attribute_inside_a_string_is_masked() {
@@ -191,6 +362,41 @@ mod tests {
     fn a_lifetime_is_left_alone() {
         let source = "fn find<'a>(value: &'a str) -> &'a str { value }\n";
         assert_eq!(mask(source), source);
+    }
+
+    #[test]
+    fn a_test_module_body_is_masked() {
+        let source = "#[cfg(test)]\nmod tests {\n    fn f() { let _ = g(); }\n}\nfn h() {}\n";
+        let masked = mask_test_modules(source);
+        assert!(!masked.contains("let _ ="), "{masked:?}");
+        assert!(masked.contains("fn h()"), "{masked:?}");
+        assert_eq!(masked.lines().count(), source.lines().count());
+    }
+
+    #[test]
+    fn a_test_module_with_leading_attributes_is_masked() {
+        let source = "#[cfg(test)]\n#[allow(dead_code)]\n/// Tests.\npub(crate) mod tests {\n    fn f() {}\n}\n";
+        let masked = mask_test_modules(source);
+        assert!(!masked.contains("mod tests"), "{masked:?}");
+    }
+
+    #[test]
+    fn a_nested_block_inside_a_test_module_is_masked() {
+        let source = "#[cfg(test)]\nmod tests {\n    fn f() { if true { g(); } }\n}\n";
+        let masked = mask_test_modules(source);
+        assert!(!masked.contains("g();"), "{masked:?}");
+    }
+
+    #[test]
+    fn a_cfg_test_statement_is_left_alone() {
+        let source = "#[cfg(test)]\nlet value = 1;\nfn h() {\n    body();\n}\n";
+        assert_eq!(mask_test_modules(source), source);
+    }
+
+    #[test]
+    fn a_module_without_the_attribute_is_left_alone() {
+        let source = "mod tests {\n    fn f() { let _ = g(); }\n}\n";
+        assert_eq!(mask_test_modules(source), source);
     }
 
     #[test]

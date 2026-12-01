@@ -79,7 +79,7 @@ pub fn check_at(repo: &super::Repo) -> Result<()> {
 /// The number of `unsafe` items in `source` with no `// SAFETY:` argument.
 fn undocumented_items(source: &str) -> usize {
     let original: Vec<&str> = source.lines().collect();
-    let code = mask_comments(&super::literals::mask(source));
+    let code = super::literals::mask_comments(&super::literals::mask(source));
     let mut count = 0;
     for (index, line) in code.lines().enumerate() {
         for kind in unsafe_items(line) {
@@ -217,70 +217,6 @@ fn is_continuation(line: &str) -> bool {
 
 fn is_identifier_character(character: char) -> bool {
     character.is_alphanumeric() || character == '_'
-}
-
-/// Blanks out `//` and `/* */` comment text while keeping every newline.
-///
-/// Rust block comments nest, and a string literal can contain `//`, so this
-/// runs on text whose literals are already masked. Line structure survives, so
-/// a line index in the result is the same line index in the original.
-fn mask_comments(source: &str) -> String {
-    let bytes = source.as_bytes();
-    let mut masked = bytes.to_vec();
-    let mut index = 0;
-    let mut block_depth = 0usize;
-    let mut in_line_comment = false;
-
-    while index < bytes.len() {
-        let byte = bytes[index];
-        if in_line_comment {
-            if byte == b'\n' {
-                in_line_comment = false;
-            } else {
-                masked[index] = b' ';
-            }
-            index += 1;
-            continue;
-        }
-        if block_depth > 0 {
-            if byte == b'/' && bytes.get(index + 1) == Some(&b'*') {
-                block_depth += 1;
-                masked[index] = b' ';
-                masked[index + 1] = b' ';
-                index += 2;
-                continue;
-            }
-            if byte == b'*' && bytes.get(index + 1) == Some(&b'/') {
-                block_depth -= 1;
-                masked[index] = b' ';
-                masked[index + 1] = b' ';
-                index += 2;
-                continue;
-            }
-            if byte != b'\n' && byte != b'\r' {
-                masked[index] = b' ';
-            }
-            index += 1;
-            continue;
-        }
-        if byte == b'/' && bytes.get(index + 1) == Some(&b'/') {
-            in_line_comment = true;
-            masked[index] = b' ';
-            masked[index + 1] = b' ';
-            index += 2;
-            continue;
-        }
-        if byte == b'/' && bytes.get(index + 1) == Some(&b'*') {
-            block_depth = 1;
-            masked[index] = b' ';
-            masked[index + 1] = b' ';
-            index += 2;
-            continue;
-        }
-        index += 1;
-    }
-    String::from_utf8(masked)
-        .expect("masking only replaces comment bytes with spaces, which cannot break UTF-8")
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
