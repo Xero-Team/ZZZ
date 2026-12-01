@@ -6,6 +6,7 @@ use project::{FakeFs, Fs as _, Project};
 use serde_json::json;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::Duration;
 use task::{
     DebugRequest, DebugScenario, LaunchRequest, SharedTaskContext, TaskContext, VariableName,
     ZZZDebugConfig,
@@ -396,6 +397,11 @@ async fn test_debug_modal_subtitles_with_multiple_worktrees(
     let workspace = init_test_workspace(&project, cx).await;
     let cx = &mut VisualTestContext::from_window(*workspace, cx);
 
+    // The worktree's `.ZZZ/debug.json` reaches the task store through a settings
+    // observer task. Let it land before the modal snapshots the scenarios, otherwise
+    // the picker opens with an empty candidate list.
+    cx.run_until_parked();
+
     workspace
         .update(cx, |multi, window, cx| {
             multi.workspace().update(cx, |workspace, cx| {
@@ -415,9 +421,19 @@ async fn test_debug_modal_subtitles_with_multiple_worktrees(
 
     cx.executor().run_until_parked();
 
-    let subtitles = modal.update_in(cx, |modal, _, cx| {
-        modal.debug_picker_candidate_subtitles(cx)
-    });
+    // The candidates load through a task chain; drain it and retry until the picker is
+    // populated rather than asserting on the first frame.
+    let mut subtitles = Vec::new();
+    for _ in 0..16 {
+        subtitles = modal.update_in(cx, |modal, _, cx| {
+            modal.debug_picker_candidate_subtitles(cx)
+        });
+        if !subtitles.is_empty() {
+            break;
+        }
+        cx.executor().advance_clock(Duration::from_millis(10));
+        cx.run_until_parked();
+    }
 
     assert_eq!(
         subtitles.as_slice(),
