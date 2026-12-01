@@ -9,11 +9,11 @@ use editor::{Editor, EditorEvent};
 use futures::{StreamExt, channel::mpsc};
 use fuzzy::StringMatchCandidate;
 use gpui::{
-    Action, App, AsyncApp, ClipboardItem, DEFAULT_ADDITIONAL_WINDOW_SIZE, Div, Entity, FocusHandle,
-    Focusable, Global, KeyContext, ListState, ReadGlobal as _, ScrollHandle, Stateful,
-    Subscription, Task, Tiling, TitlebarOptions, UniformListScrollHandle, WeakEntity, Window,
-    WindowBounds, WindowHandle, WindowOptions, actions, div, list, point, prelude::*, px,
-    uniform_list,
+    Action, App, AsyncApp, AvailableSpace, ClipboardItem, DEFAULT_ADDITIONAL_WINDOW_SIZE, Div,
+    Entity, FocusHandle, Focusable, Global, KeyContext, ListState, ReadGlobal as _, ScrollHandle,
+    Stateful, Subscription, Task, Tiling, TitlebarOptions, UniformListScrollHandle, WeakEntity,
+    Window, WindowBounds, WindowHandle, WindowOptions, actions, container_query, div, list, point,
+    prelude::*, px, uniform_list,
 };
 use i18n as app_i18n;
 
@@ -801,6 +801,9 @@ pub struct SettingsWindow {
     files_focus_handle: FocusHandle,
     search_index: Option<Arc<SearchIndex>>,
     list_state: ListState,
+    /// Height of the spacer that lets the last settings section scroll to the top
+    /// of the content viewport.
+    bottom_spacer_height: Pixels,
     shown_errors: HashSet<String>,
     pub(crate) regex_validation_error: Option<String>,
     last_copied_link_path: Option<&'static str>,
@@ -1807,6 +1810,7 @@ impl SettingsWindow {
             shown_errors: HashSet::default(),
             regex_validation_error: None,
             list_state,
+            bottom_spacer_height: px(0.),
             last_copied_link_path: None,
         };
 
@@ -2318,8 +2322,9 @@ impl SettingsWindow {
         let mut visible_items_count = self.visible_page_items().count();
 
         if visible_items_count > 0 {
-            // show page title if page is non empty
-            visible_items_count += 1;
+            // Include the page title and a trailing spacer, so the final short
+            // sections can scroll all the way to the top of the viewport.
+            visible_items_count += 2;
         }
 
         self.list_state.reset(visible_items_count);
@@ -3338,7 +3343,16 @@ impl SettingsWindow {
         cx: &mut Context<SettingsWindow>,
     ) -> impl IntoElement {
         let current_page_index = self.current_page_index();
-        let mut page_content = v_flex().id("settings-ui-page").size_full();
+        let mut page_content = v_flex()
+            .on_children_prepainted(cx.processor(|settings_window, _, window, cx| {
+                let previous_entry = settings_window.navbar_entry;
+                settings_window.update_navbar_entry_from_scroll_position(window);
+                if settings_window.navbar_entry != previous_entry {
+                    cx.defer_in(window, |_, _, cx| cx.notify());
+                }
+            }))
+            .id("settings-ui-page")
+            .size_full();
 
         let has_active_search = !self.search_bar.read(cx).is_empty(cx);
         let has_no_results = self.visible_page_items().next().is_none() && has_active_search;
@@ -3359,59 +3373,96 @@ impl SettingsWindow {
                 .find(|entry| entry.is_root && entry.page_index == self.current_page_index())
                 .map(|entry| entry.title.clone());
 
-            let list_content = list(
-                self.list_state.clone(),
-                cx.processor(move |this, index, window, cx| {
-                    if index == 0 {
-                        return div()
-                            .px_8()
-                            .when(this.sub_page_stack.is_empty(), |this| {
-                                this.when_some(root_nav_label.clone(), |this, title| {
-                                    this.child(
-                                        Label::new(title).size(LabelSize::Large).mt_2().mb_3(),
-                                    )
-                                })
+            let render_item = cx.processor(move |this, index, window, cx| {
+                if index == 0 {
+                    return div()
+                        .px_8()
+                        .when(this.sub_page_stack.is_empty(), |this| {
+                            this.when_some(root_nav_label.clone(), |this, title| {
+                                this.child(Label::new(title).size(LabelSize::Large).mt_2().mb_3())
                             })
-                            .into_any_element();
-                    }
+                        })
+                        .into_any_element();
+                }
 
-                    let mut visible_items = this.visible_page_items();
-                    let Some((actual_item_index, item)) = visible_items.nth(index - 1) else {
-                        return gpui::Empty.into_any_element();
-                    };
+                let mut visible_items = this.visible_page_items();
+                let Some((actual_item_index, item)) = visible_items.nth(index - 1) else {
+                    return div().h(this.bottom_spacer_height).into_any_element();
+                };
 
-                    let next_is_header = visible_items.next().is_some_and(|(_, item)| {
-                        matches!(item, SettingsPageItem::SectionHeader(_))
+                let next_is_header = visible_items
+                    .next()
+                    .is_some_and(|(_, item)| matches!(item, SettingsPageItem::SectionHeader(_)));
+
+                let is_last = Some(actual_item_index) == last_non_header_index;
+                let is_last_in_section = next_is_header || is_last;
+
+                let bottom_border = !is_last_in_section;
+                let extra_bottom_padding = is_last_in_section;
+
+                let item_focus_handle =
+                    this.content_handles[current_page_index][actual_item_index].focus_handle(cx);
+
+                v_flex()
+                    .id(("settings-page-item", actual_item_index))
+                    .track_focus(&item_focus_handle)
+                    .w_full()
+                    .min_w_0()
+                    .child(item.render(
+                        this,
+                        actual_item_index,
+                        bottom_border,
+                        extra_bottom_padding,
+                        window,
+                        cx,
+                    ))
+                    .into_any_element()
+            });
+
+            let settings_window = cx.entity();
+            let list_state = self.list_state.clone();
+            // The list needs a trailing spacer as tall as the viewport minus the last
+            // section, so scrolling can bring the final short sections to the top.
+            // That height is only known once the last item has been measured, which
+            // is why the list is rendered from inside the container query.
+            page_content = page_content.child(container_query(move |size, window, cx| {
+                let count = list_state.item_count();
+                let last_index = count.checked_sub(2);
+                let mut last_item = last_index.map(|index| render_item(index, window, cx));
+                if let Some(last_item) = last_item.as_mut() {
+                    let last_item_size = last_item.layout_as_root(
+                        gpui::size(
+                            AvailableSpace::Definite(size.width),
+                            AvailableSpace::MinContent,
+                        ),
+                        window,
+                        cx,
+                    );
+                    let spacer_height = (size.height - last_item_size.height).max(px(0.));
+                    settings_window.update(cx, |settings_window, _| {
+                        if list_state
+                            .bounds_for_item(count - 2)
+                            .is_some_and(|bounds| bounds.size != last_item_size)
+                        {
+                            list_state.remeasure_items(count - 2..count - 1);
+                        }
+                        if settings_window.bottom_spacer_height != spacer_height {
+                            settings_window.bottom_spacer_height = spacer_height;
+                            list_state.remeasure_items(count - 1..count);
+                        }
                     });
-
-                    let is_last = Some(actual_item_index) == last_non_header_index;
-                    let is_last_in_section = next_is_header || is_last;
-
-                    let bottom_border = !is_last_in_section;
-                    let extra_bottom_padding = is_last_in_section;
-
-                    let item_focus_handle = this.content_handles[current_page_index]
-                        [actual_item_index]
-                        .focus_handle(cx);
-
-                    v_flex()
-                        .id(("settings-page-item", actual_item_index))
-                        .track_focus(&item_focus_handle)
-                        .w_full()
-                        .min_w_0()
-                        .child(item.render(
-                            this,
-                            actual_item_index,
-                            bottom_border,
-                            extra_bottom_padding,
-                            window,
-                            cx,
-                        ))
-                        .into_any_element()
-                }),
-            );
-
-            page_content = page_content.child(list_content.size_full())
+                }
+                list(list_state, move |index, window, cx| {
+                    if Some(index) == last_index
+                        && let Some(last_item) = last_item.take()
+                    {
+                        last_item
+                    } else {
+                        render_item(index, window, cx)
+                    }
+                })
+                .size_full()
+            }))
         }
         page_content
     }
@@ -3692,7 +3743,19 @@ impl SettingsWindow {
                     }
                     if handle.contains_focused(window, cx) {
                         let next_logical_index = logical_index + offset + 1;
-                        this.list_state.scroll_to_reveal_item(next_logical_index);
+                        let visible_item_count = this.visible_page_items().count();
+                        if next_logical_index <= visible_item_count {
+                            this.list_state.scroll_to_reveal_item(next_logical_index);
+                        } else if let Some(bounds) =
+                            this.list_state.bounds_for_item(visible_item_count)
+                        {
+                            // The trailing spacer is the only row past the last item, so
+                            // the final section is scrolled by hand rather than revealed.
+                            this.list_state.scroll_by(
+                                (bounds.bottom() - this.list_state.viewport_bounds().bottom())
+                                    .max(px(0.)),
+                            );
+                        }
                         // We need to render the next item to ensure it's focus handle is in the element tree
                         cx.on_next_frame(window, |_, window, cx| {
                             cx.notify();
@@ -4094,6 +4157,56 @@ impl SettingsWindow {
             index = prev_index.checked_sub(1);
         }
         index.expect("No root entry found")
+    }
+
+    /// Selects the sidebar entry for the section the reader has scrolled into, so
+    /// the sidebar follows the content instead of only the content following the
+    /// sidebar.
+    fn update_navbar_entry_from_scroll_position(&mut self, window: &Window) {
+        if self.navbar_entries.get(self.navbar_entry).is_none() || !self.sub_page_stack.is_empty() {
+            return;
+        }
+
+        let root_index = self.root_entry_containing(self.navbar_entry);
+        if !self.navbar_entries[root_index].expanded && !self.has_query {
+            self.navbar_entry = root_index;
+            return;
+        }
+
+        // The list's first row is the page title, not a settings item.
+        let top_index = self
+            .list_state
+            .logical_scroll_top()
+            .item_ix
+            .saturating_sub(1);
+        let viewport = self.list_state.viewport_bounds();
+        let section_index = self
+            .visible_page_items()
+            .enumerate()
+            .filter_map(|(position, (index, item))| {
+                if !matches!(item, SettingsPageItem::SectionHeader(_)) {
+                    return None;
+                }
+                let near_top = position <= top_index
+                    || self
+                        .list_state
+                        .bounds_for_item(position + 1)
+                        .is_some_and(|bounds| {
+                            bounds.intersects(&viewport)
+                                && bounds.top() <= viewport.top() + window.rem_size() * 1.5
+                        });
+                near_top.then_some(index)
+            })
+            .last();
+
+        self.navbar_entry = section_index
+            .and_then(|section_index| {
+                self.navbar_entries.iter().position(|entry| {
+                    entry.page_index == self.current_page_index()
+                        && entry.item_index == Some(section_index)
+                })
+            })
+            .unwrap_or(root_index);
     }
 }
 
@@ -4754,1468 +4867,7 @@ fn render_icon_theme_picker(
 }
 
 #[cfg(test)]
-pub mod test {
-
-    use super::*;
-    #[cfg(feature = "frame-diagnostics")]
-    use gpui::profiler::{FrameDiagnosticsSnapshot, FrameEvent, FramePhase, FrameTimingCollector};
-
-    impl SettingsWindow {
-        fn navbar_entry(&self) -> usize {
-            self.navbar_entry
-        }
-
-        #[cfg(any(test, feature = "test-support"))]
-        pub fn test(window: &mut Window, cx: &mut Context<Self>) -> Self {
-            let search_bar = cx.new(|cx| Editor::single_line(window, cx));
-            let dummy_page = SettingsPage {
-                title: "Test".into(),
-                items: Box::new([]),
-            };
-            Self {
-                title_bar: None,
-                original_window: None,
-                worktree_root_dirs: HashMap::default(),
-                files: Vec::default(),
-                current_file: SettingsUiFile::User,
-                project_setting_file_buffers: HashMap::default(),
-                pages: vec![dummy_page],
-                search_bar,
-                navbar_entry: 0,
-                navbar_entries: Vec::default(),
-                navbar_scroll_handle: UniformListScrollHandle::default(),
-                navbar_focus_subscriptions: Vec::default(),
-                filter_table: Vec::default(),
-                has_query: false,
-                content_handles: Vec::default(),
-                search_task: None,
-                sub_page_stack: Vec::default(),
-                opening_link: false,
-                focus_handle: cx.focus_handle(),
-                navbar_focus_handle: NonFocusableHandle::new(
-                    NAVBAR_CONTAINER_TAB_INDEX,
-                    false,
-                    window,
-                    cx,
-                ),
-                content_focus_handle: NonFocusableHandle::new(
-                    CONTENT_CONTAINER_TAB_INDEX,
-                    false,
-                    window,
-                    cx,
-                ),
-                files_focus_handle: cx.focus_handle(),
-                search_index: None,
-                list_state: ListState::new(0, gpui::ListAlignment::Top, px(0.0)),
-                shown_errors: HashSet::default(),
-                regex_validation_error: None,
-                last_copied_link_path: None,
-            }
-        }
-    }
-
-    impl PartialEq for NavBarEntry {
-        fn eq(&self, other: &Self) -> bool {
-            self.title == other.title
-                && self.is_root == other.is_root
-                && self.expanded == other.expanded
-                && self.page_index == other.page_index
-                && self.item_index == other.item_index
-            // ignoring focus_handle
-        }
-    }
-
-    pub fn register_settings(cx: &mut App) {
-        settings::init(cx);
-        i18n::init(cx);
-        theme_settings::init(theme::LoadThemes::JustBase, cx);
-        editor::init(cx);
-        menu::init();
-    }
-
-    #[cfg(feature = "frame-diagnostics")]
-    fn summarize_frame_diagnostics(
-        snapshot: FrameDiagnosticsSnapshot,
-    ) -> (usize, [u128; 5], [u64; 5], [u64; 5], u128) {
-        let mut frame_durations = std::collections::HashMap::new();
-        let mut presented = 0;
-        let mut durations = [0; 5];
-        let mut operations = [0; 5];
-        let mut cache_hits = [0; 5];
-        for event in snapshot.events {
-            match event {
-                FrameEvent::Presented(_) => presented += 1,
-                FrameEvent::Phase(timing) => {
-                    let index = match timing.phase {
-                        FramePhase::RequestLayout => 0,
-                        FramePhase::Prepaint => 1,
-                        FramePhase::Paint => 2,
-                        FramePhase::PrepaintCacheReplay => 3,
-                        FramePhase::PaintCacheReplay => 4,
-                    };
-                    durations[index] += timing.duration.as_nanos();
-                    operations[index] += timing.operations;
-                    cache_hits[index] += timing.cache_hits;
-                    *frame_durations.entry(timing.build_id).or_insert(0) +=
-                        timing.duration.as_nanos();
-                }
-                FrameEvent::Invalidated(_)
-                | FrameEvent::DrawStarted { .. }
-                | FrameEvent::DrawFinished(_)
-                | FrameEvent::SubmissionSkipped { .. } => {}
-            }
-        }
-        let mut frame_durations = frame_durations.into_values().collect::<Vec<_>>();
-        frame_durations.sort_unstable();
-        let p95_index = frame_durations
-            .len()
-            .saturating_mul(95)
-            .div_ceil(100)
-            .saturating_sub(1);
-        let p95_total = frame_durations.get(p95_index).copied().unwrap_or_default();
-        (presented, durations, operations, cache_hits, p95_total)
-    }
-
-    #[cfg(feature = "frame-diagnostics")]
-    #[gpui::test]
-    async fn test_settings_window_frame_diagnostics(cx: &mut gpui::TestAppContext) {
-        cx.update(|cx| {
-            register_settings(cx);
-            let app_state = AppState::test(cx);
-            AppState::set_global(app_state, cx);
-        });
-
-        let (settings_window, cx) =
-            cx.add_window_view(|window, cx| SettingsWindow::new(None, window, cx));
-        cx.run_until_parked();
-        cx.update(|window, app| window.draw_and_present_for_test(app));
-
-        let mut collector = cx.update(|window, _| FrameTimingCollector::for_window(window));
-        for _ in 0..5 {
-            cx.update(|window, app| window.draw_and_present_for_test(app));
-        }
-        let cached = summarize_frame_diagnostics(collector.snapshot());
-
-        for query in ["f", "fo", "font", "theme", "terminal"] {
-            settings_window.update_in(cx, |settings_window, window, cx| {
-                settings_window.search_bar.update(cx, |search_bar, cx| {
-                    search_bar.set_text(query, window, cx);
-                });
-            });
-            cx.run_until_parked();
-            cx.update(|window, app| window.draw_and_present_for_test(app));
-        }
-        let dirty = summarize_frame_diagnostics(collector.snapshot());
-
-        assert_eq!(cached.0, 5);
-        assert_eq!(dirty.0, 5);
-        println!(
-            "SETTINGS_FRAME_DIAGNOSTICS cached_presented={} cached_duration_ns={:?} cached_operations={:?} cached_hits={:?} cached_p95_total_ns={} dirty_presented={} dirty_duration_ns={:?} dirty_operations={:?} dirty_hits={:?} dirty_p95_total_ns={}",
-            cached.0,
-            cached.1,
-            cached.2,
-            cached.3,
-            cached.4,
-            dirty.0,
-            dirty.1,
-            dirty.2,
-            dirty.3,
-            dirty.4
-        );
-    }
-
-    fn parse(input: &'static str, window: &mut Window, cx: &mut App) -> SettingsWindow {
-        struct PageBuilder {
-            title: &'static str,
-            items: Vec<SettingsPageItem>,
-        }
-        let mut page_builders: Vec<PageBuilder> = Vec::new();
-        let mut expanded_pages = Vec::new();
-        let mut selected_idx = None;
-        let mut index = 0;
-        let mut in_expanded_section = false;
-
-        for mut line in input
-            .lines()
-            .map(|line| line.trim())
-            .filter(|line| !line.is_empty())
-        {
-            if let Some(pre) = line.strip_suffix('*') {
-                assert!(selected_idx.is_none(), "Only one selected entry allowed");
-                selected_idx = Some(index);
-                line = pre;
-            }
-            let (kind, title) = line.split_once(' ').unwrap();
-            assert_eq!(kind.len(), 1);
-            let kind = kind.chars().next().unwrap();
-            if kind == 'v' {
-                let page_idx = page_builders.len();
-                expanded_pages.push(page_idx);
-                page_builders.push(PageBuilder {
-                    title,
-                    items: vec![],
-                });
-                index += 1;
-                in_expanded_section = true;
-            } else if kind == '>' {
-                page_builders.push(PageBuilder {
-                    title,
-                    items: vec![],
-                });
-                index += 1;
-                in_expanded_section = false;
-            } else if kind == '-' {
-                page_builders
-                    .last_mut()
-                    .unwrap()
-                    .items
-                    .push(SettingsPageItem::SectionHeader(title.into()));
-                assert!(
-                    selected_idx != Some(index) || in_expanded_section,
-                    "Items in unexpanded sections cannot be selected"
-                );
-                index += 1;
-            } else {
-                panic!(
-                    "Entries must start with one of 'v', '>', or '-'\n line: {}",
-                    line
-                );
-            }
-        }
-
-        let pages: Vec<SettingsPage> = page_builders
-            .into_iter()
-            .map(|builder| SettingsPage {
-                title: builder.title.into(),
-                items: builder.items.into_boxed_slice(),
-            })
-            .collect();
-
-        let mut settings_window = SettingsWindow {
-            title_bar: None,
-            original_window: None,
-            worktree_root_dirs: HashMap::default(),
-            files: Vec::default(),
-            current_file: crate::SettingsUiFile::User,
-            project_setting_file_buffers: HashMap::default(),
-            pages,
-            search_bar: cx.new(|cx| Editor::single_line(window, cx)),
-            navbar_entry: selected_idx.expect("Must have a selected navbar entry"),
-            navbar_entries: Vec::default(),
-            navbar_scroll_handle: UniformListScrollHandle::default(),
-            navbar_focus_subscriptions: vec![],
-            filter_table: vec![],
-            sub_page_stack: vec![],
-            opening_link: false,
-            has_query: false,
-            content_handles: vec![],
-            search_task: None,
-            focus_handle: cx.focus_handle(),
-            navbar_focus_handle: NonFocusableHandle::new(
-                NAVBAR_CONTAINER_TAB_INDEX,
-                false,
-                window,
-                cx,
-            ),
-            content_focus_handle: NonFocusableHandle::new(
-                CONTENT_CONTAINER_TAB_INDEX,
-                false,
-                window,
-                cx,
-            ),
-            files_focus_handle: cx.focus_handle(),
-            search_index: None,
-            list_state: ListState::new(0, gpui::ListAlignment::Top, px(0.0)),
-            shown_errors: HashSet::default(),
-            regex_validation_error: None,
-            last_copied_link_path: None,
-        };
-
-        settings_window.build_filter_table();
-        settings_window.build_navbar(cx);
-        for expanded_page_index in expanded_pages {
-            for entry in &mut settings_window.navbar_entries {
-                if entry.page_index == expanded_page_index && entry.is_root {
-                    entry.expanded = true;
-                }
-            }
-        }
-        settings_window
-    }
-
-    #[track_caller]
-    fn check_navbar_toggle(
-        before: &'static str,
-        toggle_page: &'static str,
-        after: &'static str,
-        window: &mut Window,
-        cx: &mut App,
-    ) {
-        let mut settings_window = parse(before, window, cx);
-        let toggle_page_idx = settings_window
-            .pages
-            .iter()
-            .position(|page| page.title.fallback() == toggle_page)
-            .expect("page not found");
-        let toggle_idx = settings_window
-            .navbar_entries
-            .iter()
-            .position(|entry| entry.page_index == toggle_page_idx)
-            .expect("page not found");
-        settings_window.toggle_navbar_entry(toggle_idx);
-
-        let expected_settings_window = parse(after, window, cx);
-
-        pretty_assertions::assert_eq!(
-            settings_window
-                .visible_navbar_entries()
-                .map(|(_, entry)| entry)
-                .collect::<Vec<_>>(),
-            expected_settings_window
-                .visible_navbar_entries()
-                .map(|(_, entry)| entry)
-                .collect::<Vec<_>>(),
-        );
-        pretty_assertions::assert_eq!(
-            settings_window.navbar_entries[settings_window.navbar_entry()],
-            expected_settings_window.navbar_entries[expected_settings_window.navbar_entry()],
-        );
-    }
-
-    macro_rules! check_navbar_toggle {
-        ($name:ident, before: $before:expr, toggle_page: $toggle_page:expr, after: $after:expr) => {
-            #[gpui::test]
-            fn $name(cx: &mut gpui::TestAppContext) {
-                let window = cx.add_empty_window();
-                window.update(|window, cx| {
-                    register_settings(cx);
-                    check_navbar_toggle($before, $toggle_page, $after, window, cx);
-                });
-            }
-        };
-    }
-
-    check_navbar_toggle!(
-        navbar_basic_open,
-        before: r"
-        v General
-        - General
-        - Privacy*
-        v Project
-        - Project Settings
-        ",
-        toggle_page: "General",
-        after: r"
-        > General*
-        v Project
-        - Project Settings
-        "
-    );
-
-    check_navbar_toggle!(
-        navbar_basic_close,
-        before: r"
-        > General*
-        - General
-        - Privacy
-        v Project
-        - Project Settings
-        ",
-        toggle_page: "General",
-        after: r"
-        v General*
-        - General
-        - Privacy
-        v Project
-        - Project Settings
-        "
-    );
-
-    check_navbar_toggle!(
-        navbar_basic_second_root_entry_close,
-        before: r"
-        > General
-        - General
-        - Privacy
-        v Project
-        - Project Settings*
-        ",
-        toggle_page: "Project",
-        after: r"
-        > General
-        > Project*
-        "
-    );
-
-    check_navbar_toggle!(
-        navbar_toggle_subroot,
-        before: r"
-        v General Page
-        - General
-        - Privacy
-        v Project
-        - Worktree Settings Content*
-        v AI
-        - General
-        > Appearance & Behavior
-        ",
-        toggle_page: "Project",
-        after: r"
-        v General Page
-        - General
-        - Privacy
-        > Project*
-        v AI
-        - General
-        > Appearance & Behavior
-        "
-    );
-
-    check_navbar_toggle!(
-        navbar_toggle_close_propagates_selected_index,
-        before: r"
-        v General Page
-        - General
-        - Privacy
-        v Project
-        - Worktree Settings Content
-        v AI
-        - General*
-        > Appearance & Behavior
-        ",
-        toggle_page: "General Page",
-        after: r"
-        > General Page*
-        v Project
-        - Worktree Settings Content
-        v AI
-        - General
-        > Appearance & Behavior
-        "
-    );
-
-    check_navbar_toggle!(
-        navbar_toggle_expand_propagates_selected_index,
-        before: r"
-        > General Page
-        - General
-        - Privacy
-        v Project
-        - Worktree Settings Content
-        v AI
-        - General*
-        > Appearance & Behavior
-        ",
-        toggle_page: "General Page",
-        after: r"
-        v General Page*
-        - General
-        - Privacy
-        v Project
-        - Worktree Settings Content
-        v AI
-        - General
-        > Appearance & Behavior
-        "
-    );
-
-    #[gpui::test]
-    fn navbar_double_click_toggle(cx: &mut gpui::TestAppContext) {
-        let (settings_window, cx) = cx.add_window_view(|window, cx| {
-            register_settings(cx);
-            let mut settings_window = parse(
-                r"
-                > General*
-                - General
-                - Privacy
-                v Project
-                - Project Settings
-                ",
-                window,
-                cx,
-            );
-            settings_window.build_content_handles(window, cx);
-            settings_window
-        });
-
-        settings_window.update_in(cx, |settings_window, window, cx| {
-            let general_idx = settings_window
-                .navbar_entries
-                .iter()
-                .position(|entry| entry.title == "General" && entry.is_root)
-                .expect("General root entry should exist");
-            let privacy_idx = settings_window
-                .navbar_entries
-                .iter()
-                .position(|entry| entry.title == "Privacy" && !entry.is_root)
-                .expect("Privacy nested entry should exist");
-
-            let click_event = |click_count| {
-                gpui::ClickEvent::Mouse(gpui::MouseClickEvent {
-                    down: gpui::MouseDownEvent {
-                        button: gpui::MouseButton::Left,
-                        click_count,
-                        ..Default::default()
-                    },
-                    up: gpui::MouseUpEvent {
-                        button: gpui::MouseButton::Left,
-                        click_count,
-                        ..Default::default()
-                    },
-                })
-            };
-
-            assert!(
-                !settings_window.toggle_navbar_entry_on_double_click(
-                    general_idx,
-                    &click_event(1),
-                    window,
-                    cx,
-                ),
-                "single-clicks should use the normal navigation path"
-            );
-            assert!(!settings_window.navbar_entries[general_idx].expanded);
-
-            assert!(settings_window.toggle_navbar_entry_on_double_click(
-                general_idx,
-                &click_event(2),
-                window,
-                cx,
-            ));
-            assert!(settings_window.navbar_entries[general_idx].expanded);
-
-            assert!(
-                !settings_window.toggle_navbar_entry_on_double_click(
-                    general_idx,
-                    &click_event(3),
-                    window,
-                    cx,
-                ),
-                "triple-clicks should not toggle the entry again"
-            );
-            assert!(settings_window.navbar_entries[general_idx].expanded);
-
-            assert!(!settings_window.toggle_navbar_entry_on_double_click(
-                privacy_idx,
-                &click_event(2),
-                window,
-                cx,
-            ));
-        });
-    }
-
-    #[gpui::test]
-    async fn test_settings_window_shows_worktrees_from_multiple_workspaces(
-        cx: &mut gpui::TestAppContext,
-    ) {
-        use project::Project;
-        use serde_json::json;
-
-        cx.update(|cx| {
-            register_settings(cx);
-        });
-
-        let app_state = cx.update(|cx| {
-            let app_state = AppState::test(cx);
-            AppState::set_global(app_state.clone(), cx);
-            app_state
-        });
-
-        let fake_fs = app_state.fs.as_fake();
-
-        fake_fs
-            .insert_tree(
-                "/workspace1",
-                json!({
-                    "worktree_a": {
-                        "file1.rs": "fn main() {}"
-                    },
-                    "worktree_b": {
-                        "file2.rs": "fn test() {}"
-                    }
-                }),
-            )
-            .await;
-
-        fake_fs
-            .insert_tree(
-                "/workspace2",
-                json!({
-                    "worktree_c": {
-                        "file3.rs": "fn foo() {}"
-                    }
-                }),
-            )
-            .await;
-
-        let project1 = cx.update(|cx| {
-            Project::local(
-                app_state.client.clone(),
-                app_state.node_runtime.clone(),
-                app_state.user_store.clone(),
-                app_state.languages.clone(),
-                app_state.fs.clone(),
-                None,
-                project::LocalProjectFlags::default(),
-                cx,
-            )
-        });
-
-        project1
-            .update(cx, |project, cx| {
-                project.find_or_create_worktree("/workspace1/worktree_a", true, cx)
-            })
-            .await
-            .expect("Failed to create worktree_a");
-        project1
-            .update(cx, |project, cx| {
-                project.find_or_create_worktree("/workspace1/worktree_b", true, cx)
-            })
-            .await
-            .expect("Failed to create worktree_b");
-
-        let project2 = cx.update(|cx| {
-            Project::local(
-                app_state.client.clone(),
-                app_state.node_runtime.clone(),
-                app_state.user_store.clone(),
-                app_state.languages.clone(),
-                app_state.fs.clone(),
-                None,
-                project::LocalProjectFlags::default(),
-                cx,
-            )
-        });
-
-        project2
-            .update(cx, |project, cx| {
-                project.find_or_create_worktree("/workspace2/worktree_c", true, cx)
-            })
-            .await
-            .expect("Failed to create worktree_c");
-
-        let (_multi_workspace1, cx) = cx.add_window_view(|window, cx| {
-            let workspace = cx.new(|cx| {
-                Workspace::new(
-                    Default::default(),
-                    project1.clone(),
-                    app_state.clone(),
-                    window,
-                    cx,
-                )
-            });
-            MultiWorkspace::new(workspace, window, cx)
-        });
-
-        let (_multi_workspace2, cx) = cx.add_window_view(|window, cx| {
-            let workspace = cx.new(|cx| {
-                Workspace::new(
-                    Default::default(),
-                    project2.clone(),
-                    app_state.clone(),
-                    window,
-                    cx,
-                )
-            });
-            MultiWorkspace::new(workspace, window, cx)
-        });
-
-        let workspace2_handle = cx.window_handle().downcast::<MultiWorkspace>().unwrap();
-
-        cx.run_until_parked();
-
-        let (settings_window, cx) = cx
-            .add_window_view(|window, cx| SettingsWindow::new(Some(workspace2_handle), window, cx));
-
-        cx.run_until_parked();
-
-        settings_window.read_with(cx, |settings_window, _| {
-            let worktree_names: Vec<_> = settings_window
-                .worktree_root_dirs
-                .values()
-                .cloned()
-                .collect();
-
-            assert!(
-                worktree_names.iter().any(|name| name == "worktree_a"),
-                "Should contain worktree_a from workspace1, but found: {:?}",
-                worktree_names
-            );
-            assert!(
-                worktree_names.iter().any(|name| name == "worktree_b"),
-                "Should contain worktree_b from workspace1, but found: {:?}",
-                worktree_names
-            );
-            assert!(
-                worktree_names.iter().any(|name| name == "worktree_c"),
-                "Should contain worktree_c from workspace2, but found: {:?}",
-                worktree_names
-            );
-
-            assert_eq!(
-                worktree_names.len(),
-                3,
-                "Should have exactly 3 worktrees from both workspaces, but found: {:?}",
-                worktree_names
-            );
-
-            let project_files: Vec<_> = settings_window
-                .files
-                .iter()
-                .filter_map(|(f, _)| match f {
-                    SettingsUiFile::Project((worktree_id, _)) => Some(*worktree_id),
-                    _ => None,
-                })
-                .collect();
-
-            let unique_project_files: std::collections::HashSet<_> = project_files.iter().collect();
-            assert_eq!(
-                project_files.len(),
-                unique_project_files.len(),
-                "Should have no duplicate project files, but found duplicates. All files: {:?}",
-                project_files
-            );
-        });
-    }
-
-    #[gpui::test]
-    async fn test_sub_page_scope_switch_preserves_supported_sub_page_and_clears_search(
-        cx: &mut gpui::TestAppContext,
-    ) {
-        use project::Project;
-        use serde_json::json;
-
-        cx.update(|cx| {
-            register_settings(cx);
-        });
-
-        let app_state = cx.update(|cx| {
-            let app_state = AppState::test(cx);
-            AppState::set_global(app_state.clone(), cx);
-            app_state
-        });
-
-        app_state
-            .fs
-            .as_fake()
-            .insert_tree(
-                "/workspace1",
-                json!({
-                    "worktree_a": {
-                        "main.rs": "fn main() {}"
-                    }
-                }),
-            )
-            .await;
-
-        let project = cx.update(|cx| {
-            Project::local(
-                app_state.client.clone(),
-                app_state.node_runtime.clone(),
-                app_state.user_store.clone(),
-                app_state.languages.clone(),
-                app_state.fs.clone(),
-                None,
-                project::LocalProjectFlags::default(),
-                cx,
-            )
-        });
-
-        let (worktree, _) = project
-            .update(cx, |project, cx| {
-                project.find_or_create_worktree("/workspace1/worktree_a", true, cx)
-            })
-            .await
-            .expect("Failed to create worktree_a");
-        let worktree_id = worktree.read_with(cx, |worktree, _| worktree.id());
-
-        let (_multi_workspace, cx) = cx.add_window_view(|window, cx| {
-            let workspace = cx.new(|cx| {
-                Workspace::new(
-                    Default::default(),
-                    project.clone(),
-                    app_state.clone(),
-                    window,
-                    cx,
-                )
-            });
-            MultiWorkspace::new(workspace, window, cx)
-        });
-        let workspace_handle = cx.window_handle().downcast::<MultiWorkspace>().unwrap();
-
-        cx.run_until_parked();
-
-        let (settings_window, cx) = cx
-            .add_window_view(|window, cx| SettingsWindow::new(Some(workspace_handle), window, cx));
-
-        cx.run_until_parked();
-
-        settings_window.update_in(cx, |settings_window, window, cx| {
-            let sub_page = settings_window
-                .pages
-                .iter()
-                .flat_map(|page| page.items.iter())
-                .find_map(|item| match item {
-                    SettingsPageItem::SubPageLink(link) if link.files == (USER | PROJECT) => {
-                        Some(link.clone())
-                    }
-                    _ => None,
-                })
-                .expect("expected a USER|PROJECT sub-page");
-
-            settings_window.search_bar.update(cx, |editor, cx| {
-                editor.set_text("shell", window, cx);
-            });
-            assert_eq!(settings_window.search_bar.read(cx).text(cx), "shell");
-
-            let sub_page_path = sub_page
-                .json_path
-                .expect("test sub-page should have a json_path");
-            assert!(
-                settings_window.navigate_to_sub_page(sub_page_path, window, cx),
-                "sub-page should be navigable"
-            );
-            assert!(
-                settings_window.search_bar.read(cx).text(cx).is_empty(),
-                "entering a sub-page should clear the search bar"
-            );
-            assert_eq!(settings_window.sub_page_stack.len(), 1);
-            assert_eq!(settings_window.sub_page_stack[0].link.title, sub_page.title);
-
-            let project_file_index = settings_window
-                .files
-                .iter()
-                .position(|(file, _)| file.worktree_id() == Some(worktree_id))
-                .expect("project settings file should be listed");
-            settings_window.change_file_in_sub_page(project_file_index, window, cx);
-
-            assert_eq!(
-                settings_window.current_file.worktree_id(),
-                Some(worktree_id)
-            );
-            assert_eq!(
-                settings_window.sub_page_stack.len(),
-                1,
-                "supported sub-page should stay open across scope switch"
-            );
-            assert_eq!(settings_window.sub_page_stack[0].link.title, sub_page.title);
-
-            let user_file_index = settings_window
-                .files
-                .iter()
-                .position(|(file, _)| file == &SettingsUiFile::User)
-                .expect("user settings file should be listed");
-            settings_window.change_file_in_sub_page(user_file_index, window, cx);
-
-            assert_eq!(settings_window.current_file, SettingsUiFile::User);
-            assert_eq!(settings_window.sub_page_stack.len(), 1);
-            assert_eq!(settings_window.sub_page_stack[0].link.title, sub_page.title);
-        });
-    }
-
-    #[gpui::test]
-    async fn test_sub_page_search_aliases_are_indexed(cx: &mut gpui::TestAppContext) {
-        cx.update(|cx| {
-            register_settings(cx);
-        });
-
-        let (settings_window, cx) = cx.add_window_view(SettingsWindow::test);
-
-        cx.update_window_entity(&settings_window, |settings_window, _window, cx| {
-            settings_window.pages = vec![SettingsPage {
-                title: "Agent".into(),
-                items: Box::new([
-                    SettingsPageItem::SectionHeader("Configuration".into()),
-                    SettingsPageItem::SubPageLink(SubPageLink {
-                        title: UiText::from("Configure Providers"),
-                        r#type: SubPageType::default(),
-                        description: None,
-                        search_aliases: &["openai", "ollama"],
-                        json_path: Some("language_models"),
-                        in_json: false,
-                        files: USER,
-                        render: |_this, _scroll_handle, _window, _cx| div().into_any_element(),
-                    }),
-                    SettingsPageItem::SubPageLink(SubPageLink {
-                        title: UiText::from("Tool Permissions"),
-                        r#type: SubPageType::default(),
-                        description: None,
-                        search_aliases: &[],
-                        json_path: Some("agent.tool_permissions"),
-                        in_json: true,
-                        files: USER,
-                        render: |_this, _scroll_handle, _window, _cx| div().into_any_element(),
-                    }),
-                ]),
-            }];
-            settings_window.build_filter_table();
-            settings_window.build_search_index(cx);
-        });
-
-        cx.update_window_entity(&settings_window, |settings_window, _window, _cx| {
-            let search_index = settings_window
-                .search_index
-                .as_ref()
-                .expect("search index should be built");
-            assert!(
-                search_index.documents[1]
-                    .words
-                    .iter()
-                    .any(|word| word == "openai"),
-                "sub-page search aliases should be indexed as document words"
-            );
-            assert!(
-                search_index
-                    .fuzzy_match_candidates
-                    .iter()
-                    .any(|candidate| candidate.string == "openai"),
-                "sub-page search aliases should be indexed as fuzzy-match candidates"
-            );
-            assert!(
-                !search_index.documents[2]
-                    .words
-                    .iter()
-                    .any(|word| word == "openai"),
-                "unrelated sub-pages should not receive aliases they do not declare"
-            );
-        });
-    }
-
-    #[gpui::test]
-    async fn test_settings_window_updates_when_new_workspace_created(
-        cx: &mut gpui::TestAppContext,
-    ) {
-        use project::Project;
-        use serde_json::json;
-
-        cx.update(|cx| {
-            register_settings(cx);
-        });
-
-        let app_state = cx.update(|cx| {
-            let app_state = AppState::test(cx);
-            AppState::set_global(app_state.clone(), cx);
-            app_state
-        });
-
-        let fake_fs = app_state.fs.as_fake();
-
-        fake_fs
-            .insert_tree(
-                "/workspace1",
-                json!({
-                    "worktree_a": {
-                        "file1.rs": "fn main() {}"
-                    }
-                }),
-            )
-            .await;
-
-        fake_fs
-            .insert_tree(
-                "/workspace2",
-                json!({
-                    "worktree_b": {
-                        "file2.rs": "fn test() {}"
-                    }
-                }),
-            )
-            .await;
-
-        let project1 = cx.update(|cx| {
-            Project::local(
-                app_state.client.clone(),
-                app_state.node_runtime.clone(),
-                app_state.user_store.clone(),
-                app_state.languages.clone(),
-                app_state.fs.clone(),
-                None,
-                project::LocalProjectFlags::default(),
-                cx,
-            )
-        });
-
-        project1
-            .update(cx, |project, cx| {
-                project.find_or_create_worktree("/workspace1/worktree_a", true, cx)
-            })
-            .await
-            .expect("Failed to create worktree_a");
-
-        let (_multi_workspace1, cx) = cx.add_window_view(|window, cx| {
-            let workspace = cx.new(|cx| {
-                Workspace::new(
-                    Default::default(),
-                    project1.clone(),
-                    app_state.clone(),
-                    window,
-                    cx,
-                )
-            });
-            MultiWorkspace::new(workspace, window, cx)
-        });
-
-        let workspace1_handle = cx.window_handle().downcast::<MultiWorkspace>().unwrap();
-
-        cx.run_until_parked();
-
-        let (settings_window, cx) = cx
-            .add_window_view(|window, cx| SettingsWindow::new(Some(workspace1_handle), window, cx));
-
-        cx.run_until_parked();
-
-        settings_window.read_with(cx, |settings_window, _| {
-            assert_eq!(
-                settings_window.worktree_root_dirs.len(),
-                1,
-                "Should have 1 worktree initially"
-            );
-        });
-
-        let project2 = cx.update(|_, cx| {
-            Project::local(
-                app_state.client.clone(),
-                app_state.node_runtime.clone(),
-                app_state.user_store.clone(),
-                app_state.languages.clone(),
-                app_state.fs.clone(),
-                None,
-                project::LocalProjectFlags::default(),
-                cx,
-            )
-        });
-
-        project2
-            .update(&mut cx.cx, |project, cx| {
-                project.find_or_create_worktree("/workspace2/worktree_b", true, cx)
-            })
-            .await
-            .expect("Failed to create worktree_b");
-
-        let (_multi_workspace2, cx) = cx.add_window_view(|window, cx| {
-            let workspace = cx.new(|cx| {
-                Workspace::new(
-                    Default::default(),
-                    project2.clone(),
-                    app_state.clone(),
-                    window,
-                    cx,
-                )
-            });
-            MultiWorkspace::new(workspace, window, cx)
-        });
-
-        cx.run_until_parked();
-
-        settings_window.read_with(cx, |settings_window, _| {
-            let worktree_names: Vec<_> = settings_window
-                .worktree_root_dirs
-                .values()
-                .cloned()
-                .collect();
-
-            assert!(
-                worktree_names.iter().any(|name| name == "worktree_a"),
-                "Should contain worktree_a, but found: {:?}",
-                worktree_names
-            );
-            assert!(
-                worktree_names.iter().any(|name| name == "worktree_b"),
-                "Should contain worktree_b from newly created workspace, but found: {:?}",
-                worktree_names
-            );
-
-            assert_eq!(
-                worktree_names.len(),
-                2,
-                "Should have 2 worktrees after new workspace created, but found: {:?}",
-                worktree_names
-            );
-
-            let project_files: Vec<_> = settings_window
-                .files
-                .iter()
-                .filter_map(|(f, _)| match f {
-                    SettingsUiFile::Project((worktree_id, _)) => Some(*worktree_id),
-                    _ => None,
-                })
-                .collect();
-
-            let unique_project_files: std::collections::HashSet<_> = project_files.iter().collect();
-            assert_eq!(
-                project_files.len(),
-                unique_project_files.len(),
-                "Should have no duplicate project files, but found duplicates. All files: {:?}",
-                project_files
-            );
-        });
-    }
-}
+mod settings_ui_tests;
 
 #[cfg(test)]
-mod project_settings_update_tests {
-    use super::*;
-    use fs::{FakeFs, Fs as _};
-    use gpui::TestAppContext;
-    use project::Project;
-    use serde_json::json;
-    use std::sync::atomic::{AtomicUsize, Ordering};
-
-    struct TestSetup {
-        fs: Arc<FakeFs>,
-        project: Entity<Project>,
-        worktree_id: WorktreeId,
-        worktree: WeakEntity<Worktree>,
-        rel_path: Arc<RelPath>,
-        project_path: ProjectPath,
-    }
-
-    async fn init_test(cx: &mut TestAppContext, initial_settings: Option<&str>) -> TestSetup {
-        cx.update(|cx| {
-            let store = settings::SettingsStore::test(cx);
-            cx.set_global(store);
-            i18n::init(cx);
-            theme_settings::init(theme::LoadThemes::JustBase, cx);
-            editor::init(cx);
-            menu::init();
-            let queue = ProjectSettingsUpdateQueue::new(cx);
-            cx.set_global(queue);
-        });
-
-        let fs = FakeFs::new(cx.executor());
-        let tree = if let Some(settings_content) = initial_settings {
-            json!({
-                ".ZZZ": {
-                    "settings.json": settings_content
-                },
-                "src": { "main.rs": "" }
-            })
-        } else {
-            json!({ "src": { "main.rs": "" } })
-        };
-        fs.insert_tree("/project", tree).await;
-
-        let project = Project::test(fs.clone(), ["/project".as_ref()], cx).await;
-
-        let (worktree_id, worktree) = project.read_with(cx, |project, cx| {
-            let worktree = project.worktrees(cx).next().unwrap();
-            (worktree.read(cx).id(), worktree.downgrade())
-        });
-
-        let rel_path: Arc<RelPath> = RelPath::unix(".ZZZ/settings.json")
-            .expect("valid path")
-            .into_arc();
-        let project_path = ProjectPath {
-            worktree_id,
-            path: rel_path.clone(),
-        };
-
-        TestSetup {
-            fs,
-            project,
-            worktree_id,
-            worktree,
-            rel_path,
-            project_path,
-        }
-    }
-
-    #[gpui::test]
-    async fn test_creates_settings_file_if_missing(cx: &mut TestAppContext) {
-        let setup = init_test(cx, None).await;
-
-        let entry = ProjectSettingsUpdateEntry {
-            worktree_id: setup.worktree_id,
-            rel_path: setup.rel_path.clone(),
-            settings_window: WeakEntity::new_invalid(),
-            project: setup.project.downgrade(),
-            worktree: setup.worktree,
-            update: Box::new(|content, _cx| {
-                content.project.all_languages.defaults.tab_size = Some(NonZeroU32::new(4).unwrap());
-            }),
-        };
-
-        cx.update(|cx| ProjectSettingsUpdateQueue::enqueue(cx, entry));
-        cx.executor().run_until_parked();
-
-        let buffer_store = setup
-            .project
-            .read_with(cx, |project, _| project.buffer_store().clone());
-        let buffer = buffer_store
-            .update(cx, |store, cx| store.open_buffer(setup.project_path, cx))
-            .await
-            .expect("buffer should exist");
-
-        let text = buffer.read_with(cx, |buffer, _| buffer.text());
-        assert!(
-            text.contains("\"tab_size\": 4"),
-            "Expected tab_size setting in: {}",
-            text
-        );
-    }
-
-    #[gpui::test]
-    async fn test_updates_existing_settings_file(cx: &mut TestAppContext) {
-        let setup = init_test(cx, Some(r#"{ "tab_size": 2 }"#)).await;
-
-        let entry = ProjectSettingsUpdateEntry {
-            worktree_id: setup.worktree_id,
-            rel_path: setup.rel_path.clone(),
-            settings_window: WeakEntity::new_invalid(),
-            project: setup.project.downgrade(),
-            worktree: setup.worktree,
-            update: Box::new(|content, _cx| {
-                content.project.all_languages.defaults.tab_size = Some(NonZeroU32::new(8).unwrap());
-            }),
-        };
-
-        cx.update(|cx| ProjectSettingsUpdateQueue::enqueue(cx, entry));
-        cx.executor().run_until_parked();
-
-        let buffer_store = setup
-            .project
-            .read_with(cx, |project, _| project.buffer_store().clone());
-        let buffer = buffer_store
-            .update(cx, |store, cx| store.open_buffer(setup.project_path, cx))
-            .await
-            .expect("buffer should exist");
-
-        let text = buffer.read_with(cx, |buffer, _| buffer.text());
-        assert!(
-            text.contains("\"tab_size\": 8"),
-            "Expected updated tab_size in: {}",
-            text
-        );
-    }
-
-    #[gpui::test]
-    async fn test_updates_are_serialized(cx: &mut TestAppContext) {
-        let setup = init_test(cx, Some("{}")).await;
-
-        let update_order = Arc::new(std::sync::Mutex::new(Vec::new()));
-
-        for i in 1..=3 {
-            let update_order = update_order.clone();
-            let entry = ProjectSettingsUpdateEntry {
-                worktree_id: setup.worktree_id,
-                rel_path: setup.rel_path.clone(),
-                settings_window: WeakEntity::new_invalid(),
-                project: setup.project.downgrade(),
-                worktree: setup.worktree.clone(),
-                update: Box::new(move |content, _cx| {
-                    update_order.lock().unwrap().push(i);
-                    content.project.all_languages.defaults.tab_size =
-                        Some(NonZeroU32::new(i).unwrap());
-                }),
-            };
-            cx.update(|cx| ProjectSettingsUpdateQueue::enqueue(cx, entry));
-        }
-
-        cx.executor().run_until_parked();
-
-        let order = update_order.lock().unwrap().clone();
-        assert_eq!(order, vec![1, 2, 3], "Updates should be processed in order");
-
-        let buffer_store = setup
-            .project
-            .read_with(cx, |project, _| project.buffer_store().clone());
-        let buffer = buffer_store
-            .update(cx, |store, cx| store.open_buffer(setup.project_path, cx))
-            .await
-            .expect("buffer should exist");
-
-        let text = buffer.read_with(cx, |buffer, _| buffer.text());
-        assert!(
-            text.contains("\"tab_size\": 3"),
-            "Final tab_size should be 3: {}",
-            text
-        );
-    }
-
-    #[gpui::test]
-    async fn test_queue_continues_after_failure(cx: &mut TestAppContext) {
-        let setup = init_test(cx, Some("{}")).await;
-
-        let successful_updates = Arc::new(AtomicUsize::new(0));
-
-        {
-            let successful_updates = successful_updates.clone();
-            let entry = ProjectSettingsUpdateEntry {
-                worktree_id: setup.worktree_id,
-                rel_path: setup.rel_path.clone(),
-                settings_window: WeakEntity::new_invalid(),
-                project: setup.project.downgrade(),
-                worktree: setup.worktree.clone(),
-                update: Box::new(move |content, _cx| {
-                    successful_updates.fetch_add(1, Ordering::SeqCst);
-                    content.project.all_languages.defaults.tab_size =
-                        Some(NonZeroU32::new(2).unwrap());
-                }),
-            };
-            cx.update(|cx| ProjectSettingsUpdateQueue::enqueue(cx, entry));
-        }
-
-        {
-            let entry = ProjectSettingsUpdateEntry {
-                worktree_id: setup.worktree_id,
-                rel_path: setup.rel_path.clone(),
-                settings_window: WeakEntity::new_invalid(),
-                project: WeakEntity::new_invalid(),
-                worktree: setup.worktree.clone(),
-                update: Box::new(|content, _cx| {
-                    content.project.all_languages.defaults.tab_size =
-                        Some(NonZeroU32::new(99).unwrap());
-                }),
-            };
-            cx.update(|cx| ProjectSettingsUpdateQueue::enqueue(cx, entry));
-        }
-
-        {
-            let successful_updates = successful_updates.clone();
-            let entry = ProjectSettingsUpdateEntry {
-                worktree_id: setup.worktree_id,
-                rel_path: setup.rel_path.clone(),
-                settings_window: WeakEntity::new_invalid(),
-                project: setup.project.downgrade(),
-                worktree: setup.worktree.clone(),
-                update: Box::new(move |content, _cx| {
-                    successful_updates.fetch_add(1, Ordering::SeqCst);
-                    content.project.all_languages.defaults.tab_size =
-                        Some(NonZeroU32::new(4).unwrap());
-                }),
-            };
-            cx.update(|cx| ProjectSettingsUpdateQueue::enqueue(cx, entry));
-        }
-
-        cx.executor().run_until_parked();
-
-        assert_eq!(
-            successful_updates.load(Ordering::SeqCst),
-            2,
-            "Two updates should have succeeded despite middle failure"
-        );
-
-        let buffer_store = setup
-            .project
-            .read_with(cx, |project, _| project.buffer_store().clone());
-        let buffer = buffer_store
-            .update(cx, |store, cx| store.open_buffer(setup.project_path, cx))
-            .await
-            .expect("buffer should exist");
-
-        let text = buffer.read_with(cx, |buffer, _| buffer.text());
-        assert!(
-            text.contains("\"tab_size\": 4"),
-            "Final tab_size should be 4 (third update): {}",
-            text
-        );
-    }
-
-    #[gpui::test]
-    async fn test_handles_dropped_worktree(cx: &mut TestAppContext) {
-        let setup = init_test(cx, Some("{}")).await;
-
-        let entry = ProjectSettingsUpdateEntry {
-            worktree_id: setup.worktree_id,
-            rel_path: setup.rel_path.clone(),
-            settings_window: WeakEntity::new_invalid(),
-            project: setup.project.downgrade(),
-            worktree: WeakEntity::new_invalid(),
-            update: Box::new(|content, _cx| {
-                content.project.all_languages.defaults.tab_size =
-                    Some(NonZeroU32::new(99).unwrap());
-            }),
-        };
-
-        cx.update(|cx| ProjectSettingsUpdateQueue::enqueue(cx, entry));
-        cx.executor().run_until_parked();
-
-        let file_content = setup
-            .fs
-            .load("/project/.ZZZ/settings.json".as_ref())
-            .await
-            .unwrap();
-        assert_eq!(
-            file_content, "{}",
-            "File should be unchanged when worktree is dropped"
-        );
-    }
-
-    #[gpui::test]
-    async fn test_reloads_conflicted_buffer(cx: &mut TestAppContext) {
-        let setup = init_test(cx, Some(r#"{ "tab_size": 2 }"#)).await;
-
-        let buffer_store = setup
-            .project
-            .read_with(cx, |project, _| project.buffer_store().clone());
-        let buffer = buffer_store
-            .update(cx, |store, cx| {
-                store.open_buffer(setup.project_path.clone(), cx)
-            })
-            .await
-            .expect("buffer should exist");
-
-        buffer.update(cx, |buffer, cx| {
-            buffer.edit([(0..0, "// comment\n")], None, cx);
-        });
-
-        let has_unsaved_edits = buffer.read_with(cx, |buffer, _| buffer.has_unsaved_edits());
-        assert!(has_unsaved_edits, "Buffer should have unsaved edits");
-
-        setup
-            .fs
-            .save(
-                "/project/.ZZZ/settings.json".as_ref(),
-                &r#"{ "tab_size": 99 }"#.into(),
-                Default::default(),
-            )
-            .await
-            .expect("save should succeed");
-
-        cx.executor().run_until_parked();
-
-        let has_conflict = buffer.read_with(cx, |buffer, _| buffer.has_conflict());
-        assert!(
-            has_conflict,
-            "Buffer should have conflict after external modification"
-        );
-
-        let (settings_window, _) = cx.add_window_view(|window, cx| {
-            let mut sw = SettingsWindow::test(window, cx);
-            sw.project_setting_file_buffers
-                .insert(setup.project_path.clone(), buffer.clone());
-            sw
-        });
-
-        let entry = ProjectSettingsUpdateEntry {
-            worktree_id: setup.worktree_id,
-            rel_path: setup.rel_path.clone(),
-            settings_window: settings_window.downgrade(),
-            project: setup.project.downgrade(),
-            worktree: setup.worktree.clone(),
-            update: Box::new(|content, _cx| {
-                content.project.all_languages.defaults.tab_size = Some(NonZeroU32::new(4).unwrap());
-            }),
-        };
-
-        cx.update(|cx| ProjectSettingsUpdateQueue::enqueue(cx, entry));
-        cx.executor().run_until_parked();
-
-        let text = buffer.read_with(cx, |buffer, _| buffer.text());
-        assert!(
-            text.contains("\"tab_size\": 4"),
-            "Buffer should have the new tab_size after reload and update: {}",
-            text
-        );
-        assert!(
-            !text.contains("// comment"),
-            "Buffer should not contain the unsaved edit after reload: {}",
-            text
-        );
-        assert!(
-            !text.contains("99"),
-            "Buffer should not contain the external modification value: {}",
-            text
-        );
-    }
-}
+mod project_settings_update_tests;
