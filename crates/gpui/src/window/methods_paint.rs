@@ -989,7 +989,7 @@ impl Window {
                     ),
                 )))
             })?
-            .expect("Callback above only returns Some");
+            .expect("Callback above only returns Some"); // reason: the closure above always returns `Ok(Some(..))`.
 
         let visible_bounds_snapped = self.snap_bounds(visible_bounds);
 

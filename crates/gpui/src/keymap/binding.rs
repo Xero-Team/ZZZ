@@ -32,6 +32,7 @@ impl KeyBinding {
     /// Construct a new keybinding from the given data. Panics on parse error.
     pub fn new<A: Action>(keystrokes: &str, action: A, context: Option<&str>) -> Self {
         let context_predicate = context.map(|context| {
+            // reason: `new` documents that it panics on a parse error; callers pass literals.
             KeyBindingContextPredicate::parse(context)
                 .expect("parse should be present")
                 .into()
@@ -44,6 +45,7 @@ impl KeyBinding {
             None,
             &DummyKeyboardMapper,
         )
+        // reason: `new` documents that it panics on a parse error; callers pass literals.
         .expect("value should be present")
     }
 

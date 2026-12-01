@@ -178,6 +178,8 @@ impl EntityMap {
 
     /// Returns an entity after moving it to the stack.
     pub fn end_lease<T>(&mut self, mut lease: Lease<T>) {
+        // reason: `begin_lease` takes the entity out and hands the caller the lease,
+        // so this is the one place that puts it back.
         self.entities.insert(
             lease.id,
             lease.entity.take().expect("entry should be present"),

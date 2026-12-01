@@ -413,7 +413,7 @@ impl FocusHandle {
 
 impl Clone for FocusHandle {
     fn clone(&self) -> Self {
-        Self::for_id(self.id, &self.handles).expect("for_id should be present")
+        Self::for_id(self.id, &self.handles).expect("for_id should be present") // reason: the entry outlives every handle to it.
     }
 }
 
@@ -428,7 +428,7 @@ impl Eq for FocusHandle {}
 impl Drop for FocusHandle {
     fn drop(&mut self) {
         let handles = self.handles.upgradable_read();
-        let focus = handles.handles.get(self.id).expect("focus handle missing");
+        let focus = handles.handles.get(self.id).expect("focus handle missing"); // reason: the entry is removed only at refcount zero.
         let previous_count = focus.ref_count.fetch_sub(1, SeqCst);
         assert_ne!(previous_count, 0, "over-released focus handle");
         if previous_count == 1 {

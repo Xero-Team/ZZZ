@@ -44,6 +44,7 @@ use crate::{
 use anyhow::Result;
 use async_task::Runnable;
 use futures::channel::oneshot;
+use gpui_util::ResultExt;
 #[cfg(any(test, feature = "test-support"))]
 use image::RgbaImage;
 use image::codecs::{gif::GifDecoder, webp::WebPDecoder};
@@ -3069,8 +3070,10 @@ impl ClipboardString {
     /// Return a new clipboard item with the metadata replaced by the given metadata,
     /// after serializing it as JSON.
     pub fn with_json_metadata<T: Serialize>(mut self, metadata: T) -> Self {
-        self.metadata =
-            Some(serde_json::to_string(&metadata).expect("serializing to JSON cannot fail"));
+        // A caller's type can hold a map with non-string keys or a non-finite
+        // float, which serde_json refuses; the clipboard item stays usable without
+        // the metadata instead of taking the window down.
+        self.metadata = serde_json::to_string(&metadata).log_err();
         self
     }
 

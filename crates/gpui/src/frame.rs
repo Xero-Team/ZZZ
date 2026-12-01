@@ -121,12 +121,16 @@ impl FrameBuilder {
     }
 
     pub(crate) fn layout_engine(&mut self) -> &mut TaffyLayoutEngine {
+        // reason: the engine is taken only for the span of a layout pass, which
+        // never calls back into this accessor.
         self.layout_engine
             .as_mut()
             .expect("layout engine should be present outside layout computation")
     }
 
     pub(crate) fn take_layout_engine(&mut self) -> TaffyLayoutEngine {
+        // reason: the engine is taken only for the span of a layout pass, and the
+        // pass restores it before returning.
         self.layout_engine
             .take()
             .expect("layout engine should be present outside layout computation")

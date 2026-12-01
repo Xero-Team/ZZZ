@@ -793,6 +793,8 @@ impl TextSystem {
             log::warn!("failed to load font {font:?}: {error:#}");
         }
         font_id.unwrap_or_else(|| {
+            // reason: there is no `FontId` left to return when the requested family
+            // and every platform fallback are missing, so the report names both.
             panic!(
                 "failed to resolve font '{}' or any of the fallbacks: {}",
                 font.family,

@@ -139,7 +139,7 @@ impl AppCell {
                 kind: "shared",
                 origin: self.borrow_origin.get(),
             })
-            .unwrap();
+            .unwrap(); // reason: see the comment above — a re-entered borrow has no `Ref` to return.
         if starts_borrow_group {
             self.borrow_origin
                 .set(Some((std::panic::Location::caller(), "shared")));
@@ -150,8 +150,7 @@ impl AppCell {
     #[doc(hidden)]
     #[track_caller]
     pub fn borrow_mut(&self) -> AppRefMut<'_> {
-        // See `borrow`: a conflicting mutable borrow is an unrecoverable
-        // re-entry, and `AppRefMut` has no error channel to propagate it.
+        // reason: a conflicting mutable borrow is an unrecoverable re-entry with no error channel.
         self.try_borrow_mut().unwrap()
     }
 
@@ -1925,7 +1924,7 @@ impl App {
         self.update(|cx| {
             let mut window = cx.windows.get_mut(id)?.take()?;
 
-            let root_view = window.root.clone().expect("value should be present");
+            let root_view = window.root.clone().expect("value should be present"); // reason: a window keeps its root until it is dropped.
 
             cx.window_update_stack.push(WindowUpdateEntry {
                 window_id: window.handle.id,
@@ -2892,7 +2891,7 @@ impl AppContext for App {
             .as_deref()
             .context("attempted to read a window that is already on the stack")?;
 
-        let root_view = window.root.clone().expect("value should be present");
+        let root_view = window.root.clone().expect("value should be present"); // reason: a window keeps its root until it is dropped.
         let view = root_view
             .downcast::<T>()
             .map_err(|_| anyhow!("root view's type has changed"))?;

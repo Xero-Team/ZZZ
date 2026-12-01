@@ -308,9 +308,9 @@ impl StyledText {
         for run in &runs {
             text = text.get(run.len..).unwrap_or_else(|| {
                 #[cfg(debug_assertions)]
-                panic!("invalid text run. Text: '{text}', run: {run:?}");
+                panic!("invalid text run. Text: '{text}', run: {run:?}"); // reason: `with_runs` requires the runs to add up to the text length.
                 #[cfg(not(debug_assertions))]
-                panic!("invalid text run");
+                panic!("invalid text run"); // reason: `with_runs` requires the runs to add up to the text length.
             });
         }
         assert!(text.is_empty(), "invalid text run");
