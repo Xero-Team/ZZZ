@@ -1378,6 +1378,60 @@ A3 与 B1 各留了一笔债在这里，两笔互相独立。
 下一步：B 阶段到此结束，B1–B4 全部 `COMPLETE`。C 阶段的范围还没有写进这份台账，开工前先定
 范围。
 
+## 合入主线
+
+状态：`COMPLETE`
+
+分支开工时 `main` 是 `a23384f812`，收尾时 `origin/main` 已经前进 28 个提交。两侧重组了同一批
+文件，而且方向相反：本分支把借用守卫、应用生命周期、标签页控制器、监听器从 `app.rs` 搬出去，
+同步批次把 `app.rs` 的内联测试搬到 `app_tests.rs`、把 `window/methods.rs` 的 focus 入口搬到
+`methods/focus.rs`、把 `entity_map.rs` 的测试搬到 `entity_map_tests.rs`。
+
+实际冲突只有三个文件：
+
+- `AGENTS.md` 与 `tooling/xtask/src/tasks/check.rs`：双方各自往门禁表里加东西。取并集，`GATE_COUNT`
+  由 30 变成 31（`shaders` 与 `silent-discards`、`panicking-calls` 同时在列表里）。
+- `crates/gpui/src/app.rs`：冲突区是“本分支把整段搬走、同步批次在同一段里改代码”，git 显示本分支
+  侧为空。这种情况不能整体取上游，否则搬出去的类型会在 `app.rs` 里复活一份。解决方式是把上游的
+  改动落回它的新家：`next_tab_group_id` 与 `sync_tab_group` 进了 `app/application.rs`，
+  `#[track_caller]` 进了 `app/entity_map.rs`，`SHUTDOWN_TIMEOUT` 与 `set_restart_arguments` 留在
+  `app.rs`（它们本来就属于 `App` 的 impl）。
+
+A1 的两个 spawn-after-quit 用例随测试模块进了 `app_tests.rs`，`Priority` 也一起搬进那个 `use`。
+
+基线按合并后的树重新落：`app.rs` 2660 → 2453、`methods.rs` 2332 → 2278、`entity_map.rs`
+1403 → 1283 等 9 行下调；`line_wrapper.rs` 的 panic 行删除，因为同步批次把它的 2 处站点搬进了
+门禁跳过的测试文件。`cargo xtask check all` 从 30 项变 31 项，全部通过。
+
+格式化漂移是同一批拆分留下的：38 个文件（多为 `*_tests.rs`）保留了搬动前的 4 空格缩进，
+`cargo fmt --all -- --check` 逐字节与 `origin/main` 相同地失败——CI 在 `ci.yaml:85` 跑这条命令，
+所以合并后的树在提交 `5982bb7e4c` 上是红的。单独一笔 `7545538a29` 修掉它，与合并的自定义解决
+分开记录。rustfmt 要跑两遍：第一遍反缩进并重排那些因缩进变浅而不再需要换行的调用，第二遍删掉
+每个文件开头的空行；只跑一遍会剩下 14 个文件。
+
+验证：
+
+| 命令                                           | 结果        | 证据                                         |
+| ---------------------------------------------- | ----------- | -------------------------------------------- |
+| `cargo fmt --all -- --check`                   | `PASS`      | 0 处差异                                     |
+| `cargo xtask check all`                        | `PASS`      | all 31 repository checks passed              |
+| `cargo xtask clippy`                           | `PASS`      | 无 `Error:`，`cargo-machete` 与 `typos` 干净 |
+| `cargo nextest run -p gpui`                    | `PASS`      | 315 passed                                   |
+| `cargo test -p xtask`                          | `PASS`      | 338 passed                                   |
+| `cargo nextest run --workspace --no-fail-fast` | `8151/8158` | 4 failed、3 timed out                        |
+| 上述 7 个用例单独复跑                          | `6/7 PASS`  | 5 个是满负载下的超时与计时抖动               |
+
+全量跑里 3 个超时（`project_panel`、`sidebar`、`terminal` 的 property/pty 用例）、`svg_preview`
+的计时断言、`markdown` 的兄弟重绘计数，单独复跑全部通过：它们撞的是 `.config/nextest.toml` 的
+60 秒慢测试上限和本机速度，不是行为回归。
+
+剩下的一个稳定失败是
+`project::integration test_removing_worktree_notifies_settings_only_for_local_settings`（期望 1 次
+`DidChangeConfiguration`，实到 0 次）。它由 `61b5b08fc2` 引入，早于合并基点；`origin/main`
+的 28 个提交与本分支都没有改过 `crates/project/src/project.rs`、`worktree_store.rs`、
+`crates/settings` 或该测试文件，唯一双方共有的改动面是 `gpui` 本身。要排除 `gpui` 需要把合并基点
+整棵树重建一遍，本次没做，所以这里只记录现象与已查证的事实，不宣称它是既有失败。
+
 ## Upstream A/B/C 记录
 
 `ThreadedDispatcher` 已按 `8886dcb0` 做 B 类移植；AccessKit core、action routing 与
