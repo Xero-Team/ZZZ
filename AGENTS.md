@@ -32,6 +32,7 @@
 - `.rules` is the authority for Rust style, GPUI context/entity rules, task cancellation, test timers, and panic policy. Read it before editing any crate; do not restate it here.
 - Repo-specific additions only: `clippy.toml` disallows `std::process::Command::*`, `smol::Timer::after`, `serde_json*::from_reader`, and `cocoa::foundation::NSString::alloc`; `[workspace.lints]` in `Cargo.toml` records the promotion bar for new lints.
 - `.cargo/config.toml` sets `MIMALLOC_ALLOW_THP=0` and the `MIRIFLAGS` that let `cargo miri test` run; an explicit env var wins over both.
+- When an absorbed upstream commit pushes a tracked file past its ceiling in `tooling/xtask/src/tasks/check/file_size_baseline.tsv`, split the file; do not raise the ceiling. The ceiling is our review baseline and upstream's sprawl is upstream's problem, so a port that brings a file over the limit brings the split with it. An inline `#[cfg(test)] mod tests` block moves to the sibling `*_tests.rs` the gate skips, and a file still over its ceiling gets a module filed out of it.
 
 ## i18n
 - Localize user-facing text with `i18n::tr(cx, key, fallback)` (`cx: &App`; some crates alias it, e.g. `app_i18n::tr`).
