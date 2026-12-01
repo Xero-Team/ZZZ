@@ -40,6 +40,7 @@ mod locale_placeholders;
 mod module_layout;
 mod msrv;
 mod nightly_tools;
+mod panicking_calls;
 mod reasons;
 mod release;
 mod repo;
@@ -66,7 +67,8 @@ enum CheckCommand {
     /// copies, locale catalog structure, keys, i18n call sites and catalog
     /// values, the nightly tool configuration (Miri and sanitizers), the
     /// `unsafe` surface ledger, a `// SAFETY:` argument on every `unsafe` item,
-    /// a stated reason on every discarded fallible result,
+    /// a stated reason on every discarded fallible result and every panicking
+    /// call on a production path,
     /// DCO, philosophy, ledger, workflows, CI gate
     /// wiring, the `gpui` public API snapshot, documentation formatting, and
     /// shell scripts.
@@ -98,6 +100,8 @@ enum CheckCommand {
     UnsafeSafety,
     /// Require a `// reason:` on a discarded fallible result in a `gpui` crate.
     SilentDiscards,
+    /// Require a `// reason:` on a panicking call in a `gpui` crate.
+    PanickingCalls,
     /// Require a crate with doc examples to keep doctests enabled.
     Doctests,
     /// Require every workspace member to opt into `[workspace.lints]`.
@@ -184,6 +188,7 @@ pub fn run_check(args: CheckArgs) -> Result<()> {
         CheckCommand::UnsafeSurface => unsafe_surface::check(),
         CheckCommand::UnsafeSafety => unsafe_safety::check(),
         CheckCommand::SilentDiscards => silent_discards::check(),
+        CheckCommand::PanickingCalls => panicking_calls::check(),
         CheckCommand::Doctests => doctests::check(),
         CheckCommand::LintsInheritance => lints_inheritance::check(),
         CheckCommand::ClippyCopies => clippy_copies::check(),
@@ -222,6 +227,7 @@ const GATES: &[(&str, fn() -> Result<()>)] = &[
     ("unsafe surface", unsafe_surface::check),
     ("unsafe safety comments", unsafe_safety::check),
     ("silent discards", silent_discards::check),
+    ("panicking calls", panicking_calls::check),
     ("doctest configuration", doctests::check),
     ("lint inheritance", lints_inheritance::check),
     ("lint suppressions", lint_suppressions::check),
@@ -547,7 +553,7 @@ fn run_script(command: &[&str], description: &str) -> Result<()> {
 mod tests {
     /// Deleting a line from `GATES` silently disables a gate for both local
     /// runs and CI, so the list length is pinned; adding a gate bumps it.
-    const GATE_COUNT: usize = 29;
+    const GATE_COUNT: usize = 30;
 
     #[test]
     fn gate_list_keeps_every_gate() {
