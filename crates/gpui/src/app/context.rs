@@ -1,9 +1,8 @@
 use crate::{
-    AnyView, AnyWindowHandle, AppContext, AsyncApp, DispatchPhase, Effect, EntityId, EventEmitter,
-    FocusHandle, FocusOutEvent, Focusable, Global, KeystrokeObserver, Priority, Reservation,
-    SubscriberSet, Subscription, Task, WeakEntity, WeakFocusHandle, Window, WindowHandle,
+    AppContext, AsyncApp, DispatchPhase, Effect, EntityId, EventEmitter, FocusHandle,
+    FocusOutEvent, Focusable, Global, KeystrokeObserver, Priority, SubscriberSet, Subscription,
+    Task, WeakEntity, WeakFocusHandle, Window,
 };
-use anyhow::Result;
 use futures::FutureExt;
 use gpui_util::Deferred;
 use std::{
@@ -783,31 +782,13 @@ impl<T> Context<'_, T> {
 
 impl<T> AppContext for Context<'_, T> {
     #[inline]
-    fn new<U: 'static>(&mut self, build_entity: impl FnOnce(&mut Context<U>) -> U) -> Entity<U> {
-        self.app.new(build_entity)
+    fn with_app<R>(&self, f: impl FnOnce(&App) -> R) -> R {
+        f(self.app)
     }
 
     #[inline]
-    fn reserve_entity<U: 'static>(&mut self) -> Reservation<U> {
-        self.app.reserve_entity()
-    }
-
-    #[inline]
-    fn insert_entity<U: 'static>(
-        &mut self,
-        reservation: Reservation<U>,
-        build_entity: impl FnOnce(&mut Context<U>) -> U,
-    ) -> Entity<U> {
-        self.app.insert_entity(reservation, build_entity)
-    }
-
-    #[inline]
-    fn update_entity<U: 'static, R>(
-        &mut self,
-        handle: &Entity<U>,
-        update: impl FnOnce(&mut U, &mut Context<U>) -> R,
-    ) -> R {
-        self.app.update_entity(handle, update)
+    fn with_app_mut<R>(&mut self, f: impl FnOnce(&mut App) -> R) -> R {
+        f(self.app)
     }
 
     #[inline]
@@ -819,56 +800,11 @@ impl<T> AppContext for Context<'_, T> {
     }
 
     #[inline]
-    fn read_entity<U, R>(&self, handle: &Entity<U>, read: impl FnOnce(&U, &App) -> R) -> R
-    where
-        U: 'static,
-    {
-        self.app.read_entity(handle, read)
-    }
-
-    #[inline]
-    fn update_window<R, F>(&mut self, window: AnyWindowHandle, update: F) -> Result<R>
-    where
-        F: FnOnce(AnyView, &mut Window, &mut App) -> R,
-    {
-        self.app.update_window(window, update)
-    }
-
-    #[inline]
-    fn with_window<R>(
-        &mut self,
-        entity_id: EntityId,
-        f: impl FnOnce(&mut Window, &mut App) -> R,
-    ) -> Option<R> {
-        self.app.with_window(entity_id, f)
-    }
-
-    #[inline]
-    fn read_window<U, R>(
-        &self,
-        window: &WindowHandle<U>,
-        read: impl FnOnce(Entity<U>, &App) -> R,
-    ) -> Result<R>
-    where
-        U: 'static,
-    {
-        self.app.read_window(window, read)
-    }
-
-    #[inline]
     fn background_spawn<R>(&self, future: impl Future<Output = R> + Send + 'static) -> Task<R>
     where
         R: Send + 'static,
     {
         self.app.background_executor.spawn(future)
-    }
-
-    #[inline]
-    fn read_global<G, R>(&self, callback: impl FnOnce(&G, &App) -> R) -> R
-    where
-        G: Global,
-    {
-        self.app.read_global(callback)
     }
 }
 

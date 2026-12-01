@@ -185,16 +185,36 @@ pub use pollster::block_on;
 /// The context trait, allows the different contexts in GPUI to be used
 /// interchangeably for certain operations.
 pub trait AppContext {
+    /// Runs `f` against the application this context wraps.
+    ///
+    /// Every method below is expressed in terms of this accessor and
+    /// [`with_app_mut`](Self::with_app_mut), so a context that is a thin handle
+    /// onto an application — the test, benchmark and headless contexts — only
+    /// has to say how to reach the application, not repeat the forwarding.
+    fn with_app<R>(&self, f: impl FnOnce(&App) -> R) -> R;
+
+    /// Runs `f` against the application this context wraps, mutably.
+    ///
+    /// Callers borrow the application for the duration of `f`, so a context
+    /// whose application is already borrowed must panic rather than re-enter;
+    /// that panic is the same double-borrow `App` itself would report.
+    #[track_caller]
+    fn with_app_mut<R>(&mut self, f: impl FnOnce(&mut App) -> R) -> R;
+
     /// Create a new entity in the app context.
     #[expect(
         clippy::wrong_self_convention,
         reason = "`App::new` is an ubiquitous function for creating entities"
     )]
-    fn new<T: 'static>(&mut self, build_entity: impl FnOnce(&mut Context<T>) -> T) -> Entity<T>;
+    fn new<T: 'static>(&mut self, build_entity: impl FnOnce(&mut Context<T>) -> T) -> Entity<T> {
+        self.with_app_mut(|app| app.new(build_entity))
+    }
 
     /// Reserve a slot for a entity to be inserted later.
     /// The returned [Reservation] allows you to obtain the [EntityId] for the future entity.
-    fn reserve_entity<T: 'static>(&mut self) -> Reservation<T>;
+    fn reserve_entity<T: 'static>(&mut self) -> Reservation<T> {
+        self.with_app_mut(|app| app.reserve_entity())
+    }
 
     /// Insert a new entity in the app context based on a [Reservation] previously obtained from [`reserve_entity`].
     ///
@@ -203,7 +223,9 @@ pub trait AppContext {
         &mut self,
         reservation: Reservation<T>,
         build_entity: impl FnOnce(&mut Context<T>) -> T,
-    ) -> Entity<T>;
+    ) -> Entity<T> {
+        self.with_app_mut(|app| app.insert_entity(reservation, build_entity))
+    }
 
     /// Update a entity in the app context.
     fn update_entity<T, R>(
@@ -212,7 +234,10 @@ pub trait AppContext {
         update: impl FnOnce(&mut T, &mut Context<T>) -> R,
     ) -> R
     where
-        T: 'static;
+        T: 'static,
+    {
+        self.with_app_mut(|app| app.update_entity(handle, update))
+    }
 
     /// Update a entity in the app context.
     fn as_mut<'a, T>(&'a mut self, handle: &Entity<T>) -> GpuiBorrow<'a, T>
@@ -222,13 +247,19 @@ pub trait AppContext {
     /// Read a entity from the app context.
     fn read_entity<T, R>(&self, handle: &Entity<T>, read: impl FnOnce(&T, &App) -> R) -> R
     where
-        T: 'static;
+        T: 'static,
+    {
+        self.with_app(|app| app.read_entity(handle, read))
+    }
 
     /// Update a window for the given handle.
     #[track_caller]
     fn update_window<T, F>(&mut self, window: AnyWindowHandle, f: F) -> Result<T>
     where
-        F: FnOnce(AnyView, &mut Window, &mut App) -> T;
+        F: FnOnce(AnyView, &mut Window, &mut App) -> T,
+    {
+        self.with_app_mut(|app| app.update_window(window, f))
+    }
 
     /// Run `f` against the entity's *current* window — the most recently
     /// rendered window that referenced the entity. Returns `None` if the
@@ -238,7 +269,9 @@ pub trait AppContext {
         &mut self,
         entity_id: EntityId,
         f: impl FnOnce(&mut Window, &mut App) -> R,
-    ) -> Option<R>;
+    ) -> Option<R> {
+        self.with_app_mut(|app| app.with_window(entity_id, f))
+    }
 
     /// Read a window off of the application context.
     fn read_window<T, R>(
@@ -247,7 +280,10 @@ pub trait AppContext {
         read: impl FnOnce(Entity<T>, &App) -> R,
     ) -> Result<R>
     where
-        T: 'static;
+        T: 'static,
+    {
+        self.with_app(|app| app.read_window(window, read))
+    }
 
     /// Spawn a future on a background thread
     fn background_spawn<R>(&self, future: impl Future<Output = R> + Send + 'static) -> Task<R>
@@ -257,7 +293,10 @@ pub trait AppContext {
     /// Read a global from this app context
     fn read_global<G, R>(&self, callback: impl FnOnce(&G, &App) -> R) -> R
     where
-        G: Global;
+        G: Global,
+    {
+        self.with_app(|app| app.read_global(callback))
+    }
 }
 
 /// Returned by [Context::reserve_entity] to later be passed to [Context::insert_entity].

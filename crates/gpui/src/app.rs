@@ -2139,6 +2139,14 @@ impl App {
 }
 
 impl AppContext for App {
+    fn with_app<R>(&self, f: impl FnOnce(&App) -> R) -> R {
+        f(self)
+    }
+
+    fn with_app_mut<R>(&mut self, f: impl FnOnce(&mut App) -> R) -> R {
+        f(self)
+    }
+
     /// Builds an entity that is owned by the application.
     ///
     /// The given function will be invoked with a [`Context`] and must return an object representing the entity. An

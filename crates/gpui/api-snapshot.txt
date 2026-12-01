@@ -324,12 +324,14 @@ AppContext::as_mut trait-method <'a , T> where T : 'static & 'a mut self , handl
 AppContext::background_spawn trait-method <R> where R : Send + 'static & self , future : impl Future < Output = R > + Send + 'static -> Task < R >
 AppContext::insert_entity trait-method <T : 'static>  & mut self , reservation : Reservation < T > , build_entity : impl FnOnce (& mut Context < T >) -> T , -> Entity < T >
 AppContext::new trait-method <T : 'static>  & mut self , build_entity : impl FnOnce (& mut Context < T >) -> T -> Entity < T >
-AppContext::read_entity trait-method <T , R> where T : 'static & self , handle : & Entity < T > , read : impl FnOnce (& T , & App) -> R -> R
-AppContext::read_global trait-method <G , R> where G : Global & self , callback : impl FnOnce (& G , & App) -> R -> R
-AppContext::read_window trait-method <T , R> where T : 'static & self , window : & WindowHandle < T > , read : impl FnOnce (Entity < T > , & App) -> R , -> Result < R >
+AppContext::read_entity trait-method <T , R> where T : 'static , & self , handle : & Entity < T > , read : impl FnOnce (& T , & App) -> R -> R
+AppContext::read_global trait-method <G , R> where G : Global , & self , callback : impl FnOnce (& G , & App) -> R -> R
+AppContext::read_window trait-method <T , R> where T : 'static , & self , window : & WindowHandle < T > , read : impl FnOnce (Entity < T > , & App) -> R , -> Result < R >
 AppContext::reserve_entity trait-method <T : 'static>  & mut self -> Reservation < T >
-AppContext::update_entity trait-method <T , R> where T : 'static & mut self , handle : & Entity < T > , update : impl FnOnce (& mut T , & mut Context < T >) -> R , -> R
-AppContext::update_window trait-method <T , F> where F : FnOnce (AnyView , & mut Window , & mut App) -> T & mut self , window : AnyWindowHandle , f : F -> Result < T >
+AppContext::update_entity trait-method <T , R> where T : 'static , & mut self , handle : & Entity < T > , update : impl FnOnce (& mut T , & mut Context < T >) -> R , -> R
+AppContext::update_window trait-method <T , F> where F : FnOnce (AnyView , & mut Window , & mut App) -> T , & mut self , window : AnyWindowHandle , f : F -> Result < T >
+AppContext::with_app trait-method <R>  & self , f : impl FnOnce (& App) -> R -> R
+AppContext::with_app_mut trait-method <R>  & mut self , f : impl FnOnce (& mut App) -> R -> R
 AppContext::with_window trait-method <R>  & mut self , entity_id : EntityId , f : impl FnOnce (& mut Window , & mut App) -> R , -> Option < R >
 AppLifecycle trait 
 AppLifecycle::activate trait-method & self , _ignoring_other_apps : bool -> Result < () >

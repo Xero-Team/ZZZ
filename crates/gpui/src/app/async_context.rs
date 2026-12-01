@@ -34,6 +34,18 @@ impl AsyncApp {
 }
 
 impl AppContext for AsyncApp {
+    fn with_app<R>(&self, f: impl FnOnce(&App) -> R) -> R {
+        let app = self.app();
+        let app = app.borrow();
+        f(&app)
+    }
+
+    fn with_app_mut<R>(&mut self, f: impl FnOnce(&mut App) -> R) -> R {
+        let app = self.app();
+        let mut app = app.borrow_mut();
+        f(&mut app)
+    }
+
     fn new<T: 'static>(&mut self, build_entity: impl FnOnce(&mut Context<T>) -> T) -> Entity<T> {
         let app = self.app();
         let mut app = app.borrow_mut();
@@ -380,6 +392,14 @@ impl AsyncWindowContext {
 }
 
 impl AppContext for AsyncWindowContext {
+    fn with_app<R>(&self, f: impl FnOnce(&App) -> R) -> R {
+        self.app.with_app(f)
+    }
+
+    fn with_app_mut<R>(&mut self, f: impl FnOnce(&mut App) -> R) -> R {
+        self.app.with_app_mut(f)
+    }
+
     fn new<T>(&mut self, build_entity: impl FnOnce(&mut Context<T>) -> T) -> Entity<T>
     where
         T: 'static,
