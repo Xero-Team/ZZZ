@@ -101,7 +101,16 @@ actions!(
 
 /// Sets the heading level of the caret's line, clearing the heading when the line
 /// already has that level.
-#[derive(Clone, Debug, PartialEq, Eq, serde::Deserialize, serde::Serialize, schemars::JsonSchema, gpui::Action)]
+#[derive(
+    Clone,
+    Debug,
+    PartialEq,
+    Eq,
+    serde::Deserialize,
+    serde::Serialize,
+    schemars::JsonSchema,
+    gpui::Action,
+)]
 #[action(namespace = markdown)]
 #[serde(deny_unknown_fields)]
 pub struct SetHeadingLevel {

@@ -58,11 +58,11 @@ use crate::markdown_preview_editing::{
 use crate::markdown_preview_settings::MarkdownPreviewSettings;
 use crate::{
     CloseAndReturnToEditor, EditBackspace, EditBold, EditBulletList, EditCode, EditDelete,
-    EditDown, EditEnter, EditItalic, EditLeft, EditLineEnd, EditLineStart, EditLink, EditOrderedList,
-    EditOutdent, EditRight, EditSelectDown, EditSelectLeft, EditSelectLineEnd, EditSelectLineStart,
-    EditSelectRight, EditSelectUp, EditSelectWordLeft, EditSelectWordRight, EditTab, EditUp,
-    EditWordLeft, EditWordRight, OpenFollowingPreview, OpenPreview, OpenPreviewToTheSide,
-    ScrollDown, ScrollDownByItem, SetHeadingLevel, StartEditing, StopEditing,
+    EditDown, EditEnter, EditItalic, EditLeft, EditLineEnd, EditLineStart, EditLink,
+    EditOrderedList, EditOutdent, EditRight, EditSelectDown, EditSelectLeft, EditSelectLineEnd,
+    EditSelectLineStart, EditSelectRight, EditSelectUp, EditSelectWordLeft, EditSelectWordRight,
+    EditTab, EditUp, EditWordLeft, EditWordRight, OpenFollowingPreview, OpenPreview,
+    OpenPreviewToTheSide, ScrollDown, ScrollDownByItem, SetHeadingLevel, StartEditing, StopEditing,
 };
 use crate::{ScrollPageDown, ScrollPageUp, ScrollToBottom, ScrollToTop, ScrollUp, ScrollUpByItem};
 
@@ -1850,12 +1850,7 @@ impl MarkdownPreviewView {
         self.move_editing_caret(CaretMovement::Right, true, cx);
     }
 
-    fn edit_select_up(
-        &mut self,
-        _: &EditSelectUp,
-        _window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
+    fn edit_select_up(&mut self, _: &EditSelectUp, _window: &mut Window, cx: &mut Context<Self>) {
         self.move_editing_caret(CaretMovement::Up, true, cx);
     }
 
@@ -1960,7 +1955,10 @@ impl MarkdownPreviewView {
         cx: &mut Context<Self>,
     ) {
         let level = level.level;
-        self.run_command_over(move |source, selection| set_heading(source, selection, level), cx);
+        self.run_command_over(
+            move |source, selection| set_heading(source, selection, level),
+            cx,
+        );
     }
 }
 

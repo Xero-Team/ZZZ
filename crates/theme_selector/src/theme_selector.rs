@@ -713,4 +713,3 @@ impl PickerDelegate for ThemeSelectorDelegate {
 
 #[cfg(test)]
 mod theme_selector_tests;
-

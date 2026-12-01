@@ -1269,12 +1269,7 @@ impl Markdown {
     ///
     /// This is what extending a selection does: the caret stays on `head` while
     /// the other end stays where the extension started.
-    pub fn set_editing_selection(
-        &mut self,
-        anchor: usize,
-        head: usize,
-        cx: &mut Context<Self>,
-    ) {
+    pub fn set_editing_selection(&mut self, anchor: usize, head: usize, cx: &mut Context<Self>) {
         let anchor = clamp_source_offset(&self.source, anchor);
         let head = clamp_source_offset(&self.source, head);
         let (start, end) = if anchor <= head {
@@ -1301,11 +1296,7 @@ impl Markdown {
     }
 
     /// Records the composition the platform is currently editing.
-    pub fn set_editing_marked_text(
-        &mut self,
-        marked: Option<MarkedText>,
-        cx: &mut Context<Self>,
-    ) {
+    pub fn set_editing_marked_text(&mut self, marked: Option<MarkedText>, cx: &mut Context<Self>) {
         let unchanged = match (&self.editing_marked_text, &marked) {
             (None, None) => true,
             (Some(old), Some(new)) => old.range == new.range && old.text == new.text,
@@ -5695,8 +5686,9 @@ impl MarkdownInputHandler {
     }
 
     fn clear_marked_text(&mut self, cx: &mut App) {
-        self.markdown
-            .update(cx, |markdown, cx| markdown.set_editing_marked_text(None, cx));
+        self.markdown.update(cx, |markdown, cx| {
+            markdown.set_editing_marked_text(None, cx)
+        });
     }
 }
 
@@ -5799,8 +5791,9 @@ impl InputHandler for MarkdownInputHandler {
             range: range.start..range.start + text.len(),
             text: text.into(),
         });
-        self.markdown
-            .update(cx, |markdown, cx| markdown.set_editing_marked_text(marked, cx));
+        self.markdown.update(cx, |markdown, cx| {
+            markdown.set_editing_marked_text(marked, cx)
+        });
     }
 
     fn unmark_text(&mut self, _: &mut Window, cx: &mut App) {
@@ -8647,8 +8640,7 @@ mod tests {
         );
         assert!(text.contains("after"), "{text:?}");
 
-        let reading =
-            render_markdown_with_editing_caret_and_options(source, None, options, cx);
+        let reading = render_markdown_with_editing_caret_and_options(source, None, options, cx);
         assert!(
             !reading.text_for_range(0..source.len()).contains("frac"),
             "the formula renders as an element while reading"

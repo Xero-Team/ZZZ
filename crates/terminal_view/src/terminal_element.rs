@@ -1740,4 +1740,3 @@ pub fn convert_color(fg: &terminal::alacritty_terminal::vte::ansi::Color, theme:
 
 #[cfg(test)]
 mod terminal_element_tests;
-

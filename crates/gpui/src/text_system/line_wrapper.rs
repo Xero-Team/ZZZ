@@ -689,4 +689,3 @@ impl Boundary {
 
 #[cfg(test)]
 mod line_wrapper_tests;
-

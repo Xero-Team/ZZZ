@@ -1280,4 +1280,3 @@ impl fmt::Debug for BacktraceFormatter {
 
 #[cfg(test)]
 mod entity_map_tests;
-

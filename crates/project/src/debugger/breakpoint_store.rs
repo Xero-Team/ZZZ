@@ -25,7 +25,6 @@ use super::session::ThreadId;
 
 mod breakpoints_in_file;
 
-
 #[derive(Clone)]
 struct RemoteBreakpointStore {
     upstream_client: AnyProtoClient,

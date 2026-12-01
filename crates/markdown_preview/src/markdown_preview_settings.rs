@@ -30,7 +30,9 @@ impl Settings for MarkdownPreviewSettings {
             render_math: content.render_math.unwrap_or(true),
             allow_remote_images: content.allow_remote_images.unwrap_or(false),
             editing: !matches!(
-                content.editing.unwrap_or(settings::MarkdownPreviewEditing::OnClick),
+                content
+                    .editing
+                    .unwrap_or(settings::MarkdownPreviewEditing::OnClick),
                 settings::MarkdownPreviewEditing::Off
             ),
         }

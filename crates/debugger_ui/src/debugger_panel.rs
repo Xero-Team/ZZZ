@@ -2005,7 +2005,6 @@ impl Render for DebugPanel {
 #[cfg(test)]
 mod debugger_panel_tests;
 
-
 struct DebuggerProvider(Entity<DebugPanel>);
 
 impl workspace::DebuggerProvider for DebuggerProvider {

@@ -662,7 +662,6 @@ impl Window {
         self.removed = true;
     }
 
-
     /// Accessor for the text system.
     pub fn text_system(&self) -> &Rc<WindowTextSystem> {
         &self.text_system

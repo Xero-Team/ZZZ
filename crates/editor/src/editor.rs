@@ -48,13 +48,13 @@ mod split;
 pub mod split_editor_view;
 
 mod bookmarks;
-mod gutter_decorations;
 #[cfg(test)]
 mod code_completion_tests;
 #[cfg(test)]
 mod editor_block_comment_tests;
 #[cfg(test)]
 mod editor_tests;
+mod gutter_decorations;
 mod signature_help;
 #[cfg(any(test, feature = "test-support"))]
 pub mod test;
@@ -7090,7 +7090,6 @@ impl Editor {
                 .map_or_else(|| cx.theme().players().local(), |style| style.local_player)
         }
     }
-
 
     fn build_tasks_context(
         project: &Entity<Project>,

@@ -383,4 +383,3 @@ fn display_name(profile: &SettingsProfile) -> String {
 
 #[cfg(test)]
 mod settings_profile_selector_tests;
-

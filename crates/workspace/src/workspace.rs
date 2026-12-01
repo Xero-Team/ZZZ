@@ -10610,4 +10610,3 @@ fn load_legacy_panel_size(
 #[cfg(test)]
 #[path = "workspace_tests.rs"]
 mod tests;
-

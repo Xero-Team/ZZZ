@@ -833,4 +833,3 @@ fn aligned_origin_x(
 
 #[cfg(test)]
 mod line_tests;
-

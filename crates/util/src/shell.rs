@@ -933,4 +933,3 @@ impl ShellKind {
 
 #[cfg(test)]
 mod shell_tests;
-

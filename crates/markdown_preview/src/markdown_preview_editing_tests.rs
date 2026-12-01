@@ -130,17 +130,13 @@ fn run_selection(
     marked: &str,
     command: impl Fn(&str, std::ops::Range<usize>) -> Option<Edit>,
 ) -> String {
-    let (source, selection) = if let (Some(open), Some(close)) =
-        (marked.find('«'), marked.find('»'))
-    {
-        (
-            marked.replace(['«', '»'], ""),
-            open..close - '«'.len_utf8(),
-        )
-    } else {
-        let caret = marked.find('|').expect("a `|` or `«»` marks the caret");
-        (marked.replacen('|', "", 1), caret..caret)
-    };
+    let (source, selection) =
+        if let (Some(open), Some(close)) = (marked.find('«'), marked.find('»')) {
+            (marked.replace(['«', '»'], ""), open..close - '«'.len_utf8())
+        } else {
+            let caret = marked.find('|').expect("a `|` or `«»` marks the caret");
+            (marked.replacen('|', "", 1), caret..caret)
+        };
 
     let edit = command(&source, selection).expect("the command applies");
     let (text, _) = apply(&source, edit.clone());
@@ -169,11 +165,9 @@ fn bold_wraps_the_word_at_the_caret() {
 #[test]
 fn bold_again_unwraps_the_same_word() {
     assert_eq!(
-        run_selection("make this **«bold»** now", |source, selection| toggle_wrap(
-            source,
-            selection,
-            Wrap::Bold
-        )),
+        run_selection("make this **«bold»** now", |source, selection| {
+            toggle_wrap(source, selection, Wrap::Bold)
+        }),
         "make this «bold» now"
     );
 }

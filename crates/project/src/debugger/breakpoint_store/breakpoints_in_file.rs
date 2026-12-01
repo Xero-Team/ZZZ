@@ -1,50 +1,50 @@
-    use collections::HashMap;
-    use language::BufferEvent;
+use collections::HashMap;
+use language::BufferEvent;
 
-    use super::*;
+use super::*;
 
-    #[derive(Clone, Debug, PartialEq, Eq)]
-    pub struct BreakpointWithPosition {
-        pub position: text::Anchor,
-        pub bp: Breakpoint,
-    }
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct BreakpointWithPosition {
+    pub position: text::Anchor,
+    pub bp: Breakpoint,
+}
 
-    /// A breakpoint with per-session data about it's state (as seen by the Debug Adapter).
-    #[derive(Clone, Debug)]
-    pub struct StatefulBreakpoint {
-        pub bp: BreakpointWithPosition,
-        pub session_state: HashMap<SessionId, BreakpointSessionState>,
-    }
+/// A breakpoint with per-session data about it's state (as seen by the Debug Adapter).
+#[derive(Clone, Debug)]
+pub struct StatefulBreakpoint {
+    pub bp: BreakpointWithPosition,
+    pub session_state: HashMap<SessionId, BreakpointSessionState>,
+}
 
-    impl StatefulBreakpoint {
-        pub(super) fn new(bp: BreakpointWithPosition) -> Self {
-            Self {
-                bp,
-                session_state: Default::default(),
-            }
-        }
-        pub(super) fn position(&self) -> &text::Anchor {
-            &self.bp.position
+impl StatefulBreakpoint {
+    pub(super) fn new(bp: BreakpointWithPosition) -> Self {
+        Self {
+            bp,
+            session_state: Default::default(),
         }
     }
-
-    #[derive(Clone, Copy, Debug, Hash, PartialEq, Eq)]
-    pub struct BreakpointSessionState {
-        /// Session-specific identifier for the breakpoint, as assigned by Debug Adapter.
-        pub id: u64,
-        pub verified: bool,
+    pub(super) fn position(&self) -> &text::Anchor {
+        &self.bp.position
     }
-    #[derive(Clone)]
-    pub(super) struct BreakpointsInFile {
-        pub(super) buffer: Entity<Buffer>,
-        // TODO: This is.. less than ideal, as it's O(n) and does not return entries in order. We'll have to change TreeMap to support passing in the context for comparisons
-        pub(super) breakpoints: Vec<StatefulBreakpoint>,
-        _subscription: Arc<Subscription>,
-    }
+}
 
-    impl BreakpointsInFile {
-        pub(super) fn new(buffer: Entity<Buffer>, cx: &mut Context<BreakpointStore>) -> Self {
-            let subscription = Arc::from(cx.subscribe(
+#[derive(Clone, Copy, Debug, Hash, PartialEq, Eq)]
+pub struct BreakpointSessionState {
+    /// Session-specific identifier for the breakpoint, as assigned by Debug Adapter.
+    pub id: u64,
+    pub verified: bool,
+}
+#[derive(Clone)]
+pub(super) struct BreakpointsInFile {
+    pub(super) buffer: Entity<Buffer>,
+    // TODO: This is.. less than ideal, as it's O(n) and does not return entries in order. We'll have to change TreeMap to support passing in the context for comparisons
+    pub(super) breakpoints: Vec<StatefulBreakpoint>,
+    _subscription: Arc<Subscription>,
+}
+
+impl BreakpointsInFile {
+    pub(super) fn new(buffer: Entity<Buffer>, cx: &mut Context<BreakpointStore>) -> Self {
+        let subscription = Arc::from(cx.subscribe(
                 &buffer,
                 |breakpoint_store, buffer, event, cx| match event {
                     BufferEvent::Saved => {
@@ -94,10 +94,10 @@
                 },
             ));
 
-            BreakpointsInFile {
-                buffer,
-                breakpoints: Vec::new(),
-                _subscription: subscription,
-            }
+        BreakpointsInFile {
+            buffer,
+            breakpoints: Vec::new(),
+            _subscription: subscription,
         }
     }
+}

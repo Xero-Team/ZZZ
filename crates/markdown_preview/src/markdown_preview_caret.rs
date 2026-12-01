@@ -147,8 +147,14 @@ mod tests {
     fn horizontal_movement_steps_by_grapheme() {
         let source = "a👍🏽b";
         assert_eq!(move_caret(source, 0, CaretMovement::Right), 1);
-        assert_eq!(move_caret(source, 1, CaretMovement::Right), source.len() - 1);
-        assert_eq!(move_caret(source, source.len(), CaretMovement::Left), source.len() - 1);
+        assert_eq!(
+            move_caret(source, 1, CaretMovement::Right),
+            source.len() - 1
+        );
+        assert_eq!(
+            move_caret(source, source.len(), CaretMovement::Left),
+            source.len() - 1
+        );
     }
 
     #[test]

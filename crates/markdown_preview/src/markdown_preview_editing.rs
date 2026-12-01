@@ -510,11 +510,7 @@ impl LineMapping {
 ///
 /// A block whose lines already carry the requested kind loses its markers, so the
 /// same key both enters and leaves the list.
-pub(crate) fn toggle_list(
-    source: &str,
-    selection: Range<usize>,
-    kind: ListKind,
-) -> Option<Edit> {
+pub(crate) fn toggle_list(source: &str, selection: Range<usize>, kind: ListKind) -> Option<Edit> {
     let selection = clamp_range(source, selection);
     let block_start = line_start(source, selection.start);
     let last = if selection.end > selection.start {
@@ -584,18 +580,12 @@ pub(crate) fn toggle_list(
     };
     let anchor = map(selection.start);
     let head = map(selection.end);
-    Some(
-        Edit::replace(block_start..block_end, text).selecting(anchor.min(head), head.max(anchor)),
-    )
+    Some(Edit::replace(block_start..block_end, text).selecting(anchor.min(head), head.max(anchor)))
 }
 
 /// Sets the heading level of the caret's line, clearing the heading when the line
 /// already has that level.
-pub(crate) fn set_heading(
-    source: &str,
-    selection: Range<usize>,
-    level: u8,
-) -> Option<Edit> {
+pub(crate) fn set_heading(source: &str, selection: Range<usize>, level: u8) -> Option<Edit> {
     if !(1..=6).contains(&level) {
         return None;
     }
