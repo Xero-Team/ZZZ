@@ -2072,7 +2072,6 @@ fn x11_capabilities() -> gpui::PlatformCapabilities {
     capabilities.system_bell = true;
     capabilities.native_prompt = false;
     capabilities.clipboard = gpui::ClipboardCapabilities::READ_WRITE;
-    capabilities.window_controls = gpui::WindowControls::default();
     capabilities.window_services = gpui::WindowServiceCapabilities {
         decorations: true,
         client_inset: true,
@@ -2110,10 +2109,6 @@ mod capability_tests {
         assert_eq!(
             capabilities.clipboard,
             gpui::ClipboardCapabilities::READ_WRITE
-        );
-        assert_eq!(
-            capabilities.window_controls,
-            gpui::WindowControls::default()
         );
         assert_eq!(
             capabilities.window_services,

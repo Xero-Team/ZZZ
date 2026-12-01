@@ -834,25 +834,29 @@ impl PlatformWindow for WebWindow {
     fn set_app_id(&mut self, _app_id: &str) {}
 
     fn window_controls(&self) -> WindowControls {
-        WindowControls {
-            attention: false,
-            move_window: false,
-            resize_window: false,
-            fullscreen: true,
-            maximize: false,
-            minimize: false,
-            window_menu: false,
-        }
+        web_window_controls()
     }
 
     fn capabilities(&self) -> gpui::PlatformCapabilities {
-        web_capabilities(self.window_controls())
+        web_capabilities()
     }
 
     fn set_client_inset(&self, _inset: Pixels) {}
 }
 
-fn web_capabilities(window_controls: WindowControls) -> gpui::PlatformCapabilities {
+fn web_window_controls() -> WindowControls {
+    WindowControls {
+        attention: false,
+        move_window: false,
+        resize_window: false,
+        fullscreen: true,
+        maximize: false,
+        minimize: false,
+        window_menu: false,
+    }
+}
+
+fn web_capabilities() -> gpui::PlatformCapabilities {
     let mut capabilities = gpui::PlatformCapabilities::default();
     capabilities.text_input = false;
     capabilities.ime_candidate_position = false;
@@ -862,7 +866,6 @@ fn web_capabilities(window_controls: WindowControls) -> gpui::PlatformCapabiliti
     capabilities.system_bell = false;
     capabilities.native_prompt = false;
     capabilities.clipboard = gpui::ClipboardCapabilities::WRITE_ONLY;
-    capabilities.window_controls = window_controls;
     capabilities.window_services = gpui::WindowServiceCapabilities::default();
     capabilities
 }
@@ -873,16 +876,7 @@ mod tests {
 
     #[test]
     fn capability_matrix_exposes_web_gaps() {
-        let window_controls = WindowControls {
-            attention: false,
-            move_window: false,
-            resize_window: false,
-            fullscreen: true,
-            maximize: false,
-            minimize: false,
-            window_menu: false,
-        };
-        let capabilities = web_capabilities(window_controls);
+        let capabilities = web_capabilities();
         assert!(!capabilities.text_input);
         assert!(!capabilities.ime_candidate_position);
         assert!(!capabilities.accessibility);
@@ -894,7 +888,13 @@ mod tests {
             gpui::ClipboardCapabilities::WRITE_ONLY
         );
         assert!(capabilities.frame_callbacks);
-        assert_eq!(capabilities.window_controls, window_controls);
+        assert!(!web_window_controls().attention);
+        assert!(!web_window_controls().move_window);
+        assert!(!web_window_controls().resize_window);
+        assert!(web_window_controls().fullscreen);
+        assert!(!web_window_controls().maximize);
+        assert!(!web_window_controls().minimize);
+        assert!(!web_window_controls().window_menu);
         assert_eq!(
             capabilities.window_services,
             gpui::WindowServiceCapabilities::default()

@@ -486,19 +486,22 @@ impl PlatformWindow for TestWindow {
             system_bell: false,
             native_prompt: true,
             clipboard: crate::ClipboardCapabilities::READ_WRITE,
-            window_controls: crate::WindowControls {
-                attention: false,
-                move_window: true,
-                resize_window: false,
-                fullscreen: true,
-                maximize: false,
-                minimize: false,
-                window_menu: false,
-            },
             window_services: crate::WindowServiceCapabilities {
                 document_metadata: true,
                 ..Default::default()
             },
+        }
+    }
+
+    fn window_controls(&self) -> crate::WindowControls {
+        crate::WindowControls {
+            attention: false,
+            move_window: true,
+            resize_window: false,
+            fullscreen: true,
+            maximize: false,
+            minimize: false,
+            window_menu: false,
         }
     }
 

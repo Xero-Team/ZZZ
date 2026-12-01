@@ -1127,6 +1127,10 @@ impl PlatformWindow for WindowsWindow {
     fn capabilities(&self) -> gpui::PlatformCapabilities {
         windows_capabilities()
     }
+
+    fn window_controls(&self) -> gpui::WindowControls {
+        windows_window_controls()
+    }
 }
 
 fn windows_capabilities() -> gpui::PlatformCapabilities {
@@ -1139,13 +1143,16 @@ fn windows_capabilities() -> gpui::PlatformCapabilities {
     capabilities.system_bell = true;
     capabilities.native_prompt = true;
     capabilities.clipboard = gpui::ClipboardCapabilities::READ_WRITE;
-    capabilities.window_controls = gpui::WindowControls {
+    capabilities.window_services = gpui::WindowServiceCapabilities::default();
+    capabilities
+}
+
+fn windows_window_controls() -> gpui::WindowControls {
+    gpui::WindowControls {
         move_window: false,
         resize_window: false,
         ..gpui::WindowControls::default()
-    };
-    capabilities.window_services = gpui::WindowServiceCapabilities::default();
-    capabilities
+    }
 }
 
 #[implement(IDropTarget)]
@@ -1714,13 +1721,13 @@ mod tests {
             gpui::ClipboardCapabilities::READ_WRITE
         );
         assert_eq!(capabilities.accessibility, cfg!(feature = "accessibility"));
-        assert!(capabilities.window_controls.attention);
-        assert!(!capabilities.window_controls.move_window);
-        assert!(!capabilities.window_controls.resize_window);
-        assert!(capabilities.window_controls.fullscreen);
-        assert!(capabilities.window_controls.maximize);
-        assert!(capabilities.window_controls.minimize);
-        assert!(capabilities.window_controls.window_menu);
+        assert!(windows_window_controls().attention);
+        assert!(!windows_window_controls().move_window);
+        assert!(!windows_window_controls().resize_window);
+        assert!(windows_window_controls().fullscreen);
+        assert!(windows_window_controls().maximize);
+        assert!(windows_window_controls().minimize);
+        assert!(windows_window_controls().window_menu);
         assert_eq!(
             capabilities.window_services,
             gpui::WindowServiceCapabilities::default()

@@ -1903,12 +1903,12 @@ mod tests {
                     capabilities.clipboard,
                     crate::ClipboardCapabilities::READ_WRITE
                 );
-                assert!(capabilities.window_controls.fullscreen);
-                assert!(capabilities.window_controls.move_window);
-                assert!(!capabilities.window_controls.resize_window);
-                assert!(!capabilities.window_controls.maximize);
-                assert!(!capabilities.window_controls.minimize);
-                assert!(!capabilities.window_controls.window_menu);
+                assert!(window.window_controls().fullscreen);
+                assert!(window.window_controls().move_window);
+                assert!(!window.window_controls().resize_window);
+                assert!(!window.window_controls().maximize);
+                assert!(!window.window_controls().minimize);
+                assert!(!window.window_controls().window_menu);
                 assert_eq!(
                     capabilities.window_services,
                     crate::WindowServiceCapabilities {

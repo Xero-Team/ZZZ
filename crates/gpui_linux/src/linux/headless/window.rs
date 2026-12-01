@@ -96,7 +96,12 @@ fn headless_capabilities() -> gpui::PlatformCapabilities {
     capabilities.system_bell = false;
     capabilities.native_prompt = false;
     capabilities.clipboard = gpui::ClipboardCapabilities::NONE;
-    capabilities.window_controls = gpui::WindowControls {
+    capabilities.window_services = gpui::WindowServiceCapabilities::default();
+    capabilities
+}
+
+fn headless_window_controls() -> gpui::WindowControls {
+    gpui::WindowControls {
         attention: false,
         move_window: false,
         resize_window: false,
@@ -104,9 +109,7 @@ fn headless_capabilities() -> gpui::PlatformCapabilities {
         maximize: false,
         minimize: false,
         window_menu: false,
-    };
-    capabilities.window_services = gpui::WindowServiceCapabilities::default();
-    capabilities
+    }
 }
 
 impl gpui::AccessibilityBridge for HeadlessWindow {}
@@ -266,6 +269,10 @@ impl PlatformWindow for HeadlessWindow {
     fn capabilities(&self) -> gpui::PlatformCapabilities {
         headless_capabilities()
     }
+
+    fn window_controls(&self) -> gpui::WindowControls {
+        headless_window_controls()
+    }
 }
 
 #[cfg(test)]
@@ -283,10 +290,18 @@ mod tests {
         assert!(!capabilities.system_bell);
         assert!(!capabilities.native_prompt);
         assert_eq!(capabilities.clipboard, gpui::ClipboardCapabilities::NONE);
-        assert!(!capabilities.window_controls.attention);
-        assert!(!capabilities.window_controls.move_window);
-        assert!(!capabilities.window_controls.resize_window);
-        assert!(capabilities.window_controls.fullscreen);
+        assert_eq!(
+            headless_window_controls(),
+            gpui::WindowControls {
+                attention: false,
+                move_window: false,
+                resize_window: false,
+                fullscreen: true,
+                maximize: false,
+                minimize: false,
+                window_menu: false,
+            }
+        );
         assert_eq!(
             capabilities.window_services,
             gpui::WindowServiceCapabilities::default()

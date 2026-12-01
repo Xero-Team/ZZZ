@@ -487,12 +487,7 @@ impl Window {
 
     /// Requests that the operating system draw attention to this window.
     pub fn request_attention(&self) {
-        if self
-            .platform_window
-            .capabilities()
-            .window_controls
-            .attention
-        {
+        if self.platform_window.window_controls().attention {
             self.platform_window.request_attention();
         }
     }
@@ -506,12 +501,7 @@ impl Window {
 
     /// Toggle full screen status on the current window at the platform level.
     pub fn toggle_fullscreen(&self) {
-        if self
-            .platform_window
-            .capabilities()
-            .window_controls
-            .fullscreen
-        {
+        if self.platform_window.window_controls().fullscreen {
             self.platform_window.toggle_fullscreen();
         }
     }

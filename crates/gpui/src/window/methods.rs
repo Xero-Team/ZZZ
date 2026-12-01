@@ -736,13 +736,7 @@ impl Window {
 
     /// Start a window resize operation if this window is resizable.
     pub fn start_window_resize(&self, edge: ResizeEdge) {
-        if self.is_resizable
-            && self
-                .platform_window
-                .capabilities()
-                .window_controls
-                .resize_window
-        {
+        if self.is_resizable && self.platform_window.window_controls().resize_window {
             self.platform_window.start_window_resize(edge);
         }
     }
@@ -1176,12 +1170,7 @@ impl Window {
 
     /// Opens the native title bar context menu, useful when implementing client side decorations (Wayland and X11)
     pub fn show_window_menu(&self, position: Point<Pixels>) {
-        if self
-            .platform_window
-            .capabilities()
-            .window_controls
-            .window_menu
-        {
+        if self.platform_window.window_controls().window_menu {
             self.platform_window.show_window_menu(position)
         }
     }
@@ -1191,12 +1180,7 @@ impl Window {
     ///
     /// Events may not be received during a move operation.
     pub fn start_window_move(&self) {
-        if self
-            .platform_window
-            .capabilities()
-            .window_controls
-            .move_window
-        {
+        if self.platform_window.window_controls().move_window {
             self.platform_window.start_window_move()
         }
     }

@@ -1491,7 +1491,7 @@ PlatformAtlas::finish_frame trait-method & self , frame : AtlasFrame , usage : &
 PlatformAtlas::get_or_insert_with trait-method <'a>  & self , key : AtlasKey , build : & mut dyn FnMut () -> Result < Option < (Size < DevicePixels > , Cow < 'a , [u8] >) > > , -> Result < Option < AtlasTile > >
 PlatformAtlas::remove trait-method & self , key : & AtlasKey
 PlatformAtlas::snapshot trait-method & self -> AtlasSnapshot
-PlatformCapabilities struct text_input,ime_candidate_position,accessibility,headless_renderer,frame_callbacks,system_bell,native_prompt,clipboard,window_controls,window_services
+PlatformCapabilities struct text_input,ime_candidate_position,accessibility,headless_renderer,frame_callbacks,system_bell,native_prompt,clipboard,window_services
 PlatformDispatcher trait 
 PlatformDispatcher::as_test trait-method & self -> Option < & TestDispatcher >
 PlatformDispatcher::as_threaded trait-method & self -> Option < & ThreadedDispatcher >

@@ -2118,6 +2118,10 @@ impl PlatformWindow for MacWindow {
         macos_capabilities()
     }
 
+    fn window_controls(&self) -> gpui::WindowControls {
+        macos_window_controls()
+    }
+
     fn titlebar_double_click(&self) {
         let this = self.0.lock();
         if this.simple_fullscreen_state.is_some() {
@@ -2207,10 +2211,6 @@ fn macos_capabilities() -> gpui::PlatformCapabilities {
     capabilities.system_bell = true;
     capabilities.native_prompt = true;
     capabilities.clipboard = gpui::ClipboardCapabilities::READ_WRITE;
-    capabilities.window_controls = gpui::WindowControls {
-        resize_window: false,
-        ..gpui::WindowControls::default()
-    };
     capabilities.window_services = gpui::WindowServiceCapabilities {
         document_metadata: true,
         character_palette: true,
@@ -2220,6 +2220,13 @@ fn macos_capabilities() -> gpui::PlatformCapabilities {
         ..Default::default()
     };
     capabilities
+}
+
+fn macos_window_controls() -> gpui::WindowControls {
+    gpui::WindowControls {
+        resize_window: false,
+        ..gpui::WindowControls::default()
+    }
 }
 
 impl rwh::HasWindowHandle for MacWindow {
@@ -3738,13 +3745,13 @@ mod tests {
             gpui::ClipboardCapabilities::READ_WRITE
         );
         assert_eq!(capabilities.accessibility, cfg!(feature = "accessibility"));
-        assert!(capabilities.window_controls.attention);
-        assert!(capabilities.window_controls.move_window);
-        assert!(!capabilities.window_controls.resize_window);
-        assert!(capabilities.window_controls.fullscreen);
-        assert!(capabilities.window_controls.maximize);
-        assert!(capabilities.window_controls.minimize);
-        assert!(capabilities.window_controls.window_menu);
+        assert!(macos_window_controls().attention);
+        assert!(macos_window_controls().move_window);
+        assert!(!macos_window_controls().resize_window);
+        assert!(macos_window_controls().fullscreen);
+        assert!(macos_window_controls().maximize);
+        assert!(macos_window_controls().minimize);
+        assert!(macos_window_controls().window_menu);
         assert_eq!(
             capabilities.window_services,
             gpui::WindowServiceCapabilities {

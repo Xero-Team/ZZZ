@@ -143,7 +143,7 @@ crates/gpui_linux/src/linux/x11/clipboard.rs	1250
 crates/gpui_linux/src/linux/x11/window.rs	2128
 crates/gpui_macos/src/keyboard.rs	1509
 crates/gpui_macos/src/platform.rs	1817
-crates/gpui_macos/src/window.rs	3766
+crates/gpui_macos/src/window.rs	3772
 crates/gpui_macros/src/styles.rs	1462
 crates/gpui/src/app/context.rs	885
 crates/gpui/src/app/entity_map.rs	1403
@@ -183,7 +183,7 @@ crates/gpui_windows/src/direct_write.rs	3115
 crates/gpui_windows/src/directx_renderer.rs	1935
 crates/gpui_windows/src/events.rs	1738
 crates/gpui_windows/src/platform.rs	1600
-crates/gpui_windows/src/window.rs	1778
+crates/gpui_windows/src/window.rs	1785
 crates/grammars/src/grammars.rs	2050
 crates/idea_import/src/idea_import.rs	1448
 crates/image_viewer/src/image_viewer.rs	1197

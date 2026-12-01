@@ -712,8 +712,6 @@ pub struct PlatformCapabilities {
     pub native_prompt: bool,
     /// Clipboard operations supported by this backend.
     pub clipboard: ClipboardCapabilities,
-    /// Window control operations supported by the backend.
-    pub window_controls: WindowControls,
     /// Optional window-host services supported by the backend.
     pub window_services: WindowServiceCapabilities,
 }
@@ -729,15 +727,6 @@ impl Default for PlatformCapabilities {
             system_bell: false,
             native_prompt: false,
             clipboard: ClipboardCapabilities::NONE,
-            window_controls: WindowControls {
-                attention: false,
-                move_window: false,
-                resize_window: false,
-                fullscreen: false,
-                maximize: false,
-                minimize: false,
-                window_menu: false,
-            },
             window_services: WindowServiceCapabilities::default(),
         }
     }
@@ -1232,6 +1221,13 @@ pub trait PlatformWindow:
     fn map_window(&mut self) -> anyhow::Result<()> {
         Ok(())
     }
+    /// Returns the window controls this window currently supports.
+    ///
+    /// This is the single source of truth for the window-control matrix: the
+    /// `Window`-level helpers (`start_window_resize`, `request_attention`,
+    /// `show_window_menu`, `start_window_move`, `toggle_fullscreen`) and the
+    /// title bar all gate on it, so a backend that cannot perform an operation
+    /// must say so here rather than merely leaving the handler empty.
     fn window_controls(&self) -> WindowControls {
         WindowControls::default()
     }
@@ -3215,18 +3211,6 @@ mod tests {
         assert!(!capabilities.system_bell);
         assert!(!capabilities.native_prompt);
         assert_eq!(capabilities.clipboard, ClipboardCapabilities::NONE);
-        assert_eq!(
-            capabilities.window_controls,
-            WindowControls {
-                attention: false,
-                move_window: false,
-                resize_window: false,
-                fullscreen: false,
-                maximize: false,
-                minimize: false,
-                window_menu: false,
-            }
-        );
         assert_eq!(
             capabilities.window_services,
             WindowServiceCapabilities::default()

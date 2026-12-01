@@ -1736,14 +1736,11 @@ impl PlatformWindow for WaylandWindow {
 
     fn capabilities(&self) -> gpui::PlatformCapabilities {
         let state = self.borrow();
-        wayland_capabilities(state.window_controls, state.globals.system_bell.is_some())
+        wayland_capabilities(state.globals.system_bell.is_some())
     }
 }
 
-fn wayland_capabilities(
-    window_controls: WindowControls,
-    system_bell: bool,
-) -> gpui::PlatformCapabilities {
+fn wayland_capabilities(system_bell: bool) -> gpui::PlatformCapabilities {
     let mut capabilities = gpui::PlatformCapabilities::default();
     capabilities.text_input = true;
     capabilities.ime_candidate_position = true;
@@ -1753,7 +1750,6 @@ fn wayland_capabilities(
     capabilities.system_bell = system_bell;
     capabilities.native_prompt = false;
     capabilities.clipboard = gpui::ClipboardCapabilities::READ_WRITE;
-    capabilities.window_controls = window_controls;
     capabilities.window_services = gpui::WindowServiceCapabilities {
         decorations: true,
         input_region: true,
@@ -1769,17 +1765,8 @@ mod capability_tests {
     use super::*;
 
     #[test]
-    fn capability_matrix_preserves_compositor_window_controls() {
-        let window_controls = WindowControls {
-            attention: false,
-            move_window: true,
-            resize_window: true,
-            fullscreen: true,
-            maximize: false,
-            minimize: true,
-            window_menu: false,
-        };
-        let capabilities = wayland_capabilities(window_controls, false);
+    fn capability_matrix_marks_compositor_gaps() {
+        let capabilities = wayland_capabilities(false);
         assert!(capabilities.text_input);
         assert!(capabilities.ime_candidate_position);
         assert!(capabilities.frame_callbacks);
@@ -1791,10 +1778,6 @@ mod capability_tests {
             capabilities.clipboard,
             gpui::ClipboardCapabilities::READ_WRITE
         );
-        assert!(!capabilities.window_controls.attention);
-        assert!(capabilities.window_controls.move_window);
-        assert!(capabilities.window_controls.resize_window);
-        assert_eq!(capabilities.window_controls, window_controls);
         assert_eq!(
             capabilities.window_services,
             gpui::WindowServiceCapabilities {
