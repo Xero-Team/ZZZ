@@ -228,6 +228,7 @@ pub trait AppContext {
     }
 
     /// Update a entity in the app context.
+    #[track_caller]
     fn update_entity<T, R>(
         &mut self,
         handle: &Entity<T>,

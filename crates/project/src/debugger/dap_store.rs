@@ -2,7 +2,7 @@ use super::{
     breakpoint_store::BreakpointStore,
     dap_command::EvaluateCommand,
     locators,
-    session::{self, Session, SessionStateEvent},
+    session::{self, Session, SessionEndReason, SessionStateEvent},
 };
 use remote::Interactive;
 
@@ -503,13 +503,14 @@ impl DapStore {
 
         cx.subscribe(&session, {
             move |this: &mut DapStore, _, event: &SessionStateEvent, cx| match event {
-                SessionStateEvent::Shutdown => {
-                    this.shutdown_session(session_id, cx).detach_and_log_err(cx);
+                SessionStateEvent::Shutdown(reason) if this.sessions.contains_key(&session_id) => {
+                    this.remove_session(session_id, *reason, cx)
+                        .detach_and_log_err(cx);
                 }
-                SessionStateEvent::Restart | SessionStateEvent::SpawnChildSession { .. } => {}
                 SessionStateEvent::Running => {
                     cx.emit(DapStoreEvent::DebugClientStarted(session_id));
                 }
+                _ => {}
             }
         })
         .detach();
@@ -775,6 +776,15 @@ impl DapStore {
         session_id: SessionId,
         cx: &mut Context<Self>,
     ) -> Task<Result<()>> {
+        self.remove_session(session_id, SessionEndReason::StopRequested, cx)
+    }
+
+    fn remove_session(
+        &mut self,
+        session_id: SessionId,
+        reason: SessionEndReason,
+        cx: &mut Context<Self>,
+    ) -> Task<Result<()>> {
         let Some(session) = self.sessions.remove(&session_id) else {
             return Task::ready(Err(anyhow!("Could not find session: {:?}", session_id)));
         };
@@ -783,7 +793,7 @@ impl DapStore {
             .read(cx)
             .child_session_ids()
             .iter()
-            .map(|session_id| self.shutdown_session(*session_id, cx))
+            .map(|session_id| self.remove_session(*session_id, reason, cx))
             .collect::<Vec<_>>();
 
         let shutdown_parent_task = if let Some(parent_session) = session
@@ -794,7 +804,9 @@ impl DapStore {
             let shutdown_id = parent_session.update(cx, |parent_session, _| {
                 parent_session.remove_child_session_id(session_id);
 
-                if parent_session.child_session_ids().is_empty() {
+                let keep_parent = reason == SessionEndReason::AdapterTerminated
+                    && parent_session.quirks().keep_session_on_last_child_exit;
+                if parent_session.child_session_ids().is_empty() && !keep_parent {
                     Some(parent_session.session_id())
                 } else {
                     None
@@ -806,7 +818,7 @@ impl DapStore {
             None
         };
 
-        let shutdown_task = session.update(cx, |this, cx| this.shutdown(cx));
+        let shutdown_task = session.update(cx, |this, cx| this.end_session(reason, cx));
 
         cx.emit(DapStoreEvent::DebugClientShutdown(session_id));
 
@@ -976,114 +988,5 @@ impl DapStore {
     }
 }
 
-#[derive(Clone)]
-pub struct DapAdapterDelegate {
-    fs: Arc<dyn Fs>,
-    console: mpsc::UnboundedSender<String>,
-    worktree: worktree::Snapshot,
-    node_runtime: NodeRuntime,
-    http_client: Arc<dyn HttpClient>,
-    toolchain_store: Arc<dyn LanguageToolchainStore>,
-    load_shell_env_task: Shared<Task<Option<HashMap<String, String>>>>,
-    is_headless: bool,
-    allow_binary_download: bool,
-}
-
-impl DapAdapterDelegate {
-    pub fn new(
-        fs: Arc<dyn Fs>,
-        worktree: worktree::Snapshot,
-        status: mpsc::UnboundedSender<String>,
-        node_runtime: NodeRuntime,
-        http_client: Arc<dyn HttpClient>,
-        toolchain_store: Arc<dyn LanguageToolchainStore>,
-        load_shell_env_task: Shared<Task<Option<HashMap<String, String>>>>,
-        is_headless: bool,
-    ) -> Self {
-        Self {
-            fs,
-            console: status,
-            worktree,
-            http_client,
-            node_runtime,
-            toolchain_store,
-            load_shell_env_task,
-            is_headless,
-            allow_binary_download: false,
-        }
-    }
-
-    pub fn with_allow_binary_download(mut self, allow_binary_download: bool) -> Self {
-        self.allow_binary_download = allow_binary_download;
-        self
-    }
-}
-
-#[async_trait]
-impl dap::adapters::DapDelegate for DapAdapterDelegate {
-    fn worktree_id(&self) -> WorktreeId {
-        self.worktree.id()
-    }
-
-    fn worktree_root_path(&self) -> &Path {
-        self.worktree.abs_path()
-    }
-    fn http_client(&self) -> Arc<dyn HttpClient> {
-        self.http_client.clone()
-    }
-
-    fn node_runtime(&self) -> NodeRuntime {
-        self.node_runtime.clone()
-    }
-
-    fn fs(&self) -> Arc<dyn Fs> {
-        self.fs.clone()
-    }
-
-    fn output_to_console(&self, msg: String) {
-        self.console.unbounded_send(msg).ok();
-    }
-
-    #[cfg(not(target_os = "windows"))]
-    async fn which(&self, command: &OsStr) -> Option<PathBuf> {
-        let worktree_abs_path = self.worktree.abs_path();
-        let shell_path = self.shell_env().await.get("PATH").cloned();
-        which::which_in(command, shell_path.as_ref(), worktree_abs_path).ok()
-    }
-
-    #[cfg(target_os = "windows")]
-    async fn which(&self, command: &OsStr) -> Option<PathBuf> {
-        // On Windows, `PATH` is handled differently from Unix. Windows generally expects users to modify the `PATH` themselves,
-        // and every program loads it directly from the system at startup.
-        // There's also no concept of a default shell on Windows, and you can't really retrieve one, so trying to get shell environment variables
-        // from a specific directory doesn’t make sense on Windows.
-        which::which(command).ok()
-    }
-
-    async fn shell_env(&self) -> HashMap<String, String> {
-        let task = self.load_shell_env_task.clone();
-        task.await.unwrap_or_default()
-    }
-
-    fn toolchain_store(&self) -> Arc<dyn LanguageToolchainStore> {
-        self.toolchain_store.clone()
-    }
-
-    async fn read_text_file(&self, path: &RelPath) -> Result<String> {
-        let entry = self
-            .worktree
-            .entry_for_path(path)
-            .with_context(|| format!("no worktree entry for path {path:?}"))?;
-        let abs_path = self.worktree.absolutize(&entry.path);
-
-        self.fs.load(&abs_path).await
-    }
-
-    fn is_headless(&self) -> bool {
-        self.is_headless
-    }
-
-    fn allow_binary_download(&self) -> bool {
-        self.allow_binary_download
-    }
-}
+mod dap_adapter_delegate;
+pub use dap_adapter_delegate::DapAdapterDelegate;

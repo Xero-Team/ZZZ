@@ -23,9 +23,9 @@ read only the sections the current step needs.
 Override only when the user supplies a value.
 
 ```text
-LAST_REVIEWED_UPSTREAM=831229fe70bbb126d49cde0b703ae6a8b25893d8
+LAST_REVIEWED_UPSTREAM=b9424ad2ec1bb7d4935d2a167312b91fdd17ab82
 LOCAL_BASE_BRANCH=main
-LOCAL_BASE_COMMIT=b3a1def633
+LOCAL_BASE_COMMIT=a23384f812
 UPSTREAM_URL=https://github.com/zed-industries/zed.git
 UPSTREAM_REF=refs/heads/main
 WORK_BRANCH=sync/upstream-YYYY-MM-DD
@@ -36,14 +36,17 @@ CREATE_PR=no
 PUSH=no
 ```
 
-As of 2026-11-26, local `main` was `b3a1def633`. The last new upstream
-window is `docs/src/development/upstream/upstream-sync-2026-11-26.md` on
-`sync/upstream-2026-11-26`; it reviews `f00a94318c..831229fe70`, the first
-twenty commits after batch F, and advances the reviewed baseline to
-`831229fe70`. The live head at query time was `e4fa1642`, forty-five
-commits later, so those stay unreviewed until the next run. The preceding
-window is `docs/src/development/upstream/upstream-sync-2026-11-24.md`,
-which reviews `f4fe0be1f8..f00a94318c`, the first twenty commits after
+As of 2026-12-01, local `main` was `a23384f812`. The last new upstream
+window is `docs/src/development/upstream/upstream-sync-2026-12-01.md` on
+`sync/upstream-2026-12-01`; it reviews `8819060897..b9424ad2ec`, the
+thirty-one commits after the 2026-11-30 batch, and advances the reviewed
+baseline to `b9424ad2ec`. The live head at query time was also
+`b9424ad2ec`, so the backlog is empty. The preceding two windows are
+`upstream-sync-2026-11-30.md`, which reviews `9fa23a0cf0..8819060897`,
+and `upstream-sync-2026-11-26.md`, which reviews `f00a94318c..831229fe70`.
+Before that,
+`docs/src/development/upstream/upstream-sync-2026-11-24.md` reviews
+`f4fe0be1f8..f00a94318c`, the first twenty commits after
 batch E. Before that,
 `docs/src/development/upstream/upstream-sync-2026-11-22.md` reviews
 `54fff2ff5b..f4fe0be1f8`, the seven commits that landed after batch E, and
@@ -53,7 +56,7 @@ backlog that batches B through D left behind, after the
 2026-11-17, 2026-11-20, 2026-11-20-b, 2026-11-20-c and 2026-11-20-d
 reports. The most recent full re-audit is
 `docs/src/development/upstream/upstream-sync-audit-2026-11-17.md`; the tree
-holds 60 sync reports and 6 audit reports. Query live upstream again at run
+holds 73 sync reports and 7 audit reports. Query live upstream again at run
 start; never trust these recorded values as the live head.
 The next range starts after `LAST_REVIEWED_UPSTREAM`.
 

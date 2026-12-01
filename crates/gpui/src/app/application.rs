@@ -1,4 +1,4 @@
-use std::{ffi::OsString, path::PathBuf, rc::Rc, sync::Arc};
+use std::{cmp::Reverse, ffi::OsString, path::PathBuf, rc::Rc, sync::Arc};
 
 use anyhow::Result;
 use collections::FxHashMap;
@@ -416,9 +416,85 @@ impl SystemWindowTabController {
                 tabs.push(tab);
             }
         } else {
-            let new_group_id = controller.tab_groups.len();
+            let new_group_id = controller.next_tab_group_id();
             controller.tab_groups.insert(new_group_id, tabs);
         }
+    }
+
+    // Groups can be removed from anywhere in the map, so `len()` may already be a used key.
+    fn next_tab_group_id(&self) -> usize {
+        self.tab_groups.keys().max().map_or(0, |max| max + 1)
+    }
+
+    /// Replace the recorded tab group containing `tabs` with the group reported by the platform.
+    ///
+    /// The platform can regroup windows without going through the other methods here, for
+    /// example when the OS restores windows into the same tab group after a restart.
+    pub fn sync_tab_group(cx: &mut App, tabs: Vec<SystemWindowTab>) {
+        let controller = cx.global_mut::<SystemWindowTabController>();
+        let platform_tab_ids: Vec<WindowId> = tabs.iter().map(|tab| tab.id).collect();
+
+        // Only membership is compared: reordering tabs by dragging them is not reflected in
+        // the platform's order, so comparing order would undo the user's arrangement.
+        let already_in_sync = controller.tab_groups.values().any(|group| {
+            group.len() == platform_tab_ids.len()
+                && group.iter().all(|tab| platform_tab_ids.contains(&tab.id))
+        });
+        if already_in_sync {
+            return;
+        }
+
+        let mut tabs = tabs;
+        for tab in &mut tabs {
+            let existing_tab = controller
+                .tab_groups
+                .values()
+                .flatten()
+                .find(|existing_tab| existing_tab.id == tab.id);
+            if let Some(existing_tab) = existing_tab {
+                tab.last_active_at = existing_tab.last_active_at;
+            }
+        }
+
+        // Tabs that were already grouped together keep the user's order among themselves;
+        // tabs joining them take the positions the platform reports.
+        let shared_tab_count = |group: &Vec<SystemWindowTab>| {
+            group
+                .iter()
+                .filter(|tab| platform_tab_ids.contains(&tab.id))
+                .count()
+        };
+        let existing_order: Vec<WindowId> = controller
+            .tab_groups
+            .iter()
+            .max_by_key(|(group_id, group)| (shared_tab_count(group), Reverse(**group_id)))
+            .map_or_default(|(_, group)| {
+                group
+                    .iter()
+                    .map(|tab| tab.id)
+                    .filter(|id| platform_tab_ids.contains(id))
+                    .collect()
+            });
+        let mut existing_ids = existing_order.iter();
+        let ordered_ids: Vec<WindowId> = platform_tab_ids
+            .iter()
+            .map(|id| {
+                if existing_order.contains(id) {
+                    existing_ids.next().copied().unwrap_or(*id)
+                } else {
+                    *id
+                }
+            })
+            .collect();
+        tabs.sort_by_key(|tab| ordered_ids.iter().position(|id| *id == tab.id));
+
+        controller.tab_groups.retain(|_, group| {
+            group.retain(|tab| !platform_tab_ids.contains(&tab.id));
+            !group.is_empty()
+        });
+
+        let new_group_id = controller.next_tab_group_id();
+        controller.tab_groups.insert(new_group_id, tabs);
     }
 
     /// Remove a tab from a tab group.
@@ -442,7 +518,7 @@ impl SystemWindowTabController {
         let mut controller = cx.global_mut::<SystemWindowTabController>();
 
         if let Some(tab) = removed_tab {
-            let new_group_id = controller.tab_groups.keys().max().map_or(0, |k| k + 1);
+            let new_group_id = controller.next_tab_group_id();
             controller.tab_groups.insert(new_group_id, vec![tab]);
         }
     }

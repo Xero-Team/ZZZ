@@ -48,7 +48,6 @@ crates/gpui/src/scene.rs	3
 crates/gpui/src/svg_renderer.rs	2
 crates/gpui/src/taffy.rs	9
 crates/gpui/src/text_system.rs	4
-crates/gpui/src/text_system/line_wrapper.rs	2
 crates/gpui/src/view.rs	5
 crates/gpui/src/window/methods.rs	3
 crates/gpui/src/window/methods_input.rs	1

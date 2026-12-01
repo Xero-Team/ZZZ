@@ -72,7 +72,7 @@ mod test_context;
 mod visual_test_context;
 
 /// The duration for which futures returned from [Context::on_app_quit] can run before the application fully quits.
-pub const SHUTDOWN_TIMEOUT: Duration = Duration::from_millis(100);
+pub const SHUTDOWN_TIMEOUT: Duration = Duration::from_millis(200);
 
 type Handler = Box<dyn FnMut(&mut App) -> bool + 'static>;
 type Listener = Box<dyn FnMut(&dyn Any, &mut App) -> bool + 'static>;
@@ -356,7 +356,7 @@ impl App {
     }
 
     /// Quit the application gracefully. Handlers registered with [`Context::on_app_quit`]
-    /// will be given 100ms to complete before exiting.
+    /// will be given [`SHUTDOWN_TIMEOUT`] to complete before exiting.
     pub fn shutdown(&mut self) {
         let mut futures = Vec::new();
 
@@ -1018,6 +1018,11 @@ impl App {
     /// Sets the path to use when restarting the application.
     pub fn set_restart_path(&mut self, path: PathBuf) {
         self.restart_path = Some(path);
+    }
+
+    /// Sets the arguments to pass when restarting the application, replacing those configured at launch.
+    pub fn set_restart_arguments(&mut self, arguments: Vec<OsString>) {
+        self.restart_arguments = arguments;
     }
 
     /// Returns the HTTP client for the application.
@@ -2444,217 +2449,5 @@ where
 }
 
 #[cfg(test)]
-mod test {
-    use std::{
-        cell::{Cell, RefCell},
-        ffi::OsString,
-        path::PathBuf,
-        rc::Rc,
-        sync::Arc,
-    };
+mod app_tests;
 
-    #[cfg(unix)]
-    use std::os::unix::ffi::OsStringExt;
-
-    use crate::{
-        AppContext, BackgroundExecutor, ForegroundExecutor, GpuSpecs, Priority, TestAppContext,
-        TestDispatcher, TestPlatform,
-    };
-    use gpui_util::ResultExt as _;
-
-    #[gpui::test]
-    fn software_rendering_follows_the_reported_gpu_specs(cx: &mut TestAppContext) {
-        cx.update(|cx| assert!(!cx.is_software_rendering()));
-
-        cx.update(|cx| {
-            cx.set_gpu_specs(GpuSpecs {
-                is_software_emulated: true,
-                device_name: "llvmpipe".into(),
-                ..Default::default()
-            })
-        });
-        cx.update(|cx| assert!(cx.is_software_rendering()));
-
-        cx.update(|cx| {
-            cx.set_gpu_specs(GpuSpecs {
-                device_name: "hardware".into(),
-                ..Default::default()
-            })
-        });
-        cx.update(|cx| assert!(!cx.is_software_rendering()));
-    }
-
-    #[gpui::test]
-    fn app_borrow_diagnostics(cx: &mut TestAppContext) {
-        use std::panic::{AssertUnwindSafe, catch_unwind};
-
-        let app = cx.app.clone();
-        let first_line = line!() + 1;
-        let first = app.borrow();
-        let second = app.borrow();
-        drop(first);
-        assert!(app.try_borrow_mut().is_err());
-        let attempted_line = line!() + 1;
-        let panic = catch_unwind(AssertUnwindSafe(|| drop(app.borrow_mut())));
-        let message = *panic
-            .expect_err("conflicting borrow")
-            .downcast::<String>()
-            .unwrap();
-        assert!(message.contains(&format!(
-            "mutable App borrow at {}:{attempted_line}:",
-            file!()
-        )));
-        assert!(message.contains(&format!(
-            "shared borrow group began at {}:{first_line}:",
-            file!()
-        )));
-        drop(second);
-
-        let origin_line = line!() + 2;
-        let panic = catch_unwind(AssertUnwindSafe(|| {
-            let _borrow = app.try_borrow_mut().expect("initial borrow");
-            drop(app.borrow());
-        }));
-        let message = *panic
-            .expect_err("conflicting borrow")
-            .downcast::<String>()
-            .unwrap();
-        assert!(message.contains("attempted shared App borrow"));
-        assert!(message.contains(&format!(
-            "mutable borrow group began at {}:{origin_line}:",
-            file!()
-        )));
-
-        let next_line = line!() + 1;
-        let _borrow = app.borrow();
-        assert_eq!(
-            app.borrow_origin.get().expect("new origin").0.line(),
-            next_line
-        );
-    }
-
-    #[test]
-    fn run_embedded_preserves_external_event_loop_ownership() {
-        let dispatcher = Arc::new(TestDispatcher::new(0));
-        let platform = TestPlatform::new(
-            BackgroundExecutor::new(dispatcher.clone()),
-            ForegroundExecutor::new(dispatcher),
-        );
-        let launch_count = Rc::new(Cell::new(0));
-
-        let application = super::Application::with_platform(platform);
-        assert!(application.lifecycle_capabilities().external_event_loop);
-        let handle = application.run_embedded({
-            let launch_count = launch_count.clone();
-            move |_| launch_count.set(launch_count.get() + 1)
-        });
-
-        assert_eq!(launch_count.get(), 1);
-        assert_eq!(handle.update(|_| 42), 42);
-        assert!(handle.update(|cx| cx.lifecycle_capabilities().external_event_loop));
-        assert_eq!(
-            handle.update(|cx| cx.clipboard_capabilities()),
-            crate::ClipboardCapabilities::READ_WRITE
-        );
-
-        let app = Rc::downgrade(&handle.app);
-        assert!(app.upgrade().is_some());
-        drop(handle);
-        assert!(app.upgrade().is_none());
-    }
-
-    #[test]
-    fn test_gpui_borrow() {
-        let cx = TestAppContext::single();
-        let observation_count = Rc::new(RefCell::new(0));
-
-        let state = cx.update(|cx| {
-            let state = cx.new(|_| false);
-            cx.observe(&state, {
-                let observation_count = observation_count.clone();
-                move |_, _| {
-                    let mut count = observation_count.borrow_mut();
-                    *count += 1;
-                }
-            })
-            .detach();
-
-            state
-        });
-
-        cx.update(|cx| {
-            // Calling this like this so that we don't clobber the borrow_mut above
-            *std::borrow::BorrowMut::borrow_mut(&mut state.as_mut(cx)) = true;
-        });
-
-        cx.update(|cx| {
-            state.write(cx, false);
-        });
-
-        assert_eq!(*observation_count.borrow(), 2);
-    }
-
-    #[gpui::test]
-    async fn test_restart_preserves_path_and_arguments(cx: &mut TestAppContext) {
-        #[cfg(unix)]
-        let user_data_dir = OsString::from_vec(b"/tmp/zzz data/\xff".to_vec());
-        #[cfg(not(unix))]
-        let user_data_dir = OsString::from("C:\\zzz data");
-        let arguments = vec![OsString::from("--user-data-dir"), user_data_dir];
-        let restart_path = PathBuf::from("updated-zzz");
-        let _application =
-            super::Application(cx.app.clone()).with_restart_arguments(arguments.clone());
-        let restart = cx.expect_restart();
-
-        cx.update(|cx| {
-            cx.set_restart_path(restart_path.clone());
-            cx.restart().log_err();
-        });
-
-        let (path, restart_arguments) = restart.await.expect("restart was not requested");
-        assert_eq!(path, Some(restart_path));
-        assert_eq!(restart_arguments, arguments);
-    }
-
-    #[gpui::test]
-    async fn spawn_after_quit_returns_a_cancelled_task(cx: &mut TestAppContext) {
-        let ran = Rc::new(Cell::new(false));
-        let task = cx.update(|cx| {
-            cx.quitting = true;
-            let task = cx.spawn({
-                let ran = ran.clone();
-                async move |_| ran.set(true)
-            });
-            cx.quitting = false;
-            task
-        });
-
-        assert!(
-            task.is_ready(),
-            "a task spawned after on_app_quit started never runs"
-        );
-        assert!(task.fallible().await.is_none());
-        assert!(!ran.get(), "the spawned closure must not run");
-    }
-
-    #[gpui::test]
-    async fn spawn_with_priority_after_quit_returns_a_cancelled_task(cx: &mut TestAppContext) {
-        let ran = Rc::new(Cell::new(false));
-        let task = cx.update(|cx| {
-            cx.quitting = true;
-            let task = cx.spawn_with_priority(Priority::High, {
-                let ran = ran.clone();
-                async move |_| ran.set(true)
-            });
-            cx.quitting = false;
-            task
-        });
-
-        assert!(
-            task.is_ready(),
-            "a task spawned after on_app_quit started never runs"
-        );
-        assert!(task.fallible().await.is_none());
-        assert!(!ran.get(), "the spawned closure must not run");
-    }
-}

@@ -189,9 +189,9 @@ float4 srgb_to_oklab(float4 color) {
     float m = 0.2119034982 * color.r + 0.6806995451 * color.g + 0.1073969566 * color.b;
     float s = 0.0883024619 * color.r + 0.2817188376 * color.g + 0.6299787005 * color.b;
 
-    float l_ = pow(l, 1.0/3.0);
-    float m_ = pow(m, 1.0/3.0);
-    float s_ = pow(s, 1.0/3.0);
+    float l_ = pow(max(l, 0.0), 1.0/3.0);
+    float m_ = pow(max(m, 0.0), 1.0/3.0);
+    float s_ = pow(max(s, 0.0), 1.0/3.0);
 
     return float4(
         0.2104542553 * l_ + 0.7936177850 * m_ - 0.0040720468 * s_,
@@ -475,14 +475,24 @@ float dash_alpha(
 //
 // Negative on the outside and positive on the inside.
 float quarter_ellipse_sdf(float2 pt, float2 radii) {
-    // Scale the space to treat the ellipse like a unit circle
-    float2 circle_vec = pt / radii;
-    float unit_circle_sdf = length(circle_vec) - 1.0;
-    // Approximate up-scaling of the length by using the average of the radii.
-    //
-    // TODO: A better solution would be to use the gradient of the implicit
-    // function for an ellipse to approximate a scaling factor.
-    return unit_circle_sdf * (radii.x + radii.y) * -0.5;
+    // A zero radius degenerates the inner edge into a sharp corner, where the
+    // larger component is the exact distance. This also keeps the divisions
+    // below finite.
+    if (min(radii.x, radii.y) <= 0.0) {
+        return -max(pt.x, pt.y);
+    }
+
+    // Scale the space to treat the ellipse like a unit circle. The scaling
+    // factor is the length of the implicit function's gradient, which approaches
+    // the exact distance near the surface and stays conservative further out.
+    float k0 = length(pt / radii);
+    float k1 = length(pt / (radii * radii));
+    if (k1 < 1e-8) {
+        // At the center of the corner, the nearest point is along the smaller
+        // radius.
+        return min(radii.x, radii.y);
+    }
+    return -k0 * (k0 - 1.0) / k1;
 }
 
 /*

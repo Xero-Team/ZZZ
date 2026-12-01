@@ -45,6 +45,7 @@ mod reasons;
 mod release;
 mod repo;
 mod scroll_handlers;
+mod shaders;
 mod silent_discards;
 mod test_code;
 mod test_markers;
@@ -66,9 +67,9 @@ enum CheckCommand {
     /// lint inheritance, lint suppressions, crate-level clippy configuration
     /// copies, locale catalog structure, keys, i18n call sites and catalog
     /// values, the nightly tool configuration (Miri and sanitizers), the
-    /// `unsafe` surface ledger, a `// SAFETY:` argument on every `unsafe` item,
-    /// a stated reason on every discarded fallible result and every panicking
-    /// call on a production path,
+    /// `unsafe` surface ledger, gpui's shader backend parity, a `// SAFETY:`
+    /// argument on every `unsafe` item, a stated reason on every discarded
+    /// fallible result and every panicking call on a production path,
     /// DCO, philosophy, ledger, workflows, CI gate
     /// wiring, the `gpui` public API snapshot, documentation formatting, and
     /// shell scripts.
@@ -96,6 +97,9 @@ enum CheckCommand {
     TestMarkers,
     /// Require every crate that contains `unsafe` to be listed in the ledger.
     UnsafeSurface,
+    /// Require the WGSL, HLSL, and MSL gpui shader backends to agree on the
+    /// structs and helper functions they share.
+    Shaders,
     /// Require every `unsafe` item to carry a `// SAFETY:` argument.
     UnsafeSafety,
     /// Require a `// reason:` on a discarded fallible result in a `gpui` crate.
@@ -186,6 +190,7 @@ pub fn run_check(args: CheckArgs) -> Result<()> {
         CheckCommand::LintSuppressions => lint_suppressions::check(),
         CheckCommand::TestMarkers => test_markers::check(),
         CheckCommand::UnsafeSurface => unsafe_surface::check(),
+        CheckCommand::Shaders => shaders::check(),
         CheckCommand::UnsafeSafety => unsafe_safety::check(),
         CheckCommand::SilentDiscards => silent_discards::check(),
         CheckCommand::PanickingCalls => panicking_calls::check(),
@@ -225,6 +230,7 @@ const GATES: &[(&str, fn() -> Result<()>)] = &[
     ("release metadata", release::check),
     ("test markers", test_markers::check),
     ("unsafe surface", unsafe_surface::check),
+    ("shader backend parity", shaders::check),
     ("unsafe safety comments", unsafe_safety::check),
     ("silent discards", silent_discards::check),
     ("panicking calls", panicking_calls::check),
@@ -553,7 +559,7 @@ fn run_script(command: &[&str], description: &str) -> Result<()> {
 mod tests {
     /// Deleting a line from `GATES` silently disables a gate for both local
     /// runs and CI, so the list length is pinned; adding a gate bumps it.
-    const GATE_COUNT: usize = 30;
+    const GATE_COUNT: usize = 31;
 
     #[test]
     fn gate_list_keeps_every_gate() {

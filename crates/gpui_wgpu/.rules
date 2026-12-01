@@ -1,0 +1,36 @@
+# gpui_wgpu shader rules
+
+## One change, three files
+
+`shaders.wgsl` here, `crates/gpui_windows/src/shaders.hlsl`, and
+`crates/gpui_apple/src/shaders.metal` are three hand-written implementations of
+the same primitives. A change to one is a change to three: upstream added
+gradient dithering to HLSL and MSL only (`5228ca61fe`), and the wgpu backend
+banded on dark gradients until someone noticed. `cargo xtask check shaders`
+catches a helper or a struct field that landed in two backends and missed the
+third; it cannot catch semantics that diverge while every name still matches, so
+read the other two before landing a change.
+
+## What the gate cannot see
+
+- **The sRGB transfer function already differs.** `linear_to_srgb` here is the
+  piecewise curve; HLSL and MSL use `pow(x, 2.2)`. Both feed the Oklab gradient
+  path, and the Oklab backends convert from encoded sRGB while WGSL converts
+  from linear. Fixing it means deciding which one is right for the target
+  formats (`Bgra8Unorm` here and `BGRA8Unorm` in `metal_renderer.rs`, both
+  non-sRGB) and changing all three together.
+- **`pow` on a value that can be negative is NaN, not zero.** Oklab's cube root
+  and the sRGB curves take linear RGB, which goes negative for out-of-gamut
+  hsla. Clamp the argument (`pow(max(x, 0.0), …)`) in every backend rather than
+  relying on a `select` to drop the NaN.
+- **Naga has no `clip_distance`**, so WGSL clips in the fragment shader where
+  HLSL and MSL clip in the vertex shader. A fix that moves work between stages
+  does not port.
+
+## Matrix convention
+
+Rust stores `TransformationMatrix::rotation_scale` row-major. HLSL multiplies
+the row vector (`mul(position, m)`) and MSL indexes rows (`m[0][0] * x + …`), so
+both apply `Mᵀ`. WGSL matrices are column-major, which is why it writes
+`transpose(transform.rotation_scale) * position`. Dropping that `transpose`
+mirrors every rotated sprite.

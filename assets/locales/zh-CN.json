@@ -2453,6 +2453,8 @@
     "workspace.welcome.return_to_onboarding": "返回引导",
     "workspace.error.failed_to_save": "保存失败",
     "workspace.notification.database_failed": "加载数据库文件失败。",
+    "workspace.notification.database_newer_version": "较新版本的 ZZZ 修改了数据库。",
+    "workspace.notification.database_newer_version_detail": "更新 ZZZ 以恢复工作区；在此之前不会保存任何内容。",
     "workspace.notification.file_an_issue": "提交问题",
     "workspace.notification.wsl_path": "{} 位于 WSL 文件系统中，除非你使用 WSL 远程打开它，否则某些功能可能无法正常工作",
     "workspace.notification.open_in_wsl": "在 WSL 中打开",

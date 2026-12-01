@@ -43,7 +43,8 @@ not to promise a compatibility window: every workspace member sets
 
 `.rules` says a rule that applies to a single crate belongs in that crate's
 own `.rules` file, which agents read alongside the root one. Today that is
-only `docs/.rules`, plus `docs/AGENTS.md` for the documentation toolchain.
+`docs/.rules`, `docs/AGENTS.md` for the documentation toolchain, and
+`crates/gpui_wgpu/.rules` for the three hand-written shader backends.
 
 The empty slot is deliberate. `.rules` has a high bar — non-obvious,
 repeatedly encountered, and specific enough to act on — and a crate-level

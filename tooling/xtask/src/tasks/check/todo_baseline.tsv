@@ -24,10 +24,11 @@ crates/editor/src/actions.rs	1
 crates/editor/src/code_context_menus.rs	3
 crates/editor/src/display_map/block_map.rs	2
 crates/editor/src/display_map/wrap_map.rs	1
-crates/editor/src/editor.rs	7
+crates/editor/src/editor.rs	6
 crates/editor/src/editor_tests.rs	5
 crates/editor/src/element.rs	5
 crates/editor/src/git/blame.rs	1
+crates/editor/src/gutter_decorations.rs	1
 crates/editor/src/hover_popover.rs	2
 crates/editor/src/inlays.rs	1
 crates/editor/src/linked_editing_ranges.rs	1
@@ -82,7 +83,7 @@ crates/multi_buffer/src/multi_buffer_tests.rs	1
 crates/outline_panel/src/outline_panel.rs	1
 crates/project_panel/src/project_panel.rs	1
 crates/project/src/buffer_store.rs	1
-crates/project/src/debugger/breakpoint_store.rs	1
+crates/project/src/debugger/breakpoint_store/breakpoints_in_file.rs	1
 crates/project/src/debugger/dap_command.rs	3
 crates/project/src/debugger/session.rs	5
 crates/project/src/git_store/git_traversal.rs	1

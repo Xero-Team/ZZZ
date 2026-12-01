@@ -105,7 +105,9 @@ def table_rows(path):
         cells = [c.strip() for c in line.strip("|").split("|")]
         if len(cells) != 4:
             continue
-        sha = cells[0]
+        # Reports render SHAs as inline code spans in some batches and bare in
+        # others; the ledger stores bare hex either way.
+        sha = cells[0].strip("`")
         cls = cells[1]
         if cls in CLASSES and SHA_RE.match(sha):
             found.append((sha, cls, clean(cells[3])))

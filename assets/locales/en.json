@@ -2453,6 +2453,8 @@
     "workspace.welcome.return_to_onboarding": "Return to Onboarding",
     "workspace.error.failed_to_save": "Failed to save",
     "workspace.notification.database_failed": "Failed to load the database file.",
+    "workspace.notification.database_newer_version": "A newer version of ZZZ changed the database.",
+    "workspace.notification.database_newer_version_detail": "Update ZZZ to restore your workspace; until then, nothing is saved.",
     "workspace.notification.file_an_issue": "File an Issue",
     "workspace.notification.wsl_path": "{} is inside a WSL filesystem, some features may not work unless you open it with WSL remote",
     "workspace.notification.open_in_wsl": "Open in WSL",

@@ -19,18 +19,18 @@ project and is not part of this batch.
 
 ## Decisions
 
-| Upstream     | Class   | Local commit | Disposition                                                     |
-| ------------ | ------- | ------------ | --------------------------------------------------------------- |
-| `1416404b88` | B       | `97d7f6ba3f` | Discarding unstaged changes keeps staged content                |
-| `64d14ea8`   | B       | `95b3b8e65f` | Three-stage gpg signing fallback                                |
-| `4a9a863c`   | B       | `621d602afc` | Indent after a block-comment closing line from the opening line |
-| `a473ea63`   | B       | `e57186f731` | Image viewer drops the previous atlas entry on reload           |
-| `4bdf188c`   | B       | `442846f3be` | Stash tracked changes without untracked files                   |
-| `7ecab315`   | B       | `9482d09402` | Project search drops closed untitled buffers                    |
-| `66432e4ca9` | B       | `6fd11deaed` | Canonical LSP paths map into symlinked external directories     |
-| `ab7d21d4`   | C       | none         | Workspace diagnostics polling rework; local tree predates it    |
-| `1e2e422c`   | pending | none         | Extension LSP settings over remote, 4645 lines                  |
-| `45077524`   | pending | none         | Idle-sleep suppression during a streaming turn, 1750 lines      |
+| Upstream     | Class   | Local commit | Disposition                                                                                              |
+| ------------ | ------- | ------------ | -------------------------------------------------------------------------------------------------------- |
+| `1416404b88` | B       | `97d7f6ba3f` | Discarding unstaged changes keeps staged content                                                         |
+| `64d14ea8`   | B       | `95b3b8e65f` | Three-stage gpg signing fallback                                                                         |
+| `4a9a863c`   | B       | `621d602afc` | Indent after a block-comment closing line from the opening line                                          |
+| `a473ea63`   | B       | `e57186f731` | Image viewer drops the previous atlas entry on reload                                                    |
+| `4bdf188c`   | B       | `442846f3be` | Stash tracked changes without untracked files                                                            |
+| `7ecab315`   | B       | `9482d09402` | Project search drops closed untitled buffers                                                             |
+| `66432e4ca9` | B       | `6fd11deaed` | Canonical LSP paths map into symlinked external directories                                              |
+| `ab7d21d4`   | C       | none         | Workspace diagnostics polling rework; local tree predates it and its diagnostics implementation diverges |
+| `1e2e422c`   | pending | none         | Extension LSP settings over remote, 4645 lines                                                           |
+| `45077524`   | pending | none         | Idle-sleep suppression during a streaming turn, 1750 lines                                               |
 
 The two `pending` rows are not classified: this run ended before they were ported.
 They stay unreviewed and must not be treated as rejected.
