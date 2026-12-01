@@ -40,6 +40,7 @@ mod locale_placeholders;
 mod module_layout;
 mod msrv;
 mod nightly_tools;
+mod reasons;
 mod release;
 mod repo;
 mod scroll_handlers;

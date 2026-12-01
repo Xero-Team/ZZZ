@@ -98,7 +98,7 @@ fn unjustified_discards(source: &str) -> Vec<usize> {
         if !is_discard(&code_lines, index) {
             continue;
         }
-        if is_justified(&original, &code_lines, index) {
+        if super::reasons::justified(&original, &code_lines, index) {
             continue;
         }
         findings.push(index + 1);
@@ -115,7 +115,7 @@ fn is_discard(code_lines: &[&str], index: usize) -> bool {
         return false;
     }
 
-    let start = statement_start(code_lines, index);
+    let start = super::reasons::statement_start(code_lines, index);
     let statement = code_lines[start..=index].join("\n");
     // A statement that already reports the error is not silent.
     if statement.contains(".log_err(")
@@ -155,56 +155,6 @@ fn binds_underscore(line: &str) -> bool {
         }
     }
     false
-}
-
-/// The line the statement ending on `index` begins on.
-///
-/// Method chains put `.ok();` on its own line, so the decision needs the line
-/// that owns the binding, not the line that ends the call.
-fn statement_start(code_lines: &[&str], index: usize) -> usize {
-    let mut cursor = index;
-    while cursor > 0 {
-        let current = code_lines[cursor].trim();
-        let previous = code_lines[cursor - 1].trim();
-        if previous.is_empty() || !(current.starts_with('.') || continues_chain(previous)) {
-            break;
-        }
-        cursor -= 1;
-    }
-    cursor
-}
-
-/// Whether a line ends in a way that continues the statement below it.
-fn continues_chain(line: &str) -> bool {
-    line.ends_with(['.', '(', ',', '=', '&', '|', ':', '<', '[', ')'])
-}
-
-fn is_justified(original: &[&str], code_lines: &[&str], index: usize) -> bool {
-    if has_reason(original[index]) {
-        return true;
-    }
-    // The reason sits above the statement, which may span several lines and may
-    // be preceded by the attributes that gate it.
-    let mut cursor = statement_start(code_lines, index);
-    while cursor > 0 {
-        let previous = original[cursor - 1].trim();
-        if previous.is_empty() || !(is_comment(previous) || previous.starts_with("#[")) {
-            break;
-        }
-        if has_reason(previous) {
-            return true;
-        }
-        cursor -= 1;
-    }
-    false
-}
-
-fn has_reason(line: &str) -> bool {
-    line.contains("// reason:") || line.contains("/* reason:")
-}
-
-fn is_comment(line: &str) -> bool {
-    line.starts_with("//") || line.starts_with("/*") || line.starts_with('*')
 }
 
 fn is_identifier_character(character: char) -> bool {
