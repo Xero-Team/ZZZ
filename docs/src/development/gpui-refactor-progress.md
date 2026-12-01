@@ -1260,7 +1260,90 @@ API 快照各多一行转发记录。
 
 提交：`938502e3ec`（单一来源与上限）。
 
-下一步：B3（测试上下文合并，含 `#[cfg(any(test, feature = ...))]` 的按项 cfg 掩蔽）。
+### B3：测试代码归类与上下文转发收敛
+
+状态：`COMPLETE`
+
+A3 与 B1 各留了一笔债在这里，两笔互相独立。
+
+第一笔是门禁把 test-support 代码当生产代码。`literals` 的遮罩只认 `#[cfg(test)] mod … { … }`，
+形如 `#[cfg(any(test, feature = "test-support"))] fn …` 或
+`#[cfg(any(test, feature = "leak-detection"))] impl Drop for LeakDetector` 的项仍被逐行扫描。结果
+`entity_map.rs` 的泄漏检测与 `executor.rs` 的 test-support 方法把 20 处 panic 计入基线，而这些路径
+用户走不到。基线里混着不可达条目，新增的 panic 就不显眼。
+
+遮罩改为按项：接受 `mod`、`fn`、`impl`、`impl<`、`struct`、`enum`、`union`、`trait`、`const`、
+`static`、`type`、`extern`、`macro_rules!`，并且要求项真的带花括号才遮。无 body 的项在 `;` 处结束、
+保持原样，否则一条 `#[cfg(test)] static LIMIT: usize = 4;` 会把下一行一起吞掉。新增测试分别覆盖被
+门控的 `fn`、`impl`、泛型 `impl`、`static`，以及不得遮罩的无 body 项。函数改名为 `mask_test_items`，
+`silent-discards`、`reasons`、`panicking-calls` 三个门禁共用它。
+
+基线从 338 处 / 71 文件收窄到 **318 处 / 71 文件**：`entity_map.rs` 22 → 12、`executor.rs` 12 → 2。
+剩下的 12 + 2 处在未门控的函数体里（被门控的 struct 字段初始化、`RefCell` 借用 panic），按项遮罩看
+不进函数体，这是方法的边界而不是漏改。
+
+第二笔是 `AppContext` 的样板。trait 原本有 8 个必需方法，9 个实现逐个手写，其中 7 个实现做的是同一
+件事：借用自己的 `App`，再调同名方法。四个测试/基准上下文各自为此维护 88–176 行；改一次 trait 要改
+所有实现，连 `#[derive(AppContext)]` 宏都得按名字生成每一个方法。
+
+现在只剩两个必需访问器 `with_app` / `with_app_mut`，`new`、`reserve_entity`、`insert_entity`、
+`update_entity`、`read_entity`、`update_window`、`with_window`、`read_window`、`read_global` 都由默认
+实现按它们写一遍。`as_mut`（要返回借用自 `self` 的 `GpuiBorrow`）与 `background_spawn` 仍必需，因为
+这两个没法经由对 `App` 的借用来表达。
+
+| 实现                   | 改动后                                                                      |
+| ---------------------- | --------------------------------------------------------------------------- |
+| `App`                  | 保留全部实现（它就是 `App` 本身），只加 `f(self)` 的两个访问器              |
+| `AsyncApp`             | 保留全部实现（退出流程与 `try_borrow` 检查是行为），只加访问器              |
+| `AsyncWindowContext`   | 同上，访问器转交 `AsyncApp`                                                 |
+| `Context<'_, T>`       | 收窄到访问器 + `as_mut` + `background_spawn`                                |
+| `TestAppContext`       | 收窄到访问器 + 各自的 `as_mut` panic 文案 + `background_spawn`              |
+| `VisualTestContext`    | 收窄；保留 `new`/`insert_entity`（它们走窗口，且窗口 id 要进 effect）       |
+| `VisualTestAppContext` | 收窄到访问器 + `as_mut` panic + `background_spawn`                          |
+| `BenchAppContext`      | 收窄到访问器 + `as_mut` panic + `background_spawn`                          |
+| `BenchWindowContext`   | 收窄；保留 `new`/`insert_entity`（同 `VisualTestContext`），访问器转交 `cx` |
+
+`#[derive(AppContext)]` 生成的部分从 96 行降到 33 行，只列出剩下的四个必需方法；`App` 的 impl 因为
+`with_app_mut` 就是 `f(self)`，不能删任何一个覆写——删掉就会落回默认实现并自我递归。
+
+净减 476 行：`test_context.rs` −146、`bench_context.rs` −139、`context.rs` −78、
+`headless_app_context.rs` −78、`visual_test_context.rs` −73，`gpui.rs` +57（默认实现与文档），
+`app.rs` +8。
+
+验证：
+
+| 命令或检查                                                                     | 结果      | 证据                                                                  |
+| ------------------------------------------------------------------------------ | --------- | --------------------------------------------------------------------- |
+| `cargo nextest run -p gpui`                                                    | `PASS`    | 309 passed                                                            |
+| `cargo nextest run -p gpui_linux`                                              | `PASS`    | 39 passed                                                             |
+| `cargo test -p xtask`                                                          | `PASS`    | 325 passed，含新增的四个按项遮罩测试                                  |
+| `cargo test -p gpui_macros --test derive_context`                              | `PASS`    | 收窄后的 derive 生成的 impl 通过                                      |
+| `cargo check --locked -p gpui -p gpui_platform -p gpui_wgpu -p gpui_linux`     | `PASS`    | 本机可编译的四个 crate                                                |
+| `cargo xtask check panicking-calls`                                            | `PASS`    | 基线同步收窄到 318 处 / 71 文件                                       |
+| `cargo xtask check all`                                                        | `PASS`    | all 30 repository checks passed                                       |
+| `cargo xtask check gpui-api`                                                   | `PASS`    | 见下                                                                  |
+| `cargo xtask check file-size`                                                  | `PASS`    | 除 `app.rs` 外全部变短                                                |
+| `cargo xtask clippy`                                                           | `PASS`    | 工作区、`cargo-machete`、`typos` 全部通过                             |
+| `cargo check --locked -p gpui_macos --tests --target x86_64-apple-darwin`      | `NOT RUN` | 本机无 Apple target std；与 B2 同一限制                               |
+| `cargo check --locked -p gpui_windows --tests --target x86_64-pc-windows-msvc` | `NOT RUN` | 同上                                                                  |
+| `cargo check --locked -p gpui_web --target wasm32-unknown-unknown`             | `NOT RUN` | `wasm_thread` 在 stable 上要求 `#![feature]`，不为此切 nightly        |
+| `cargo nextest run --workspace`                                                | `NOT RUN` | `cargo xtask clippy` 已做全工作区类型检查；行为面只经 `gpui` 测试验证 |
+
+偏差与代价：
+
+- API 快照多出 `AppContext::with_app` 与 `AppContext::with_app_mut`，另有 5 条同名方法条目因为 `;` 换成
+  `{ … }` 而在尾逗号上重排，属于快照渲染差异，不是签名变化。
+- 这是对树外实现者的破坏性变更：需要在各自的 `AppContext` 实现里补两个访问器。用户明确选择了这条路径，
+  而不是内部 `macro_rules!` 转发或保留现状。
+- `AsyncApp` 与 `AsyncWindowContext` 新增的访问器不经过退出检查，也不经过 `try_borrow`；它们只是把
+  `App` 交出去。调用方要自己判断是否在退出流程里，这一点写在 `with_app_mut` 的文档里。
+- `crates/gpui/src/app.rs` 上限 2652 → 2660：`App` 的 impl 必须自己给出两个访问器，8 行；B1 刚把这个
+  上限降下来，本次按实际行数抬回，其余文件都在收紧。
+
+提交：`acf03b1f37`（按项遮罩与基线收窄）、`d54b02dd52`（访问器与 9 个实现）。
+
+下一步：B4（`docs/src/development/crates.md` 记录边界、capability 与 panic 约定，含 B2 的
+“窗口控件只由 `PlatformWindow::window_controls()` 回答”）。
 
 ## Upstream A/B/C 记录
 
