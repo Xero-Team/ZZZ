@@ -207,11 +207,11 @@ crates/language_tools/src/lsp_button.rs	1782
 crates/language_tools/src/lsp_log_view.rs	1356
 crates/lsp_command_selector/src/lsp_command_selector.rs	1176
 crates/lsp/src/lsp.rs	2686
-crates/markdown_preview/src/markdown_preview_view.rs	3991
+crates/markdown_preview/src/markdown_preview_view.rs	4219
 crates/markdown/src/clipboard_html.rs	1714
 crates/markdown/src/html/html_minifier.rs	829
 crates/markdown/src/html/html_parser.rs	1015
-crates/markdown/src/markdown.rs	8559
+crates/markdown/src/markdown.rs	8851
 crates/markdown/src/math.rs	1760
 crates/markdown/src/mermaid.rs	2022
 crates/markdown/src/parser.rs	2204

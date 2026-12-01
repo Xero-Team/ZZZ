@@ -9512,6 +9512,8 @@ dependencies = [
  "log",
  "markdown",
  "project",
+ "schemars 1.2.3",
+ "serde",
  "serde_json",
  "settings",
  "theme",

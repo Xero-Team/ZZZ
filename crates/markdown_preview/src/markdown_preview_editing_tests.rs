@@ -122,3 +122,211 @@ fn offsets_are_clamped_to_char_boundaries() {
     assert_eq!(clamp("é", 99), 2);
     assert_eq!(enter("é", 1).text, "\n");
 }
+
+/// Splits `marked` at its `«` and `»`, running `command` over the range between them.
+///
+/// A bare `|` marks a collapsed selection at that offset.
+fn run_selection(
+    marked: &str,
+    command: impl Fn(&str, std::ops::Range<usize>) -> Option<Edit>,
+) -> String {
+    let (source, selection) = if let (Some(open), Some(close)) =
+        (marked.find('«'), marked.find('»'))
+    {
+        (
+            marked.replace(['«', '»'], ""),
+            open..close - '«'.len_utf8(),
+        )
+    } else {
+        let caret = marked.find('|').expect("a `|` or `«»` marks the caret");
+        (marked.replacen('|', "", 1), caret..caret)
+    };
+
+    let edit = command(&source, selection).expect("the command applies");
+    let (text, _) = apply(&source, edit.clone());
+    let mut marked = text;
+    if let Some(anchor) = edit.anchor.filter(|anchor| *anchor != edit.caret) {
+        marked.insert(anchor.max(edit.caret), '»');
+        marked.insert(anchor.min(edit.caret), '«');
+    } else {
+        marked.insert(edit.caret, '|');
+    }
+    marked
+}
+
+#[test]
+fn bold_wraps_the_word_at_the_caret() {
+    assert_eq!(
+        run_selection("make this |bold now", |source, selection| toggle_wrap(
+            source,
+            selection,
+            Wrap::Bold
+        )),
+        "make this **«bold»** now"
+    );
+}
+
+#[test]
+fn bold_again_unwraps_the_same_word() {
+    assert_eq!(
+        run_selection("make this **«bold»** now", |source, selection| toggle_wrap(
+            source,
+            selection,
+            Wrap::Bold
+        )),
+        "make this «bold» now"
+    );
+}
+
+#[test]
+fn italic_nests_inside_bold() {
+    assert_eq!(
+        run_selection("**«bold»**", |source, selection| toggle_wrap(
+            source,
+            selection,
+            Wrap::Italic
+        )),
+        "***«bold»***"
+    );
+}
+
+#[test]
+fn wrapping_keeps_the_whitespace_outside_the_markers() {
+    assert_eq!(
+        run_selection("|word  next", |source, selection| toggle_wrap(
+            source,
+            selection,
+            Wrap::Code
+        )),
+        "`«word»`  next"
+    );
+}
+
+#[test]
+fn wrapping_a_selection_trims_its_edges() {
+    assert_eq!(
+        run_selection("a «b c »d", |source, selection| toggle_wrap(
+            source,
+            selection,
+            Wrap::Bold
+        )),
+        "a **«b c»** d"
+    );
+}
+
+#[test]
+fn wrapping_without_a_word_inserts_nothing() {
+    assert!(toggle_wrap("   ", 1..1, Wrap::Bold).is_none());
+}
+
+#[test]
+fn link_turns_the_selection_into_its_text() {
+    assert_eq!(
+        run_selection("see «docs» here", |source, selection| Some(insert_link(
+            source, selection
+        ))),
+        "see [docs](|) here"
+    );
+}
+
+#[test]
+fn link_without_a_selection_waits_for_the_text() {
+    assert_eq!(
+        run_selection("see |here", |source, selection| Some(insert_link(
+            source, selection
+        ))),
+        "see [|]()here"
+    );
+}
+
+#[test]
+fn bullet_list_toggles_the_caret_line() {
+    assert_eq!(
+        run_selection("|item", |source, selection| toggle_list(
+            source,
+            selection,
+            ListKind::Bullet
+        )),
+        "- |item"
+    );
+    assert_eq!(
+        run_selection("- |item", |source, selection| toggle_list(
+            source,
+            selection,
+            ListKind::Bullet
+        )),
+        "|item"
+    );
+}
+
+#[test]
+fn ordered_list_numbers_the_lines_of_a_selection() {
+    assert_eq!(
+        run_selection("«a\nb»", |source, selection| toggle_list(
+            source,
+            selection,
+            ListKind::Ordered
+        )),
+        "1. «a\n2. b»"
+    );
+}
+
+#[test]
+fn list_markers_keep_the_quote_and_indentation() {
+    assert_eq!(
+        run_selection(">     |item", |source, selection| toggle_list(
+            source,
+            selection,
+            ListKind::Bullet
+        )),
+        ">     - |item"
+    );
+}
+
+#[test]
+fn a_list_switches_kind_instead_of_gaining_a_second_marker() {
+    assert_eq!(
+        run_selection("- |item", |source, selection| toggle_list(
+            source,
+            selection,
+            ListKind::Ordered
+        )),
+        "1. |item"
+    );
+}
+
+#[test]
+fn heading_sets_the_level_of_the_caret_line() {
+    assert_eq!(
+        run_selection("|Title", |source, selection| set_heading(
+            source, selection, 2
+        )),
+        "## |Title"
+    );
+    assert_eq!(
+        run_selection("# Head|", |source, selection| set_heading(
+            source, selection, 3
+        )),
+        "### Head|"
+    );
+}
+
+#[test]
+fn heading_at_its_own_level_clears_it() {
+    assert_eq!(
+        run_selection("## |Title", |source, selection| set_heading(
+            source, selection, 2
+        )),
+        "|Title"
+    );
+}
+
+#[test]
+fn heading_goes_behind_a_quote() {
+    assert_eq!(
+        run_selection("> |quoted", |source, selection| set_heading(
+            source, selection, 1
+        )),
+        "> # |quoted"
+    );
+}

@@ -1,6 +1,7 @@
 use gpui::{App, actions};
 use workspace::Workspace;
 
+mod markdown_preview_caret;
 mod markdown_preview_editing;
 pub mod markdown_preview_settings;
 pub mod markdown_preview_view;
@@ -62,9 +63,50 @@ actions!(
         /// Moves the caret to the start of its line.
         EditLineStart,
         /// Moves the caret to the end of its line.
-        EditLineEnd
+        EditLineEnd,
+        /// Moves the caret to the start of the previous word.
+        EditWordLeft,
+        /// Moves the caret to the end of the next word.
+        EditWordRight,
+        /// Extends the selection one character back.
+        EditSelectLeft,
+        /// Extends the selection one character forward.
+        EditSelectRight,
+        /// Extends the selection to the line above.
+        EditSelectUp,
+        /// Extends the selection to the line below.
+        EditSelectDown,
+        /// Extends the selection to the start of its line.
+        EditSelectLineStart,
+        /// Extends the selection to the end of its line.
+        EditSelectLineEnd,
+        /// Extends the selection to the start of the previous word.
+        EditSelectWordLeft,
+        /// Extends the selection to the end of the next word.
+        EditSelectWordRight,
+        /// Wraps the selection, or the word at the caret, in `**bold**`.
+        EditBold,
+        /// Wraps the selection, or the word at the caret, in `*italics*`.
+        EditItalic,
+        /// Wraps the selection, or the word at the caret, in backticks.
+        EditCode,
+        /// Turns the selection into the text of a link, with the caret in the destination.
+        EditLink,
+        /// Toggles a `-` marker on the lines the selection touches.
+        EditBulletList,
+        /// Toggles a numbered marker on the lines the selection touches.
+        EditOrderedList
     ]
 );
+
+/// Sets the heading level of the caret's line, clearing the heading when the line
+/// already has that level.
+#[derive(Clone, Debug, PartialEq, Eq, serde::Deserialize, serde::Serialize, schemars::JsonSchema, gpui::Action)]
+#[action(namespace = markdown)]
+#[serde(deny_unknown_fields)]
+pub struct SetHeadingLevel {
+    pub level: u8,
+}
 
 pub fn init(cx: &mut App) {
     workspace::register_serializable_item::<MarkdownPreviewView>(cx);

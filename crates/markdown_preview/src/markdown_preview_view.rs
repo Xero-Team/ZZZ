@@ -51,14 +51,20 @@ use workspace::{
     delete_unloaded_items,
 };
 
-use crate::markdown_preview_editing::{self, CaretMovement, Edit, EditingTarget};
+use crate::markdown_preview_caret::CaretMovement;
+use crate::markdown_preview_editing::{
+    self, Edit, EditingTarget, ListKind, Wrap, insert_link, set_heading, toggle_list, toggle_wrap,
+};
 use crate::markdown_preview_settings::MarkdownPreviewSettings;
 use crate::{
-    CloseAndReturnToEditor, EditBackspace, EditDelete, EditDown, EditEnter, EditLeft, EditLineEnd,
-    EditLineStart, EditOutdent, EditRight, EditTab, EditUp, OpenFollowingPreview, OpenPreview,
-    OpenPreviewToTheSide, ScrollDown, ScrollDownByItem, ScrollPageDown, ScrollPageUp,
-    ScrollToBottom, ScrollToTop, ScrollUp, ScrollUpByItem, StartEditing, StopEditing,
+    CloseAndReturnToEditor, EditBackspace, EditBold, EditBulletList, EditCode, EditDelete,
+    EditDown, EditEnter, EditItalic, EditLeft, EditLineEnd, EditLineStart, EditLink, EditOrderedList,
+    EditOutdent, EditRight, EditSelectDown, EditSelectLeft, EditSelectLineEnd, EditSelectLineStart,
+    EditSelectRight, EditSelectUp, EditSelectWordLeft, EditSelectWordRight, EditTab, EditUp,
+    EditWordLeft, EditWordRight, OpenFollowingPreview, OpenPreview, OpenPreviewToTheSide,
+    ScrollDown, ScrollDownByItem, SetHeadingLevel, StartEditing, StopEditing,
 };
+use crate::{ScrollPageDown, ScrollPageUp, ScrollToBottom, ScrollToTop, ScrollUp, ScrollUpByItem};
 
 const REPARSE_DEBOUNCE: Duration = Duration::from_millis(200);
 
@@ -86,6 +92,8 @@ pub struct MarkdownPreviewView {
     /// `Markdown` mirrors this for rendering, but the mirror is cleared whenever the
     /// rendered document is replaced, so the preview keeps the authoritative copy.
     editing_caret: Option<usize>,
+    /// The fixed end of a selection built with Shift.
+    editing_anchor: Option<usize>,
     /// Search results depend on the parsed markdown, which lags behind the source while a
     /// background parse is in flight. Tracked so matches can be invalidated once it lands.
     markdown_parse_pending: bool,
@@ -399,6 +407,7 @@ impl MarkdownPreviewView {
                 mode,
                 editing: PreviewEditing::Reading,
                 editing_caret: None,
+                editing_anchor: None,
                 markdown_parse_pending: false,
                 nav_history: None,
             };
@@ -639,13 +648,18 @@ impl MarkdownPreviewView {
             view.update(cx, move |view, cx| {
                 if let Some((contents, selection_start)) = update {
                     let editing_caret = view.editing_caret;
+                    let editing_anchor = view.editing_anchor;
                     view.markdown.update(cx, |markdown, cx| {
                         markdown.reset(contents, cx);
-                        // `reset` drops the caret along with the parsed document it
-                        // belonged to, so the mirror has to be restored before the
-                        // re-render that follows.
-                        if editing_caret.is_some() {
-                            markdown.set_editing_caret(editing_caret, cx);
+                        // `reset` drops the selection along with the parsed document
+                        // it belonged to, so the mirror has to be restored before the
+                        // re-render that follows. A selection a formatting command
+                        // left behind survives as long as its anchor is kept.
+                        if let Some(caret) = editing_caret {
+                            match editing_anchor {
+                                Some(anchor) => markdown.set_editing_selection(anchor, caret, cx),
+                                None => markdown.set_editing_caret(Some(caret), cx),
+                            }
                         }
                     });
                     if view.editing == PreviewEditing::Editing {
@@ -1612,9 +1626,30 @@ impl MarkdownPreviewView {
     /// Sets the caret, keeping the rendered document's copy in sync.
     fn set_editing_caret(&mut self, caret: Option<usize>, cx: &mut Context<Self>) {
         self.editing_caret = caret;
+        self.editing_anchor = None;
         if let Some(target) = self.editing_target() {
             target.set_caret(caret, cx);
         }
+    }
+
+    /// Copies the caret and anchor out of the rendered document.
+    ///
+    /// The document is authoritative: a drag, a key repeat, or a write-through can
+    /// move the selection without going through this view.
+    fn record_editing_state(&mut self, cx: &mut Context<Self>) {
+        let Some(target) = self.editing_target() else {
+            return;
+        };
+        let selection = target.selection(cx);
+        let head = target.caret(cx);
+        self.editing_caret = Some(head);
+        self.editing_anchor = if selection.start == selection.end {
+            None
+        } else if head == selection.start {
+            Some(selection.end)
+        } else {
+            Some(selection.start)
+        };
     }
 
     /// Routes text typed into the rendered document back to the buffer it came from.
@@ -1625,18 +1660,23 @@ impl MarkdownPreviewView {
         let view = cx.entity().downgrade();
         self.markdown.update(cx, |markdown, cx| {
             markdown.set_edit_callback(
-                Some(Rc::new(move |range, text, _window, cx: &mut App| {
+                Some(Rc::new(move |edit, _window, cx: &mut App| {
                     let Some(view) = view.upgrade() else {
                         return;
                     };
                     view.update(cx, |this, cx| {
                         if let Some(target) = this.editing_target() {
-                            let edit = Edit {
-                                caret: range.start + text.len(),
-                                range,
-                                text: text.to_string(),
-                            };
-                            this.editing_caret = Some(target.apply(edit, cx));
+                            let caret = edit.range.start + edit.caret.min(edit.text.len());
+                            target.apply(
+                                Edit {
+                                    caret,
+                                    range: edit.range,
+                                    text: edit.text.to_string(),
+                                    anchor: None,
+                                },
+                                cx,
+                            );
+                            this.record_editing_state(cx);
                         }
                     });
                 })),
@@ -1646,16 +1686,22 @@ impl MarkdownPreviewView {
     }
 
     /// Deletes the selection if there is one, otherwise runs `command`.
+    ///
+    /// A selection in the reading state belongs to copying, so it is left alone:
+    /// otherwise Backspace would rewrite the buffer the preview is only showing.
     fn delete_then(
         &mut self,
         command: impl FnOnce(&str, usize) -> Option<Edit>,
         cx: &mut Context<Self>,
     ) {
+        if self.editing != PreviewEditing::Editing {
+            return;
+        }
         let Some(target) = self.editing_target() else {
             return;
         };
-        if let Some(caret) = target.delete_selection(cx) {
-            self.editing_caret = Some(caret);
+        if target.delete_selection(cx).is_some() {
+            self.record_editing_state(cx);
             return;
         }
         self.run_command(command, cx);
@@ -1667,26 +1713,53 @@ impl MarkdownPreviewView {
         command: impl FnOnce(&str, usize) -> Option<Edit>,
         cx: &mut Context<Self>,
     ) {
+        if self.editing != PreviewEditing::Editing {
+            return;
+        }
         let Some(target) = self.editing_target() else {
             return;
         };
-        let Some(caret) = self.editing_caret else {
-            return;
-        };
-        if let Some(caret) = target.run(caret, command, cx) {
-            self.editing_caret = Some(caret);
+        let caret = target.caret(cx);
+        if target.run(caret, command, cx).is_some() {
+            self.record_editing_state(cx);
         }
     }
 
-    fn move_editing_caret(&mut self, movement: CaretMovement, cx: &mut Context<Self>) {
+    /// Runs `command` against the source and the selection, and keeps what it selects.
+    fn run_command_over(
+        &mut self,
+        command: impl FnOnce(&str, Range<usize>) -> Option<Edit>,
+        cx: &mut Context<Self>,
+    ) {
+        if self.editing != PreviewEditing::Editing {
+            return;
+        }
         let Some(target) = self.editing_target() else {
             return;
         };
-        let Some(caret) = self.editing_caret else {
+        if target.run_over(command, cx).is_some() {
+            self.record_editing_state(cx);
+        }
+    }
+
+    fn move_editing_caret(
+        &mut self,
+        movement: CaretMovement,
+        extend: bool,
+        cx: &mut Context<Self>,
+    ) {
+        if self.editing != PreviewEditing::Editing {
+            return;
+        }
+        let Some(target) = self.editing_target() else {
             return;
         };
-        if let Some(caret) = target.move_to(caret, movement, cx) {
-            self.editing_caret = Some(caret);
+        let anchor = match (extend, self.editing_anchor) {
+            (true, Some(anchor)) => anchor,
+            _ => target.caret(cx),
+        };
+        if target.move_to(anchor, movement, extend, cx).is_some() {
+            self.record_editing_state(cx);
         }
     }
 
@@ -1720,11 +1793,11 @@ impl MarkdownPreviewView {
     }
 
     fn edit_left(&mut self, _: &EditLeft, _window: &mut Window, cx: &mut Context<Self>) {
-        self.move_editing_caret(CaretMovement::Left, cx);
+        self.move_editing_caret(CaretMovement::Left, false, cx);
     }
 
     fn edit_right(&mut self, _: &EditRight, _window: &mut Window, cx: &mut Context<Self>) {
-        self.move_editing_caret(CaretMovement::Right, cx);
+        self.move_editing_caret(CaretMovement::Right, false, cx);
     }
 
     fn edit_up(&mut self, _: &EditUp, window: &mut Window, cx: &mut Context<Self>) {
@@ -1732,7 +1805,7 @@ impl MarkdownPreviewView {
             self.scroll_up(&ScrollUp, window, cx);
             return;
         }
-        self.move_editing_caret(CaretMovement::Up, cx);
+        self.move_editing_caret(CaretMovement::Up, false, cx);
     }
 
     fn edit_down(&mut self, _: &EditDown, window: &mut Window, cx: &mut Context<Self>) {
@@ -1740,15 +1813,154 @@ impl MarkdownPreviewView {
             self.scroll_down(&ScrollDown, window, cx);
             return;
         }
-        self.move_editing_caret(CaretMovement::Down, cx);
+        self.move_editing_caret(CaretMovement::Down, false, cx);
     }
 
     fn edit_line_start(&mut self, _: &EditLineStart, _window: &mut Window, cx: &mut Context<Self>) {
-        self.move_editing_caret(CaretMovement::LineStart, cx);
+        self.move_editing_caret(CaretMovement::LineStart, false, cx);
     }
 
     fn edit_line_end(&mut self, _: &EditLineEnd, _window: &mut Window, cx: &mut Context<Self>) {
-        self.move_editing_caret(CaretMovement::LineEnd, cx);
+        self.move_editing_caret(CaretMovement::LineEnd, false, cx);
+    }
+
+    fn edit_word_left(&mut self, _: &EditWordLeft, _window: &mut Window, cx: &mut Context<Self>) {
+        self.move_editing_caret(CaretMovement::WordLeft, false, cx);
+    }
+
+    fn edit_word_right(&mut self, _: &EditWordRight, _window: &mut Window, cx: &mut Context<Self>) {
+        self.move_editing_caret(CaretMovement::WordRight, false, cx);
+    }
+
+    fn edit_select_left(
+        &mut self,
+        _: &EditSelectLeft,
+        _window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.move_editing_caret(CaretMovement::Left, true, cx);
+    }
+
+    fn edit_select_right(
+        &mut self,
+        _: &EditSelectRight,
+        _window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.move_editing_caret(CaretMovement::Right, true, cx);
+    }
+
+    fn edit_select_up(
+        &mut self,
+        _: &EditSelectUp,
+        _window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.move_editing_caret(CaretMovement::Up, true, cx);
+    }
+
+    fn edit_select_down(
+        &mut self,
+        _: &EditSelectDown,
+        _window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.move_editing_caret(CaretMovement::Down, true, cx);
+    }
+
+    fn edit_select_line_start(
+        &mut self,
+        _: &EditSelectLineStart,
+        _window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.move_editing_caret(CaretMovement::LineStart, true, cx);
+    }
+
+    fn edit_select_line_end(
+        &mut self,
+        _: &EditSelectLineEnd,
+        _window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.move_editing_caret(CaretMovement::LineEnd, true, cx);
+    }
+
+    fn edit_select_word_left(
+        &mut self,
+        _: &EditSelectWordLeft,
+        _window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.move_editing_caret(CaretMovement::WordLeft, true, cx);
+    }
+
+    fn edit_select_word_right(
+        &mut self,
+        _: &EditSelectWordRight,
+        _window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.move_editing_caret(CaretMovement::WordRight, true, cx);
+    }
+
+    fn edit_bold(&mut self, _: &EditBold, _window: &mut Window, cx: &mut Context<Self>) {
+        self.run_command_over(
+            |source, selection| toggle_wrap(source, selection, Wrap::Bold),
+            cx,
+        );
+    }
+
+    fn edit_italic(&mut self, _: &EditItalic, _window: &mut Window, cx: &mut Context<Self>) {
+        self.run_command_over(
+            |source, selection| toggle_wrap(source, selection, Wrap::Italic),
+            cx,
+        );
+    }
+
+    fn edit_code(&mut self, _: &EditCode, _window: &mut Window, cx: &mut Context<Self>) {
+        self.run_command_over(
+            |source, selection| toggle_wrap(source, selection, Wrap::Code),
+            cx,
+        );
+    }
+
+    fn edit_link(&mut self, _: &EditLink, _window: &mut Window, cx: &mut Context<Self>) {
+        self.run_command_over(|source, selection| Some(insert_link(source, selection)), cx);
+    }
+
+    fn edit_bullet_list(
+        &mut self,
+        _: &EditBulletList,
+        _window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.run_command_over(
+            |source, selection| toggle_list(source, selection, ListKind::Bullet),
+            cx,
+        );
+    }
+
+    fn edit_ordered_list(
+        &mut self,
+        _: &EditOrderedList,
+        _window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.run_command_over(
+            |source, selection| toggle_list(source, selection, ListKind::Ordered),
+            cx,
+        );
+    }
+
+    fn set_heading_level(
+        &mut self,
+        level: &SetHeadingLevel,
+        _window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let level = level.level;
+        self.run_command_over(move |source, selection| set_heading(source, selection, level), cx);
     }
 }
 
@@ -2063,6 +2275,23 @@ impl Render for MarkdownPreviewView {
             .on_action(cx.listener(MarkdownPreviewView::edit_down))
             .on_action(cx.listener(MarkdownPreviewView::edit_line_start))
             .on_action(cx.listener(MarkdownPreviewView::edit_line_end))
+            .on_action(cx.listener(MarkdownPreviewView::edit_word_left))
+            .on_action(cx.listener(MarkdownPreviewView::edit_word_right))
+            .on_action(cx.listener(MarkdownPreviewView::edit_select_left))
+            .on_action(cx.listener(MarkdownPreviewView::edit_select_right))
+            .on_action(cx.listener(MarkdownPreviewView::edit_select_up))
+            .on_action(cx.listener(MarkdownPreviewView::edit_select_down))
+            .on_action(cx.listener(MarkdownPreviewView::edit_select_line_start))
+            .on_action(cx.listener(MarkdownPreviewView::edit_select_line_end))
+            .on_action(cx.listener(MarkdownPreviewView::edit_select_word_left))
+            .on_action(cx.listener(MarkdownPreviewView::edit_select_word_right))
+            .on_action(cx.listener(MarkdownPreviewView::edit_bold))
+            .on_action(cx.listener(MarkdownPreviewView::edit_italic))
+            .on_action(cx.listener(MarkdownPreviewView::edit_code))
+            .on_action(cx.listener(MarkdownPreviewView::edit_link))
+            .on_action(cx.listener(MarkdownPreviewView::edit_bullet_list))
+            .on_action(cx.listener(MarkdownPreviewView::edit_ordered_list))
+            .on_action(cx.listener(MarkdownPreviewView::set_heading_level))
             .w_full()
             .flex_1()
             .min_h_0()

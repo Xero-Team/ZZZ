@@ -498,12 +498,36 @@ impl Default for MermaidViewState {
 
 /// Replacement text for a source range, produced by typing into the rendered
 /// Markdown. The callback's owner writes the change back to the buffer.
-pub type MarkdownEditCallback = Rc<dyn Fn(Range<usize>, &str, &mut Window, &mut App)>;
+pub type MarkdownEditCallback = Rc<dyn Fn(MarkdownEdit, &mut Window, &mut App)>;
+
+/// One replacement the rendered Markdown asks its owner to write.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct MarkdownEdit {
+    /// The source range the replacement overwrites.
+    pub range: Range<usize>,
+    /// The text that replaces it.
+    pub text: SharedString,
+    /// Where the caret lands, as a byte offset within `text`.
+    pub caret: usize,
+}
+
+/// Text an input method is currently composing, and the source range holding it.
+///
+/// A composition is already written into the document, which is what lets the
+/// user see what they are typing; the range stays marked until the platform
+/// commits or abandons it.
+#[derive(Clone, Debug)]
+pub struct MarkedText {
+    pub range: Range<usize>,
+    /// The composed text, byte for byte what `range` holds in the source.
+    pub text: SharedString,
+}
 
 pub struct Markdown {
     source: SharedString,
     selection: Selection,
     editing_caret: Option<usize>,
+    editing_marked_text: Option<MarkedText>,
     editing_callback: Option<MarkdownEditCallback>,
     pressed_link: Option<RenderedLink>,
     pressed_footnote_ref: Option<RenderedFootnoteRef>,
@@ -718,6 +742,7 @@ impl Markdown {
             source,
             selection: Selection::default(),
             editing_caret: None,
+            editing_marked_text: None,
             editing_callback: None,
             pressed_link: None,
             pressed_footnote_ref: None,
@@ -1099,6 +1124,22 @@ impl Markdown {
         self.editing_caret = self
             .editing_caret
             .map(|caret| clamp_source_offset(&self.source, caret));
+        // A composition outlives the parse it started in: the text is already in
+        // the document, so only its range and the copy used for offset math move.
+        let marked_text = self.editing_marked_text.take().map(|marked| {
+            let start = clamp_source_offset(&self.source, marked.range.start);
+            let end = clamp_source_offset(&self.source, marked.range.end).max(start);
+            let text = self
+                .source
+                .get(start..end)
+                .unwrap_or(marked.text.as_ref())
+                .into();
+            MarkedText {
+                range: start..end,
+                text,
+            }
+        });
+        self.editing_marked_text = marked_text;
         self.autoscroll_request = None;
         self.pending_parse = None;
         self.should_reparse = false;
@@ -1208,6 +1249,75 @@ impl Markdown {
         if self.editing_caret.is_some() {
             self.editing_caret = Some(end);
         }
+        cx.notify();
+    }
+
+    /// The end of the selection the caret sits on: the selection head.
+    ///
+    /// A drag or a key repeat can move the selection without going through
+    /// [`Self::set_editing_caret`], so editing commands read the head from here
+    /// instead of keeping their own copy.
+    pub fn selection_head(&self) -> usize {
+        if self.selection.reversed {
+            self.selection.start
+        } else {
+            self.selection.end
+        }
+    }
+
+    /// Sets a selection with `head` as its moving end and `anchor` fixed.
+    ///
+    /// This is what extending a selection does: the caret stays on `head` while
+    /// the other end stays where the extension started.
+    pub fn set_editing_selection(
+        &mut self,
+        anchor: usize,
+        head: usize,
+        cx: &mut Context<Self>,
+    ) {
+        let anchor = clamp_source_offset(&self.source, anchor);
+        let head = clamp_source_offset(&self.source, head);
+        let (start, end) = if anchor <= head {
+            (anchor, head)
+        } else {
+            (head, anchor)
+        };
+        self.selection = Selection {
+            start,
+            end,
+            reversed: anchor > head,
+            pending: false,
+            mode: SelectMode::Character,
+        };
+        if self.editing_caret.is_some() {
+            self.editing_caret = Some(head);
+        }
+        cx.notify();
+    }
+
+    /// The text an input method is composing, if any.
+    pub fn editing_marked_text(&self) -> Option<&MarkedText> {
+        self.editing_marked_text.as_ref()
+    }
+
+    /// Records the composition the platform is currently editing.
+    pub fn set_editing_marked_text(
+        &mut self,
+        marked: Option<MarkedText>,
+        cx: &mut Context<Self>,
+    ) {
+        let unchanged = match (&self.editing_marked_text, &marked) {
+            (None, None) => true,
+            (Some(old), Some(new)) => old.range == new.range && old.text == new.text,
+            _ => false,
+        };
+        if unchanged {
+            return;
+        }
+        // The parse this lands on may still describe the text before the edit that
+        // produced the composition, so the range is taken as given and clamped
+        // when the next parse arrives.
+        self.editing_marked_text = marked;
         cx.notify();
     }
 
@@ -2502,9 +2612,11 @@ impl MarkdownElement {
     /// when the selection is not collapsed, so typing always has a visible
     /// insertion point.
     fn paint_editing_caret(&self, rendered_text: &RenderedText, window: &mut Window, cx: &mut App) {
-        let Some(caret) = self.markdown.read(cx).editing_caret else {
+        let markdown = self.markdown.read(cx);
+        if markdown.editing_caret.is_none() {
             return;
-        };
+        }
+        let caret = markdown.selection_head();
         let Some((position, line_height)) = rendered_text.position_for_source_index(caret) else {
             return;
         };
@@ -2519,6 +2631,35 @@ impl MarkdownElement {
             Hsla::transparent_black(),
             BorderStyle::default(),
         ));
+    }
+
+    /// Underlines the text an input method is composing.
+    ///
+    /// The composed text is already in the document, so an underline is the only
+    /// mark that separates it from what the user committed.
+    fn paint_editing_composition(
+        &self,
+        rendered_text: &RenderedText,
+        window: &mut Window,
+        cx: &mut App,
+    ) {
+        let Some(marked) = self.markdown.read(cx).editing_marked_text.clone() else {
+            return;
+        };
+        for bounds in rendered_text.bounds_for_source_range(marked.range) {
+            let thickness = px(1.);
+            window.paint_quad(quad(
+                Bounds {
+                    origin: point(bounds.left(), bounds.bottom() - thickness),
+                    size: size(bounds.size.width, thickness),
+                },
+                Pixels::ZERO,
+                self.style.base_text_style.color,
+                Edges::default(),
+                Hsla::transparent_black(),
+                BorderStyle::default(),
+            ));
+        }
     }
 
     fn paint_search_highlights(
@@ -3909,6 +4050,7 @@ impl Element for MarkdownElement {
         rendered_markdown.element.paint(window, cx);
         self.paint_search_highlights(&rendered_markdown.text, window, cx);
         self.paint_selection(&rendered_markdown.text, window, cx);
+        self.paint_editing_composition(&rendered_markdown.text, window, cx);
         self.paint_editing_caret(&rendered_markdown.text, window, cx);
     }
 }
@@ -5503,27 +5645,76 @@ impl MarkdownInputHandler {
         }
     }
 
+    /// The source range a platform replacement range refers to.
+    ///
+    /// While a composition is in flight the platform reports the range relative
+    /// to the marked text it was last given, in UTF-16 units; outside one the
+    /// range is absolute in the rendered text.
+    fn replacement_range(
+        &self,
+        range_utf16: Option<Range<usize>>,
+        cx: &App,
+    ) -> Option<Range<usize>> {
+        let markdown = self.markdown.read(cx);
+        match (markdown.editing_marked_text.as_ref(), range_utf16) {
+            (Some(marked), Some(relative)) => {
+                let start = byte_offset_for_utf16_offset(&marked.text, relative.start);
+                let end = byte_offset_for_utf16_offset(&marked.text, relative.end);
+                Some(marked.range.start + start..marked.range.start + end)
+            }
+            (Some(marked), None) => Some(marked.range.clone()),
+            (None, Some(range_utf16)) => {
+                Some(self.rendered_text.source_range_for_utf16_range(range_utf16))
+            }
+            (None, None) => Some(markdown.selection.start..markdown.selection.end),
+        }
+    }
+
     /// Forwards a replacement to the edit callback. The document itself is
     /// owned elsewhere, so the rendered Markdown never mutates its own source.
     fn replace_text(
         &mut self,
-        range_utf16: Option<Range<usize>>,
+        range: Range<usize>,
         text: &str,
+        caret: usize,
         window: &mut Window,
         cx: &mut App,
     ) {
-        let range = if let Some(range_utf16) = range_utf16 {
-            self.rendered_text
-                .source_range_for_utf16_range(range_utf16)
-        } else {
-            let markdown = self.markdown.read(cx);
-            markdown.selection.start..markdown.selection.end
-        };
         let Some(callback) = self.markdown.read(cx).editing_callback.clone() else {
             return;
         };
-        callback(range, text, window, cx);
+        callback(
+            MarkdownEdit {
+                range,
+                text: text.into(),
+                caret,
+            },
+            window,
+            cx,
+        );
     }
+
+    fn clear_marked_text(&mut self, cx: &mut App) {
+        self.markdown
+            .update(cx, |markdown, cx| markdown.set_editing_marked_text(None, cx));
+    }
+}
+
+/// Converts a UTF-16 offset inside `text` into a byte offset, snapping into the
+/// character that contains it.
+fn byte_offset_for_utf16_offset(text: &str, utf16_offset: usize) -> usize {
+    let mut utf16_offset_seen = 0;
+    for (index, character) in text.char_indices() {
+        if utf16_offset_seen >= utf16_offset {
+            return index;
+        }
+        let next = utf16_offset_seen + character.len_utf16();
+        if next > utf16_offset {
+            return index;
+        }
+        utf16_offset_seen = next;
+    }
+    text.len()
 }
 
 impl InputHandler for MarkdownInputHandler {
@@ -5542,8 +5733,12 @@ impl InputHandler for MarkdownInputHandler {
         })
     }
 
-    fn marked_text_range(&mut self, _: &mut Window, _: &mut App) -> Option<Range<usize>> {
-        None
+    fn marked_text_range(&mut self, _: &mut Window, cx: &mut App) -> Option<Range<usize>> {
+        let marked = self.markdown.read(cx).editing_marked_text.clone()?;
+        let start = self
+            .rendered_text
+            .utf16_index_for_source_index(marked.range.start);
+        Some(start..start + marked.text.encode_utf16().count())
     }
 
     fn text_for_range(
@@ -5570,21 +5765,47 @@ impl InputHandler for MarkdownInputHandler {
         window: &mut Window,
         cx: &mut App,
     ) {
-        self.replace_text(range_utf16, text, window, cx);
+        let Some(range) = self.replacement_range(range_utf16, cx) else {
+            return;
+        };
+        // A commit ends the composition it replaces, so the caret lands at the end
+        // of the inserted text.
+        self.replace_text(range, text, text.len(), window, cx);
+        self.clear_marked_text(cx);
     }
 
     fn replace_and_mark_text_in_range(
         &mut self,
         range_utf16: Option<Range<usize>>,
         text: &str,
-        _marked_range_utf16: Option<Range<usize>>,
+        marked_range_utf16: Option<Range<usize>>,
         window: &mut Window,
         cx: &mut App,
     ) {
-        self.replace_text(range_utf16, text, window, cx);
+        let Some(range) = self.replacement_range(range_utf16, cx) else {
+            return;
+        };
+        let caret = marked_range_utf16
+            .map_or(text.len(), |marked_range_utf16| {
+                byte_offset_for_utf16_offset(text, marked_range_utf16.end)
+            })
+            .min(text.len());
+        self.replace_text(range.clone(), text, caret, window, cx);
+
+        // The composition is in the document as soon as the callback returns, so
+        // the marked range names the text just written. An empty replacement ends
+        // the composition instead of starting an empty one.
+        let marked = (!text.is_empty()).then(|| MarkedText {
+            range: range.start..range.start + text.len(),
+            text: text.into(),
+        });
+        self.markdown
+            .update(cx, |markdown, cx| markdown.set_editing_marked_text(marked, cx));
     }
 
-    fn unmark_text(&mut self, _: &mut Window, _: &mut App) {}
+    fn unmark_text(&mut self, _: &mut Window, cx: &mut App) {
+        self.clear_marked_text(cx);
+    }
 
     fn bounds_for_range(
         &mut self,
@@ -8498,6 +8719,77 @@ mod tests {
         let text = rendered_text.borrow().clone().unwrap();
         let range = 0.."Hello world".len();
         assert_eq!(text.text_for_range(range).trim_end(), "Hello world");
+    }
+
+    #[test]
+    fn test_utf16_offsets_snap_to_character_boundaries() {
+        assert_eq!(byte_offset_for_utf16_offset("abc", 0), 0);
+        assert_eq!(byte_offset_for_utf16_offset("abc", 2), 2);
+        assert_eq!(byte_offset_for_utf16_offset("abc", 99), 3);
+
+        // CJK characters are one UTF-16 unit but three bytes each.
+        assert_eq!(byte_offset_for_utf16_offset("你好", 1), 3);
+        assert_eq!(byte_offset_for_utf16_offset("你好", 2), 6);
+
+        // An offset that falls between a surrogate pair snaps before it.
+        assert_eq!(byte_offset_for_utf16_offset("😀", 1), 0);
+        assert_eq!(byte_offset_for_utf16_offset("😀", 2), 4);
+    }
+
+    #[gpui::test]
+    fn test_editing_selection_head_is_the_moving_end(cx: &mut TestAppContext) {
+        let markdown = cx.new(|cx| Markdown::new("hello world".into(), None, None, cx));
+        markdown.update(cx, |markdown, cx| markdown.set_editing_caret(Some(3), cx));
+
+        markdown.update(cx, |markdown, cx| markdown.set_editing_selection(3, 8, cx));
+        markdown.read_with(cx, |markdown, _| {
+            assert_eq!(markdown.selection_range(), 3..8);
+            assert_eq!(markdown.selection_head(), 8);
+            assert_eq!(markdown.editing_caret, Some(8));
+        });
+
+        markdown.update(cx, |markdown, cx| markdown.set_editing_selection(8, 3, cx));
+        markdown.read_with(cx, |markdown, _| {
+            assert_eq!(markdown.selection_range(), 3..8);
+            assert_eq!(
+                markdown.selection_head(),
+                3,
+                "extending backwards keeps the head at the moving end"
+            );
+            assert_eq!(markdown.editing_caret, Some(3));
+        });
+    }
+
+    #[gpui::test]
+    fn test_reset_keeps_the_composition_inside_the_new_source(cx: &mut TestAppContext) {
+        let markdown = cx.new(|cx| Markdown::new("你好".into(), None, None, cx));
+        markdown.update(cx, |markdown, cx| {
+            markdown.set_editing_marked_text(
+                Some(MarkedText {
+                    range: 0..6,
+                    text: "你好".into(),
+                }),
+                cx,
+            )
+        });
+
+        markdown.update(cx, |markdown, cx| markdown.reset("你好!".into(), cx));
+        markdown.read_with(cx, |markdown, _| {
+            let marked = markdown
+                .editing_marked_text()
+                .expect("a composition outlives the reparse");
+            assert_eq!(marked.range, 0..6);
+            assert_eq!(marked.text.as_ref(), "你好");
+        });
+
+        // The composed text is already in the document, so a shorter source
+        // shrinks the range and refreshes the copy used for offset math.
+        markdown.update(cx, |markdown, cx| markdown.reset("你".into(), cx));
+        markdown.read_with(cx, |markdown, _| {
+            let marked = markdown.editing_marked_text().expect("still composed");
+            assert_eq!(marked.range, 0..3);
+            assert_eq!(marked.text.as_ref(), "你");
+        });
     }
 
     struct RenderCounter(Rc<Cell<usize>>);

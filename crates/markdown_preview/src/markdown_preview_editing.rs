@@ -12,6 +12,8 @@ use gpui::{App, Entity};
 use markdown::Markdown;
 use unicode_segmentation::UnicodeSegmentation;
 
+use crate::markdown_preview_caret::{CaretMovement, move_caret, next_boundary, previous_boundary};
+
 /// The indentation one nesting level adds, in spaces.
 ///
 /// CommonMark needs an indented child to be indented at least as far as its parent's
@@ -22,11 +24,14 @@ const LIST_INDENT: &str = "    ";
 /// One key press expressed against the source.
 ///
 /// `range` is replaced by `text`; `caret` is where the caret lands afterwards.
+/// `anchor` keeps the other end of a selection fixed, for editing commands that
+/// leave the text they changed selected.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct Edit {
     pub range: Range<usize>,
     pub text: String,
     pub caret: usize,
+    pub anchor: Option<usize>,
 }
 
 impl Edit {
@@ -36,6 +41,7 @@ impl Edit {
             caret: at + text.len(),
             range: at..at,
             text,
+            anchor: None,
         }
     }
 
@@ -45,7 +51,15 @@ impl Edit {
             caret: range.start + text.len(),
             range,
             text,
+            anchor: None,
         }
+    }
+
+    /// Leaves `anchor..caret` selected once the edit lands.
+    fn selecting(mut self, anchor: usize, caret: usize) -> Self {
+        self.anchor = Some(anchor);
+        self.caret = caret;
+        self
     }
 }
 
@@ -349,75 +363,268 @@ pub(crate) fn indent(source: &str, caret: usize, outdent: bool) -> Option<Edit> 
         caret: caret.saturating_sub(removed).max(range_start),
         range: range_start..range_end,
         text: String::new(),
+        anchor: None,
     })
 }
 
-/// Returns the start of the grapheme before `caret`.
-fn previous_boundary(source: &str, caret: usize) -> usize {
-    source[..caret]
-        .grapheme_indices(true)
-        .next_back()
-        .map_or(0, |(index, _)| index)
-}
-
-/// Returns the end of the grapheme at `caret`.
-fn next_boundary(source: &str, caret: usize) -> usize {
-    source[caret..]
-        .graphemes(true)
-        .next()
-        .map_or(source.len(), |grapheme| caret + grapheme.len())
-}
-
-/// Where a caret movement key takes the caret.
+/// The inline delimiters a formatting command wraps text in.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum CaretMovement {
-    Left,
-    Right,
-    Up,
-    Down,
-    LineStart,
-    LineEnd,
+pub(crate) enum Wrap {
+    Bold,
+    Italic,
+    Code,
 }
 
-/// Returns the caret offset after moving `caret` by `movement`.
-///
-/// Up and Down keep the column counted in characters, and stop at the document's edges
-/// instead of wrapping around them.
-pub(crate) fn move_caret(source: &str, caret: usize, movement: CaretMovement) -> usize {
-    let caret = clamp(source, caret);
-    let start = line_start(source, caret);
-    let end = line_end(source, caret);
-    match movement {
-        CaretMovement::Left => previous_boundary(source, caret),
-        CaretMovement::Right => next_boundary(source, caret),
-        CaretMovement::LineStart => start,
-        CaretMovement::LineEnd => end,
-        CaretMovement::Up => {
-            if start == 0 {
-                return 0;
-            }
-            let previous_start = line_start(source, start - 1);
-            let column = source[start..caret].chars().count();
-            previous_start + offset_for_column(&source[previous_start..start - 1], column)
-        }
-        CaretMovement::Down => {
-            if end >= source.len() {
-                return source.len();
-            }
-            let next_start = end + 1;
-            let next_end = line_end(source, next_start);
-            let column = source[start..caret].chars().count();
-            next_start + offset_for_column(&source[next_start..next_end], column)
+impl Wrap {
+    fn marker(self) -> &'static str {
+        match self {
+            Self::Bold => "**",
+            Self::Italic => "*",
+            Self::Code => "`",
         }
     }
 }
 
-/// Returns the byte offset of the character at `column` in `line`, or the line's length when
-/// the line is shorter.
-fn offset_for_column(line: &str, column: usize) -> usize {
-    line.char_indices()
-        .nth(column)
-        .map_or(line.len(), |(offset, _)| offset)
+/// The list marker a formatting command toggles.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum ListKind {
+    Bullet,
+    Ordered,
+}
+
+/// Returns `range` clamped into `source`, on character boundaries and ordered.
+fn clamp_range(source: &str, range: Range<usize>) -> Range<usize> {
+    let start = clamp(source, range.start);
+    let end = clamp(source, range.end);
+    start.min(end)..start.max(end)
+}
+
+/// The word around `caret`, or `None` when the caret is not inside one.
+fn word_range(source: &str, caret: usize) -> Option<Range<usize>> {
+    source
+        .split_word_bound_indices()
+        .find(|(index, word)| {
+            !word.trim().is_empty() && *index <= caret && caret <= index + word.len()
+        })
+        .map(|(index, word)| index..index + word.len())
+}
+
+/// Returns `range` without the whitespace at either end.
+fn trimmed(source: &str, range: &Range<usize>) -> Range<usize> {
+    let text = &source[range.clone()];
+    let start = range.start + (text.len() - text.trim_start().len());
+    let end = range.end - (text.len() - text.trim_end().len());
+    start..end.max(start)
+}
+
+/// Whether `marker` sits directly on both sides of `range` without belonging to
+/// a longer run of the same character.
+fn is_wrapped(source: &str, range: &Range<usize>, marker: &str) -> bool {
+    if range.start < marker.len() {
+        return false;
+    }
+    let before = &source[..range.start];
+    if !before.ends_with(marker) || before[..before.len() - marker.len()].ends_with(marker) {
+        return false;
+    }
+    let after = &source[range.end..];
+    after.starts_with(marker) && !after[marker.len()..].starts_with(marker)
+}
+
+/// Toggles `wrap` around the selection, or around the word holding the caret.
+///
+/// The delimiters go inside any surrounding whitespace, because emphasis does
+/// not survive a space before its opening marker.
+pub(crate) fn toggle_wrap(source: &str, selection: Range<usize>, wrap: Wrap) -> Option<Edit> {
+    let marker = wrap.marker();
+    let selection = clamp_range(source, selection);
+    let content = if selection.is_empty() {
+        trimmed(source, &word_range(source, selection.start)?)
+    } else {
+        trimmed(source, &selection)
+    };
+    if content.is_empty() {
+        return None;
+    }
+
+    if is_wrapped(source, &content, marker) {
+        let wrapped = content.start - marker.len()..content.end + marker.len();
+        return Some(
+            Edit::replace(wrapped.clone(), source[content.clone()].to_string())
+                .selecting(wrapped.start, wrapped.start + content.len()),
+        );
+    }
+
+    let mut text = String::with_capacity(content.len() + marker.len() * 2);
+    text.push_str(marker);
+    text.push_str(&source[content.clone()]);
+    text.push_str(marker);
+    Some(
+        Edit::replace(content.clone(), text)
+            .selecting(content.start + marker.len(), content.end + marker.len()),
+    )
+}
+
+/// Inserts a link: the selection becomes its text, and the caret waits inside the
+/// empty destination for the URL.
+pub(crate) fn insert_link(source: &str, selection: Range<usize>) -> Edit {
+    let selection = clamp_range(source, selection);
+    if selection.is_empty() {
+        let mut edit = Edit::insert(selection.start, "[]()");
+        edit.caret = selection.start + 1;
+        return edit;
+    }
+
+    let text_len = selection.end - selection.start;
+    let link = format!("[{}]()", &source[selection.clone()]);
+    let mut edit = Edit::replace(selection.clone(), link);
+    edit.caret = selection.start + text_len + 3;
+    edit
+}
+
+/// One line of a list block, and where it and its content land after rewriting.
+struct LineMapping {
+    old: Range<usize>,
+    old_content_start: usize,
+    new_content_start: usize,
+    new_end: usize,
+}
+
+impl LineMapping {
+    /// Where `offset` lands, keeping a caret that sat on the old line's content.
+    ///
+    /// An offset in the old prefix lands after the new one, because the prefix is
+    /// what the command rewrote.
+    fn map(&self, offset: usize) -> usize {
+        if offset <= self.old_content_start {
+            return self.new_content_start;
+        }
+        if offset >= self.old.end {
+            return self.new_end;
+        }
+        self.new_content_start + (offset - self.old_content_start)
+    }
+}
+
+/// Toggles a list marker on every line the selection touches.
+///
+/// A block whose lines already carry the requested kind loses its markers, so the
+/// same key both enters and leaves the list.
+pub(crate) fn toggle_list(
+    source: &str,
+    selection: Range<usize>,
+    kind: ListKind,
+) -> Option<Edit> {
+    let selection = clamp_range(source, selection);
+    let block_start = line_start(source, selection.start);
+    let last = if selection.end > selection.start {
+        selection.end - 1
+    } else {
+        selection.end
+    };
+    let block_end = line_end(source, last);
+
+    let mut lines = Vec::new();
+    let mut offset = block_start;
+    while offset <= block_end {
+        let end = line_end(source, offset);
+        lines.push(offset..end);
+        offset = end + 1;
+    }
+
+    let kind_of = |line: &str| {
+        parse_prefix(line)
+            .marker
+            .as_ref()
+            .map(|marker| match marker.kind {
+                MarkerKind::Bullet(_) => ListKind::Bullet,
+                MarkerKind::Ordered(_) => ListKind::Ordered,
+                MarkerKind::Task => ListKind::Bullet,
+            })
+    };
+    let remove = lines
+        .iter()
+        .all(|line| kind_of(&source[line.clone()]) == Some(kind));
+
+    let mut text = String::new();
+    let mut mappings = Vec::with_capacity(lines.len());
+    let mut number = 1;
+    for (index, line) in lines.iter().enumerate() {
+        if index > 0 {
+            text.push('\n');
+        }
+        let line_text = &source[line.clone()];
+        let prefix = parse_prefix(line_text);
+        text.push_str(prefix.quote);
+        text.push_str(prefix.indent);
+        if !remove && !line_text[prefix.len()..].trim().is_empty() {
+            match kind {
+                ListKind::Bullet => text.push_str("- "),
+                ListKind::Ordered => {
+                    text.push_str(&format!("{number}. "));
+                    number += 1;
+                }
+            }
+        }
+        let new_content_start = text.len();
+        text.push_str(&line_text[prefix.len()..]);
+        mappings.push(LineMapping {
+            old: line.clone(),
+            old_content_start: line.start + prefix.len(),
+            new_content_start,
+            new_end: text.len(),
+        });
+    }
+
+    let map = |offset: usize| {
+        mappings
+            .iter()
+            .find(|mapping| mapping.old.contains(&offset) || offset == mapping.old.end)
+            .map_or(text.len(), |mapping| mapping.map(offset))
+    };
+    let anchor = map(selection.start);
+    let head = map(selection.end);
+    Some(
+        Edit::replace(block_start..block_end, text).selecting(anchor.min(head), head.max(anchor)),
+    )
+}
+
+/// Sets the heading level of the caret's line, clearing the heading when the line
+/// already has that level.
+pub(crate) fn set_heading(
+    source: &str,
+    selection: Range<usize>,
+    level: u8,
+) -> Option<Edit> {
+    if !(1..=6).contains(&level) {
+        return None;
+    }
+    let selection = clamp_range(source, selection);
+    let start = line_start(source, selection.start);
+    let line = line_text(source, selection.start);
+    let prefix = parse_prefix(line);
+    let content_start = start + prefix.len();
+    let rest = &line[prefix.len()..];
+    let existing = heading_end(rest).unwrap_or(0);
+    let existing_level = rest.bytes().take_while(|byte| *byte == b'#').count() as u8;
+    let replacement = if existing_level == level {
+        String::new()
+    } else {
+        format!("{} ", "#".repeat(level as usize))
+    };
+
+    let caret = clamp(source, selection.end);
+    let caret = if caret <= content_start + existing {
+        content_start + replacement.len()
+    } else {
+        caret - existing + replacement.len()
+    };
+    Some(Edit {
+        range: content_start..content_start + existing,
+        text: replacement,
+        caret,
+        anchor: None,
+    })
 }
 
 /// The two entities an edit touches: the buffer's editor and the rendered document.
@@ -454,8 +661,25 @@ impl EditingTarget {
         });
     }
 
-    /// Replaces `edit.range` in the buffer and returns the caret the edit leaves behind.
-    pub(crate) fn apply(&self, edit: Edit, cx: &mut App) -> usize {
+    /// Mirrors a selection into the rendered document, with `head` as its moving end.
+    pub(crate) fn set_selection(&self, anchor: usize, head: usize, cx: &mut App) {
+        self.markdown.update(cx, |markdown, cx| {
+            markdown.set_editing_selection(anchor, head, cx);
+        });
+    }
+
+    /// The selection head, which is where the editing caret sits.
+    pub(crate) fn caret(&self, cx: &App) -> usize {
+        self.markdown.read(cx).selection_head()
+    }
+
+    /// The selection in source bytes.
+    pub(crate) fn selection(&self, cx: &App) -> Range<usize> {
+        self.markdown.read(cx).selection_range()
+    }
+
+    /// Replaces `edit.range` in the buffer and returns the selection it leaves behind.
+    pub(crate) fn apply(&self, edit: Edit, cx: &mut App) -> Range<usize> {
         self.editor.update(cx, |editor, cx| {
             editor.edit(
                 [(
@@ -465,13 +689,14 @@ impl EditingTarget {
                 cx,
             );
         });
-        self.set_caret(Some(edit.caret), cx);
-        edit.caret
+        let anchor = edit.anchor.unwrap_or(edit.caret);
+        self.set_selection(anchor, edit.caret, cx);
+        anchor.min(edit.caret)..anchor.max(edit.caret)
     }
 
     /// Deletes the rendered selection and returns the caret it leaves behind.
-    pub(crate) fn delete_selection(&self, cx: &mut App) -> Option<usize> {
-        let range = self.markdown.read(cx).selection_range();
+    pub(crate) fn delete_selection(&self, cx: &mut App) -> Option<Range<usize>> {
+        let range = self.selection(cx);
         if range.is_empty() {
             return None;
         }
@@ -480,32 +705,49 @@ impl EditingTarget {
                 caret: range.start,
                 range,
                 text: String::new(),
+                anchor: None,
             },
             cx,
         ))
     }
 
-    /// Runs `command` against the source at `caret`, returning the new caret.
+    /// Runs `command` against the source at `caret`.
     pub(crate) fn run(
         &self,
         caret: usize,
         command: impl FnOnce(&str, usize) -> Option<Edit>,
         cx: &mut App,
-    ) -> Option<usize> {
+    ) -> Option<Range<usize>> {
         let source = self.source(cx)?;
         command(&source, caret).map(|edit| self.apply(edit, cx))
     }
 
-    /// Moves `caret` by `movement`, returning the new caret.
+    /// Runs `command` against the source and the current selection.
+    pub(crate) fn run_over(
+        &self,
+        command: impl FnOnce(&str, Range<usize>) -> Option<Edit>,
+        cx: &mut App,
+    ) -> Option<Range<usize>> {
+        let source = self.source(cx)?;
+        let selection = self.selection(cx);
+        command(&source, selection).map(|edit| self.apply(edit, cx))
+    }
+
+    /// Moves the selection head by `movement`, keeping `anchor` fixed when extending.
     pub(crate) fn move_to(
         &self,
-        caret: usize,
+        anchor: usize,
         movement: CaretMovement,
+        extend: bool,
         cx: &mut App,
-    ) -> Option<usize> {
+    ) -> Option<Range<usize>> {
         let source = self.source(cx)?;
-        let caret = move_caret(&source, caret, movement);
-        self.set_caret(Some(caret), cx);
-        Some(caret)
+        let head = move_caret(&source, self.caret(cx), movement);
+        if extend {
+            self.set_selection(anchor, head, cx);
+        } else {
+            self.set_selection(head, head, cx);
+        }
+        Some(anchor.min(head)..anchor.max(head))
     }
 }
