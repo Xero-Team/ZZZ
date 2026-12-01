@@ -152,7 +152,7 @@ crates/gpui/src/app/test_context.rs	1217
 crates/gpui/src/atlas.rs	2124
 crates/gpui/src/color.rs	1087
 crates/gpui/src/element.rs	962
-crates/gpui/src/elements/div.rs	4718
+crates/gpui/src/elements/div.rs	4472
 crates/gpui/src/elements/img.rs	1021
 crates/gpui/src/elements/list.rs	2794
 crates/gpui/src/elements/text.rs	1308

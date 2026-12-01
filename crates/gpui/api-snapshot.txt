@@ -56,6 +56,7 @@
 * use refineable::*
 * use scalars::*
 * use scene::*
+* use scroll::*
 * use shared_uri::*
 * use style::*
 * use styled::*
