@@ -212,7 +212,7 @@ fn test_module_span(
         if text.is_empty()
             || text.starts_with("#[")
             || text.starts_with("//")
-            || text.starts_with("*")
+            || text.starts_with('*')
         {
             header += 1;
             continue;
