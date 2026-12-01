@@ -280,9 +280,9 @@ fn linear_srgb_to_oklab(color: vec4<f32>) -> vec4<f32> {
 	let m = 0.2119034982 * color.r + 0.6806995451 * color.g + 0.1073969566 * color.b;
 	let s = 0.0883024619 * color.r + 0.2817188376 * color.g + 0.6299787005 * color.b;
 
-	let l_ = pow(l, 1.0 / 3.0);
-	let m_ = pow(m, 1.0 / 3.0);
-	let s_ = pow(s, 1.0 / 3.0);
+	let l_ = pow(max(l, 0.0), 1.0 / 3.0);
+	let m_ = pow(max(m, 0.0), 1.0 / 3.0);
+	let s_ = pow(max(s, 0.0), 1.0 / 3.0);
 
 	return vec4<f32>(
 		0.2104542553 * l_ + 0.7936177850 * m_ - 0.0040720468 * s_,

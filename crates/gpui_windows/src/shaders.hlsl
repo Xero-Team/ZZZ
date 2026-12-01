@@ -189,9 +189,9 @@ float4 srgb_to_oklab(float4 color) {
     float m = 0.2119034982 * color.r + 0.6806995451 * color.g + 0.1073969566 * color.b;
     float s = 0.0883024619 * color.r + 0.2817188376 * color.g + 0.6299787005 * color.b;
 
-    float l_ = pow(l, 1.0/3.0);
-    float m_ = pow(m, 1.0/3.0);
-    float s_ = pow(s, 1.0/3.0);
+    float l_ = pow(max(l, 0.0), 1.0/3.0);
+    float m_ = pow(max(m, 0.0), 1.0/3.0);
+    float s_ = pow(max(s, 0.0), 1.0/3.0);
 
     return float4(
         0.2104542553 * l_ + 0.7936177850 * m_ - 0.0040720468 * s_,
