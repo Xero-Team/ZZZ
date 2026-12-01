@@ -147,7 +147,7 @@ crates/gpui_macos/src/window.rs	3766
 crates/gpui_macros/src/styles.rs	1462
 crates/gpui/src/app/context.rs	885
 crates/gpui/src/app/entity_map.rs	1403
-crates/gpui/src/app.rs	3350
+crates/gpui/src/app.rs	2652
 crates/gpui/src/app/test_context.rs	1217
 crates/gpui/src/atlas.rs	2124
 crates/gpui/src/color.rs	1087
