@@ -25,7 +25,7 @@ pub use bench_context::{BenchAppContext, BenchWindowContext};
 use collections::{FxHashMap, FxHashSet, HashMap, TypeIdHashMap, TypeIdHashSet, VecDeque};
 pub use context::*;
 pub use entity_map::*;
-use gpui_util::{ResultExt, debug_panic};
+use gpui_util::ResultExt;
 #[cfg(any(test, feature = "test-support"))]
 pub use headless_app_context::*;
 use http_client::{HttpClient, Url};
@@ -1994,6 +1994,10 @@ impl App {
 
     /// Obtains a reference to the executor, which can be used to spawn futures.
     pub fn foreground_executor(&self) -> &ForegroundExecutor {
+        // Handing back an executor that can no longer run foreground work would
+        // turn every caller into a task that never resolves. This stays a panic
+        // in both debug and release builds; `spawn` and `spawn_with_priority`
+        // cover the spawn paths that can degrade to a cancelled task instead.
         assert!(
             !self.quitting,
             "Can't spawn on main thread after on_app_quit"
@@ -2010,7 +2014,7 @@ impl App {
         R: 'static,
     {
         if self.quitting {
-            debug_panic!("Can't spawn on main thread after on_app_quit")
+            return refuse_spawn_during_quit();
         }
 
         let mut cx = self.to_async();
@@ -2022,13 +2026,14 @@ impl App {
     /// Spawns the future returned by the given function on the main thread with
     /// the given priority. The closure will be invoked with [AsyncApp], which
     /// allows the application state to be accessed across await points.
+    #[track_caller]
     pub fn spawn_with_priority<AsyncFn, R>(&self, priority: Priority, f: AsyncFn) -> Task<R>
     where
         AsyncFn: AsyncFnOnce(&mut AsyncApp) -> R + 'static,
         R: 'static,
     {
         if self.quitting {
-            debug_panic!("Can't spawn on main thread after on_app_quit")
+            return refuse_spawn_during_quit();
         }
 
         let mut cx = self.to_async();
@@ -3067,6 +3072,22 @@ impl HttpClient for NullHttpClient {
     }
 }
 
+/// The foreground executor stops running tasks once quitting begins, so a task
+/// handed to it after `App::shutdown` started would neither run nor tell its
+/// caller. Returning a cancelled task keeps the failure observable: awaiting it
+/// panics, while `Task::fallible` resolves to `None`.
+#[track_caller]
+fn refuse_spawn_during_quit<R>() -> Task<R>
+where
+    R: 'static,
+{
+    log::error!(
+        "Cannot spawn on the main thread after on_app_quit at {}; returning a cancelled task",
+        std::panic::Location::caller()
+    );
+    Task::cancelled()
+}
+
 /// A mutable reference to an entity owned by GPUI
 pub struct GpuiBorrow<'a, T> {
     guard: DropGuard<(Lease<T>, &'a mut App), fn((Lease<T>, &'a mut App))>,
@@ -3126,7 +3147,7 @@ mod test {
     use std::os::unix::ffi::OsStringExt;
 
     use crate::{
-        AppContext, BackgroundExecutor, ForegroundExecutor, GpuSpecs, TestAppContext,
+        AppContext, BackgroundExecutor, ForegroundExecutor, GpuSpecs, Priority, TestAppContext,
         TestDispatcher, TestPlatform,
     };
     use gpui_util::ResultExt as _;
@@ -3283,5 +3304,47 @@ mod test {
         let (path, restart_arguments) = restart.await.expect("restart was not requested");
         assert_eq!(path, Some(restart_path));
         assert_eq!(restart_arguments, arguments);
+    }
+
+    #[gpui::test]
+    async fn spawn_after_quit_returns_a_cancelled_task(cx: &mut TestAppContext) {
+        let ran = Rc::new(Cell::new(false));
+        let task = cx.update(|cx| {
+            cx.quitting = true;
+            let task = cx.spawn({
+                let ran = ran.clone();
+                async move |_| ran.set(true)
+            });
+            cx.quitting = false;
+            task
+        });
+
+        assert!(
+            task.is_ready(),
+            "a task spawned after on_app_quit started never runs"
+        );
+        assert!(task.fallible().await.is_none());
+        assert!(!ran.get(), "the spawned closure must not run");
+    }
+
+    #[gpui::test]
+    async fn spawn_with_priority_after_quit_returns_a_cancelled_task(cx: &mut TestAppContext) {
+        let ran = Rc::new(Cell::new(false));
+        let task = cx.update(|cx| {
+            cx.quitting = true;
+            let task = cx.spawn_with_priority(Priority::High, {
+                let ran = ran.clone();
+                async move |_| ran.set(true)
+            });
+            cx.quitting = false;
+            task
+        });
+
+        assert!(
+            task.is_ready(),
+            "a task spawned after on_app_quit started never runs"
+        );
+        assert!(task.fallible().await.is_none());
+        assert!(!ran.get(), "the spawned closure must not run");
     }
 }

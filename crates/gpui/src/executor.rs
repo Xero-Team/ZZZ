@@ -44,6 +44,32 @@ impl<T> Task<T> {
         Task(scheduler::Task::ready(val))
     }
 
+    /// Creates a task that has already been cancelled: its future is dropped
+    /// before it can ever be polled, so it produces no value.
+    ///
+    /// Awaited through [`Task::fallible`] it resolves to `None`; awaiting the
+    /// `Task` itself panics, matching every other cancelled task. Callers that
+    /// cannot produce a value any more use this to hand back the same contract
+    /// a cancelled task has, instead of a task that silently never runs.
+    #[track_caller]
+    pub(crate) fn cancelled() -> Self
+    where
+        T: 'static,
+    {
+        let (runnable, task) = async_task::Builder::new()
+            .metadata(scheduler::RunnableMeta {
+                location: std::panic::Location::caller(),
+            })
+            .spawn_local(
+                |_| std::future::pending::<T>(),
+                // Dropping the runnable instead of scheduling it cancels the task
+                // before its future is polled, so this closure never runs.
+                |_| {},
+            );
+        drop(runnable);
+        Task(scheduler::Task::from_async_task(task))
+    }
+
     /// Returns true if the task has completed or was created with `Task::ready`.
     pub fn is_ready(&self) -> bool {
         self.0.is_ready()
