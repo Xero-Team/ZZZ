@@ -1079,7 +1079,7 @@ Upstream: divergence（`.rules` 的本地规则加上本地门禁）。
 
 ### A4：frame 计时与 `BuiltFrame` 正确性
 
-状态：`COMPLETE（发现既有失败，待决策）`
+状态：`COMPLETE`
 
 审查范围：`crates/gpui/src/frame.rs`（`WindowInvalidator`、`PendingFrameDiagnostics`、
 `FrameDiagnosticsSnapshot`、`BuiltFrame`）、`crates/gpui/src/profiler.rs`（`FramePhaseTiming`、
@@ -1092,65 +1092,55 @@ Upstream: divergence（`.rules` 的本地规则加上本地门禁）。
 `reuse_prepaint`/`reuse_paint` 里各自记一次，且 `cache_hits = 1`；`FrameTiming::draw_duration`
 与 `input_to_present` 都用会饱和（saturate）的 `Instant::duration_since`。
 
-一处曾怀疑、验证后否决的改动：绘制期间到达的 invalidation 目前记在**正在绘制的帧**上（并带
-`during_draw` 标志），而不是下一帧。改成记到下一帧在语义上更“干净”（该帧在构建期间已变旧，
-下一帧才是要渲染这次变化的），但既有测试依赖当前归属：
+一处曾怀疑、验证后否决的改动：绘制期间到达的 invalidation 记在**正在绘制的帧**上，而不是下一帧。
+`FrameInvalidation` 的字段文档就是按这个语义写的（`coalesced` 是“另一次 invalidation 已经建立了这个
+帧构建”，`during_draw` 是“这次 invalidation 发生在绘制当前帧期间”），所以保持现状，并由新增的
+`frame::tests::an_invalidation_during_a_draw_is_counted_on_the_drawn_frame` 固定归属与下一帧为空。
 
-- `window::tests::test_frame_diagnostics_follow_build_through_present`
-- `window::tests::frame_diagnostics_runner`
+**A4 的主要发现：`frame-diagnostics` 没有任何 CI 作业构建或运行**，只在 `crates/gpui/Cargo.toml`
+里声明。因为没人跑，它带着两个失败穿过了阶段 A 的前半段。两个失败是同一个根因，与诊断实现无关：
 
-两者在改动前后都失败（见下），因此改动不能作为修复保留，已回退；新增
-`frame::tests::an_invalidation_during_a_draw_is_counted_on_the_drawn_frame` 把当前归属固定为
-特征测试，并在注释里写明被否决的替代方案。
+- `TestWindow::is_active()` 返回 `false`，窗口走 inactive 节流路径，`inactive_frame_interval` 是
+  33 ms，而 `FramePacer` 用的是真实 `Instant`。一个测试里连续两次 `simulate_frame_request` 只相隔
+  微秒，第二次被 `should_defer` 挡下，既不 `draw` 也不 `present`。
+- `present()` 是 `flush_events()` 的唯一调用点，于是 `WindowInvalidator` 里攒着的 invalidation
+  永远进不了全局事件缓冲区，`collector.snapshot()` 只能拿到空列表：
+  `test_frame_diagnostics_follow_build_through_present` 找不到 `coalesced = true` 的 invalidation，
+  `frame_diagnostics_runner` 的 `presented >= ITERATIONS * 2` 也达不到。
 
-**A4 的主要发现：`frame-diagnostics` 这个 feature 没有任何 CI 作业构建或运行**，只在
-`crates/gpui/Cargo.toml` 里声明；它的测试套件在 `HEAD` 上就有 2 个失败，而默认套件看不到：
-
-```text
-$ cargo nextest run -p gpui --features frame-diagnostics
-Summary [1.086s] 317 tests run: 315 passed, 2 failed, 0 skipped
-FAIL window::tests::test_frame_diagnostics_follow_build_through_present
-FAIL window::tests::frame_diagnostics_runner
-```
-
-断言原文：
-
-```text
-assertion failed: coalesced.events.iter().any(|event|
-    matches!(event, FrameEvent::Invalidated(invalidation) if
-        invalidation.window_id == window_id && invalidation.coalesced))
-assertion failed: presented >= ITERATIONS * 2
-```
-
-在把 `frame.rs` 换回 `HEAD` 版本（不带新测试）后重跑，同样 2 个失败，因此它们是既有的、与本阶段
-改动无关。初步归类（未修）：
-
-| 失败                                                                 | 初步判断                                                                                                                                      |
-| -------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------- |
-| `frame_diagnostics_runner`：`presented >= ITERATIONS * 2`            | 期望 300 次请求里至少 200 次真正提交；当前帧节流（`frame_throttle_tracks_display_refreshes`）会让其中一部分只绘制不提交，断言可能早于节流实现 |
-| `test_frame_diagnostics_follow_build_through_present` 的 `coalesced` | 期望出现一次 `coalesced = true` 的 invalidation；当前序列里每次请求都单独成一帧，`invalidations` 不会在同一 build 上累加到 2                  |
-
-两者都需要“判定诊断实现错还是测试期望过时”的决策，而不是机械改断言，因此留待确认。
+节流本身是刻意的（`test_throttled_forced_render_is_not_lost` 依赖 inactive 路径），错的只是测试的
+请求方式。`TestWindow::simulate_presented_frame_request()` 用
+`RequestFrameOptions { require_presentation: true, .. }` 请求必须呈现的帧，这正是
+`should_throttle = !require_presentation` 的出口。该方法标 `#[cfg(test)]` 且 `pub(crate)`，因此
+`api-snapshot.txt` 不变。
 
 验证：
 
-| 命令或检查                                                           | 结果              | 证据                                          |
-| -------------------------------------------------------------------- | ----------------- | --------------------------------------------- |
-| `cargo nextest run -p gpui`                                          | `PASS`            | 309 passed、0 failed（默认 feature 集）       |
-| `cargo nextest run -p gpui --features frame-diagnostics`             | `FAIL (baseline)` | 317 run、2 failed，均为 `HEAD` 既有失败       |
-| `cargo test -p gpui --features frame-diagnostics --lib frame::tests` | `PASS`            | 新特征测试通过                                |
-| `cargo xtask check file-size`                                        | `PASS`            | `frame.rs` 上限 1009 → 1046（测试 37 行）     |
-| `cargo xtask check all`                                              | `PASS`            | all 30 repository checks passed               |
-| `cargo fmt --all -- --check`                                         | `FAIL (baseline)` | 只剩 `markdown`/`markdown_preview` 的既有漂移 |
+| 命令或检查                                                           | 结果              | 证据                                            |
+| -------------------------------------------------------------------- | ----------------- | ----------------------------------------------- |
+| `cargo nextest run -p gpui`                                          | `PASS`            | 309 passed、0 failed（默认 feature 集）         |
+| `cargo nextest run -p gpui --features frame-diagnostics`             | `PASS`            | 317 passed、0 failed（本分支首次全绿）          |
+| `cargo test -p gpui --features frame-diagnostics --lib frame::tests` | `PASS`            | 特征测试通过                                    |
+| `cargo xtask check gpui-api`                                         | `PASS`            | 新增方法 `cfg(test)` + `pub(crate)`，快照无变化 |
+| `cargo xtask check file-size`                                        | `PASS`            | `frame.rs` 上限 1009 → 1046（测试 37 行）       |
+| `cargo xtask check all`                                              | `PASS`            | all 30 repository checks passed                 |
+| `cargo fmt --all -- --check`                                         | `FAIL (baseline)` | 只剩 `markdown`/`markdown_preview` 的既有漂移   |
 
-反向验证：把 `record_invalidation` 的绘制期分支改到 `pending_frame` 后，症状不是新测试失败，而是
-上面两个既有测试继续失败，说明它们不由该归属决定；改动已回退。
+反向验证（两处，都是实验后恢复原状）：
+
+1. 把 `TestWindow::is_active` 改成 `true` 后两个失败都消失，但
+   `test_throttled_forced_render_is_not_lost` 转为失败（它需要 inactive 路径触发节流）。这把根因
+   钉在节流上，而不是诊断实现。
+2. 在修好节流影响之后重跑“把绘制期 invalidation 记到 `pending_frame`”的实验：这次只有特征测试
+   失败，两个既有测试会通过。也就是说，早先“既有测试依赖当前归属”的判断被这个 bug 混淆过；归属
+   仍然保持现状，但理由变成字段文档语义，而不是测试依赖。
 
 Upstream: divergence。
 
-提交：`7401ea2bff` 之后为 `d3714bbd1d`（特征测试与 `frame.rs` 上限）。
+提交：`7401ea2bff` 之后为 `d3714bbd1d`（特征测试与 `frame.rs` 上限）、`43ba4122b8`（测试改用
+`require_presentation` 的帧请求）。
 
-下一步：A5 的原始条目仍需补充；或按阶段顺序进入 B1（`div.rs`/`geometry.rs`/`app.rs` 拆分）。
+下一步：B1（`div.rs` 4718 行、`geometry.rs` 4033 行、`app.rs` 3350 行的拆分与上限回降）。
 
 ## Upstream A/B/C 记录
 
