@@ -54,6 +54,7 @@
 * use profiler::*
 * use prompts::*
 * use refineable::*
+* use scalars::*
 * use scene::*
 * use shared_uri::*
 * use style::*
