@@ -1190,7 +1190,77 @@ API 快照各多一行转发记录。
 `0218ea827b`（`app/application.rs` 与上限）、`46690749ba`（`geometry/scalars.rs` 与上限）、
 `fcad54ccd9`（`elements/div/scroll.rs` 与上限）。
 
-下一步：B2（`platform.rs` 的 capability 结构整理）。
+下一步：B2。
+
+### B2：窗口控件矩阵收敛到单一来源
+
+状态：`COMPLETE`
+
+同一个矩阵有两份：`PlatformCapabilities::window_controls`（声明）和
+`PlatformWindow::window_controls()`（运行时查询）。两者已经漂移，而且被不同调用方读取——`Window` 的
+`start_window_resize`、`request_attention`、`show_window_menu`、`start_window_move`、
+`toggle_fullscreen` 读声明，标题栏读查询。具体漂移：
+
+| 后端      | 声明                                     | 查询（改动前）                                            |
+| --------- | ---------------------------------------- | --------------------------------------------------------- |
+| headless  | 仅 `fullscreen`                          | 落到 trait 默认的 `WindowControls::default()`，即全部支持 |
+| macOS     | 除 `resize_window` 全支持                | 全部支持（含交互 resize）                                 |
+| Windows   | 除 `move_window`、`resize_window` 全支持 | 全部支持                                                  |
+| 测试窗口  | 仅 `move_window`、`fullscreen`           | 全部支持                                                  |
+| wayland   | 由合成器状态给出                         | 同一状态（唯一一致的一对）                                |
+| x11 / web | 与查询相同                               | 与声明相同                                                |
+
+查询是唯一能在运行时反映合成器状态的一份，所以删掉声明字段，让每个后端在 `window_controls()` 里
+表明矩阵。效果：门控与标题栏读到同一份值；headless 与测试窗口不再声称自己拥有关不掉的控件；macOS
+与 Windows 的交互 move/resize 从“实际被放行”变成“按声明被拦下”。
+
+| 后端     | 改动后 `window_controls()`                                               |
+| -------- | ------------------------------------------------------------------------ |
+| headless | 新增 `headless_window_controls()`，仅 `fullscreen`                       |
+| macOS    | 新增 `macos_window_controls()`，`resize_window: false`                   |
+| Windows  | 新增 `windows_window_controls()`，`move_window`/`resize_window` 为 false |
+| web      | 原字面量提为 `web_window_controls()`                                     |
+| x11      | 不新增实现，trait 默认值就是它原先声明的值                               |
+| wayland  | 不变，仍是 `state.window_controls`                                       |
+| 测试窗口 | 新增实现，保留原声明值                                                   |
+
+各后端的 capability 测试改为断言对应的 `*_window_controls()`，矩阵守卫没有丢。wayland 的
+`capability_matrix_preserves_compositor_window_controls` 改成
+`capability_matrix_marks_compositor_gaps`：它原本验证“声明把合成器状态透传出去”，这条耦合正是本次
+要删掉的，留下只会断言实现细节。
+
+验证：
+
+| 命令或检查                                                                     | 结果      | 证据                                                                               |
+| ------------------------------------------------------------------------------ | --------- | ---------------------------------------------------------------------------------- |
+| `cargo nextest run -p gpui`                                                    | `PASS`    | 309 passed                                                                         |
+| `cargo nextest run -p gpui_linux`                                              | `PASS`    | 39 passed，含改写后的 wayland/x11 矩阵测试                                         |
+| `cargo check --locked -p gpui -p gpui_platform -p gpui_wgpu -p gpui_linux`     | `PASS`    | 本机可编译的四个 crate                                                             |
+| `cargo xtask check all`                                                        | `PASS`    | all 30 repository checks passed                                                    |
+| `cargo xtask check gpui-api`                                                   | `PASS`    | 快照只少 `PlatformCapabilities` 的 `window_controls` 字段                          |
+| `cargo xtask check file-size`                                                  | `PASS`    | 两处上限按新增行数调整，见下                                                       |
+| `cargo xtask clippy`                                                           | `PASS`    | 工作区检查、`cargo-machete`、`typos` 全部通过                                      |
+| `cargo check --locked -p gpui_macos --tests --target x86_64-apple-darwin`      | `NOT RUN` | 本机无 Apple target std；文件仅通过 `rustfmt --check` 的语法解析                   |
+| `cargo check --locked -p gpui_windows --tests --target x86_64-pc-windows-msvc` | `NOT RUN` | 同上                                                                               |
+| `cargo check --locked -p gpui_web --target wasm32-unknown-unknown`             | `NOT RUN` | target 已装，但依赖 `wasm_thread` 在 stable 上要求 `#![feature]`；不为此切 nightly |
+
+偏差与代价：
+
+- `PlatformCapabilities` 是公开且 `#[non_exhaustive]` 的结构，删字段对树外后端是破坏性变更。用户
+  明确选择删除而不是保留一个标注弃用的重复字段。
+- `gpui_macos/src/window.rs` 上限 3766 → 3772、`gpui_windows/src/window.rs` 1778 → 1785：两个文件
+  正好卡在上限，而矩阵守卫需要一个测试能在不构造原生窗口的情况下调用的命名 helper，只能各加几行。
+  `gpui/src/window.rs`、`window/methods.rs`、`window/methods_input.rs` 因门控简化而变短，未动用上限。
+  `gpui_web/src/window.rs` 通过把断言写成逐字段形式回到原上限 903 行。
+- trait 的默认 `window_controls()` 仍是 `WindowControls::default()`（“假设什么都能做”），因此将来新增
+  后端如果忘记实现，会静默声称支持全部控件。这一点写进了该方法文档，但没有改成默认全 false：那会同时
+  改变 `gpui_ios` 的运行时行为，而本机无法验证 iOS。
+- macOS/Windows/web 三个后端无法在本机做类型检查，只验证了语法解析；渲染与窗口行为需要在对应平台上
+  按上面的 runbook 复核。
+
+提交：`938502e3ec`（单一来源与上限）。
+
+下一步：B3（测试上下文合并，含 `#[cfg(any(test, feature = ...))]` 的按项 cfg 掩蔽）。
 
 ## Upstream A/B/C 记录
 
