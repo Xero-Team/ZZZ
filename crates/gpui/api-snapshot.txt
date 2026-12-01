@@ -284,6 +284,7 @@ App::set_inspector_renderer method & mut self , f : crate :: InspectorRenderer
 App::set_menus method & self , menus : impl IntoIterator < Item = Menu >
 App::set_prompt_builder method & mut self , renderer : impl Fn (PromptLevel , & str , Option < & str > , & [PromptButton] , PromptHandle , & mut Window , & mut App ,) -> RenderablePromptHandle + 'static ,
 App::set_quit_mode method & mut self , mode : QuitMode
+App::set_restart_arguments method & mut self , arguments : Vec < OsString >
 App::set_restart_path method & mut self , path : PathBuf
 App::set_text_rendering_mode method & mut self , mode : TextRenderingMode
 App::set_window_appearance method & self , appearance : Option < WindowAppearance >
@@ -1245,9 +1246,9 @@ LineLayoutCache::reuse_layouts method & self , range : Range < LineLayoutIndex >
 LineLayoutCache::truncate_layouts method & self , index : LineLayoutIndex
 LineWrapper struct 
 LineWrapper::MAX_INDENT assoc-const 
-LineWrapper::should_truncate_line method & mut self , line : & str , truncate_width : Pixels , truncation_affix : & str , truncate_from : TruncateFrom , -> Option < usize >
 LineWrapper::truncate_line method <'a>  & mut self , line : SharedString , truncate_width : Pixels , truncation_affix : & str , runs : & 'a [TextRun] , truncate_from : TruncateFrom , -> (SharedString , Cow < 'a , [TextRun] >)
 LineWrapper::truncate_wrapped_line method <'a>  & mut self , text : SharedString , wrap_width : Pixels , max_lines : usize , truncation_affix : & str , runs : & 'a [TextRun] , truncate_from : TruncateFrom , -> (SharedString , Cow < 'a , [TextRun] >)
+LineWrapper::truncation_range method & mut self , line : & str , truncate_width : Pixels , truncation_affix : & str , truncate_from : TruncateFrom , -> Option < Range < usize > >
 LineWrapper::wrap_line method <'a>  & 'a mut self , fragments : & 'a [LineFragment] , wrap_width : Pixels , indent_adjustment : IndentAdjustment , -> impl Iterator < Item = Boundary > + 'a
 LineWrapperHandle struct 
 LinearColorStop struct color,percentage
@@ -2002,6 +2003,7 @@ SystemWindowTabController::remove_tab method cx : & mut App , id : WindowId -> O
 SystemWindowTabController::select_next_tab method cx : & mut App , id : WindowId
 SystemWindowTabController::select_previous_tab method cx : & mut App , id : WindowId
 SystemWindowTabController::set_visible method cx : & mut App , visible : bool
+SystemWindowTabController::sync_tab_group method cx : & mut App , tabs : Vec < SystemWindowTab >
 SystemWindowTabController::tab_groups method & self -> & FxHashMap < usize , Vec < SystemWindowTab > >
 SystemWindowTabController::tabs method & self , id : WindowId -> Option < & [SystemWindowTab] >
 SystemWindowTabController::update_last_active method cx : & mut App , id : WindowId
