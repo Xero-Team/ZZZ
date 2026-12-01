@@ -111,26 +111,28 @@ pub fn mask_comments(source: &str) -> String {
         .expect("masking only replaces comment bytes with spaces, which cannot break UTF-8")
 }
 
-/// Masks out the body of every `#[cfg(test)] mod … { … }` block.
+/// Masks out every in-file item that only compiles for tests.
 ///
 /// `.rules` exempts test code from the production rules, so a gate that scans
-/// for one has to skip the in-file test module instead of demanding the rule be
+/// for one has to skip test-only code instead of demanding the rule be
 /// satisfied by fixtures. The mask keeps every newline and byte offset, so a
 /// finding's line number is still the line number in the original.
 ///
-/// Only an attribute that applies to a `mod` is masked; `#[cfg(test)]` on a
-/// single statement or a module declaration without a body is left alone. A
-/// compound predicate counts too: `#[cfg(all(test, target_os = "linux"))]` and
+/// Both forms are masked: a `#[cfg(test)] mod tests { … }` block, and a single
+/// item gated the same way — `#[cfg(any(test, feature = "test-support"))] fn …`
+/// or `#[cfg(any(test, feature = "leak-detection"))] impl …`. A compound
+/// predicate counts too: `#[cfg(all(test, target_os = "linux"))]` and
 /// `#[cfg(any(test, feature = "test-support"))]` both gate test code, and a
-/// `not(test)` predicate does not.
-pub fn mask_test_modules(source: &str) -> String {
+/// `not(test)` predicate does not. An attribute on something without a body, or
+/// on a field or a parameter, is left alone because there is nothing to mask.
+pub fn mask_test_items(source: &str) -> String {
     let mut masked = source.as_bytes().to_vec();
     let line_starts = line_starts(source);
     for line in 0..line_starts.len() {
         if !is_test_attribute(line_text(source, &line_starts, line)) {
             continue;
         }
-        if let Some((start, end)) = test_module_span(source, &line_starts, line) {
+        if let Some((start, end)) = test_item_span(source, &line_starts, line) {
             for byte in &mut masked[start..end] {
                 blank(byte);
             }
@@ -193,12 +195,12 @@ fn line_text<'a>(source: &'a str, line_starts: &[usize], line: usize) -> &'a str
         .unwrap_or_default()
 }
 
-/// The byte range a `#[cfg(test)] mod` attribute on `line` covers.
+/// The byte range the test-only attribute on `line` covers.
 ///
 /// Further attributes or comment lines may sit between the attribute and the
-/// `mod`, so the header is the first line after them that is not blank, not an
+/// item, so the header is the first line after them that is not blank, not an
 /// attribute, and not masked-out comment text.
-fn test_module_span(
+fn test_item_span(
     source: &str,
     line_starts: &[usize],
     attribute_line: usize,
@@ -217,22 +219,28 @@ fn test_module_span(
             header += 1;
             continue;
         }
-        if !is_module_header(text) {
+        if !is_item_header(text) {
             return None;
         }
         break;
     }
 
     let mut depth = 0usize;
+    let mut opened = false;
     for line in header..line_starts.len() {
         for byte in line_text(source, line_starts, line).bytes() {
             match byte {
-                b'{' => depth += 1,
+                b'{' => {
+                    depth += 1;
+                    opened = true;
+                }
                 b'}' => depth = depth.saturating_sub(1),
+                // An item with no body ends here; there is nothing to mask.
+                b';' if !opened => return None,
                 _ => {}
             }
         }
-        if depth == 0 && line > header {
+        if opened && depth == 0 {
             return Some((
                 line_starts[attribute_line],
                 line_end(source, line_starts, line),
@@ -242,15 +250,42 @@ fn test_module_span(
     None
 }
 
-/// Whether a trimmed line opens a module body.
-fn is_module_header(text: &str) -> bool {
-    let text = text
-        .strip_prefix("pub(crate) ")
-        .or_else(|| text.strip_prefix("pub(super) "))
-        .or_else(|| text.strip_prefix("pub "))
-        .unwrap_or(text);
-    text.starts_with("mod ")
+/// Whether a trimmed line opens an item body that can carry a `#[cfg]`.
+fn is_item_header(text: &str) -> bool {
+    let mut text = text;
+    loop {
+        let stripped = text
+            .strip_prefix("pub(crate) ")
+            .or_else(|| text.strip_prefix("pub(super) "))
+            .or_else(|| text.strip_prefix("pub "))
+            .or_else(|| text.strip_prefix("unsafe "))
+            .or_else(|| text.strip_prefix("async "));
+        match stripped {
+            Some(rest) => text = rest,
+            None => break,
+        }
+    }
+    ITEM_KEYWORDS
+        .iter()
+        .any(|keyword| text.starts_with(keyword))
 }
+
+/// The item forms a test-only `#[cfg]` is written on in practice.
+const ITEM_KEYWORDS: &[&str] = &[
+    "mod ",
+    "fn ",
+    "impl ",
+    "impl<",
+    "struct ",
+    "enum ",
+    "union ",
+    "trait ",
+    "const ",
+    "static ",
+    "type ",
+    "extern ",
+    "macro_rules!",
+];
 
 /// Masks a `"` literal that starts at `from`, returning the index after its
 /// closing quote or the end of input for an unterminated one.
@@ -356,7 +391,7 @@ fn char_literal_contents(source: &str, index: usize) -> Option<(usize, usize)> {
 
 #[cfg(test)]
 mod tests {
-    use super::{mask, mask_test_modules};
+    use super::{mask, mask_test_items};
 
     #[test]
     fn an_attribute_inside_a_string_is_masked() {
@@ -402,7 +437,7 @@ mod tests {
     #[test]
     fn a_test_module_body_is_masked() {
         let source = "#[cfg(test)]\nmod tests {\n    fn f() { let _ = g(); }\n}\nfn h() {}\n";
-        let masked = mask_test_modules(source);
+        let masked = mask_test_items(source);
         assert!(!masked.contains("let _ ="), "{masked:?}");
         assert!(masked.contains("fn h()"), "{masked:?}");
         assert_eq!(masked.lines().count(), source.lines().count());
@@ -411,45 +446,83 @@ mod tests {
     #[test]
     fn a_test_module_with_leading_attributes_is_masked() {
         let source = "#[cfg(test)]\n#[allow(dead_code)]\n/// Tests.\npub(crate) mod tests {\n    fn f() {}\n}\n";
-        let masked = mask_test_modules(source);
+        let masked = mask_test_items(source);
         assert!(!masked.contains("mod tests"), "{masked:?}");
     }
 
     #[test]
     fn a_nested_block_inside_a_test_module_is_masked() {
         let source = "#[cfg(test)]\nmod tests {\n    fn f() { if true { g(); } }\n}\n";
-        let masked = mask_test_modules(source);
+        let masked = mask_test_items(source);
         assert!(!masked.contains("g();"), "{masked:?}");
     }
 
     #[test]
     fn a_compound_cfg_test_module_is_masked() {
         let source = "#[cfg(all(test, target_os = \"linux\"))]\nmod tests {\n    fn f() { let _ = g(); }\n}\n";
-        assert!(!mask_test_modules(source).contains("let _ ="), "{source:?}");
+        assert!(!mask_test_items(source).contains("let _ ="), "{source:?}");
     }
 
     #[test]
     fn a_test_support_module_is_masked() {
         let source = "#[cfg(any(test, feature = \"test-support\"))]\nmod tests {\n    fn f() { let _ = g(); }\n}\n";
-        assert!(!mask_test_modules(source).contains("let _ ="));
+        assert!(!mask_test_items(source).contains("let _ ="));
+    }
+
+    #[test]
+    fn a_test_only_function_is_masked() {
+        let source = "#[cfg(any(test, feature = \"test-support\"))]\npub(crate) fn advance(&self) {\n    self.dispatcher.as_test().unwrap();\n}\nfn production() {}\n";
+        let masked = mask_test_items(source);
+        assert!(!masked.contains("unwrap"), "{masked:?}");
+        assert!(masked.contains("fn production()"), "{masked:?}");
+        assert_eq!(masked.lines().count(), source.lines().count());
+    }
+
+    #[test]
+    fn a_test_only_impl_is_masked() {
+        let source = "#[cfg(any(test, feature = \"leak-detection\"))]\nimpl Drop for Detector {\n    fn drop(&mut self) {\n        panic!(\"leaked\");\n    }\n}\nimpl Other {\n    fn keep(&self) {}\n}\n";
+        let masked = mask_test_items(source);
+        assert!(!masked.contains("panic!"), "{masked:?}");
+        assert!(!masked.contains("Detector"), "{masked:?}");
+        assert!(masked.contains("impl Other"), "{masked:?}");
+    }
+
+    #[test]
+    fn a_test_only_generic_impl_is_masked() {
+        let source = "#[cfg(test)]\nimpl<T> Holder<T> {\n    fn get(&self) -> T { self.0.clone().unwrap() }\n}\n";
+        assert!(!mask_test_items(source).contains("unwrap"));
+    }
+
+    #[test]
+    fn a_test_only_static_is_masked() {
+        let source = "#[cfg(all(test, target_os = \"linux\"))]\nstatic ENABLED: LazyLock<bool> = LazyLock::new(|| {\n    std::env::var(\"X\").unwrap().is_empty()\n});\nfn production() {}\n";
+        let masked = mask_test_items(source);
+        assert!(!masked.contains("unwrap"), "{masked:?}");
+        assert!(masked.contains("fn production()"), "{masked:?}");
+    }
+
+    #[test]
+    fn a_test_only_item_without_a_body_is_left_alone() {
+        let source = "#[cfg(test)]\nstatic LIMIT: usize = 4;\nfn production() {}\n";
+        assert_eq!(mask_test_items(source), source);
     }
 
     #[test]
     fn a_not_test_module_is_left_alone() {
         let source = "#[cfg(not(test))]\nmod fallback {\n    fn f() { let _ = g(); }\n}\n";
-        assert_eq!(mask_test_modules(source), source);
+        assert_eq!(mask_test_items(source), source);
     }
 
     #[test]
     fn a_cfg_test_statement_is_left_alone() {
         let source = "#[cfg(test)]\nlet value = 1;\nfn h() {\n    body();\n}\n";
-        assert_eq!(mask_test_modules(source), source);
+        assert_eq!(mask_test_items(source), source);
     }
 
     #[test]
     fn a_module_without_the_attribute_is_left_alone() {
         let source = "mod tests {\n    fn f() { let _ = g(); }\n}\n";
-        assert_eq!(mask_test_modules(source), source);
+        assert_eq!(mask_test_items(source), source);
     }
 
     #[test]

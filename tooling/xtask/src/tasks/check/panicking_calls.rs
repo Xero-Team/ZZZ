@@ -98,7 +98,7 @@ pub fn check_at(repo: &super::Repo) -> Result<()> {
 /// One-based line numbers and kinds of panicking calls with no stated reason.
 fn unjustified_panics(source: &str) -> Vec<(usize, &'static str)> {
     let original: Vec<&str> = source.lines().collect();
-    let code = super::literals::mask_test_modules(&super::literals::mask_comments(
+    let code = super::literals::mask_test_items(&super::literals::mask_comments(
         &super::literals::mask(source),
     ));
     let code_lines: Vec<&str> = code.lines().collect();

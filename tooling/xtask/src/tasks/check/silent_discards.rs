@@ -89,7 +89,7 @@ pub fn check_at(repo: &super::Repo) -> Result<()> {
 /// One-based line numbers of discards with no `// reason:` justification.
 fn unjustified_discards(source: &str) -> Vec<usize> {
     let original: Vec<&str> = source.lines().collect();
-    let code = super::literals::mask_test_modules(&super::literals::mask_comments(
+    let code = super::literals::mask_test_items(&super::literals::mask_comments(
         &super::literals::mask(source),
     ));
     let code_lines: Vec<&str> = code.lines().collect();

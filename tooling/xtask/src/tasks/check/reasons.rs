@@ -67,7 +67,7 @@ mod tests {
     use super::justified;
 
     fn masked(source: &str) -> String {
-        super::super::literals::mask_test_modules(&super::super::literals::mask_comments(
+        super::super::literals::mask_test_items(&super::super::literals::mask_comments(
             &super::super::literals::mask(source),
         ))
     }
