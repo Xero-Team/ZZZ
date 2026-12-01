@@ -1077,6 +1077,81 @@ Upstream: divergence（`.rules` 的本地规则加上本地门禁）。
 
 下一步：A4。
 
+### A4：frame 计时与 `BuiltFrame` 正确性
+
+状态：`COMPLETE（发现既有失败，待决策）`
+
+审查范围：`crates/gpui/src/frame.rs`（`WindowInvalidator`、`PendingFrameDiagnostics`、
+`FrameDiagnosticsSnapshot`、`BuiltFrame`）、`crates/gpui/src/profiler.rs`（`FramePhaseTiming`、
+`FrameTiming`、`FramePresentationTiming`、`FrameEvent`）以及 `window/methods.rs` 里五处
+`record_frame_phase` 与其调用点。
+
+结构结论（无缺陷）：`BuiltFrame::new` 只借用已完成帧的 scene/hitbox/dispatch tree，复制
+`AccessibilityUpdate` 与 diagnostics；`Frame::finish` 在 `draw()` 末尾调用，`present()` 只读
+`rendered_frame`；cache replay 的两个阶段（`PrepaintCacheReplay`/`PaintCacheReplay`）在
+`reuse_prepaint`/`reuse_paint` 里各自记一次，且 `cache_hits = 1`；`FrameTiming::draw_duration`
+与 `input_to_present` 都用会饱和（saturate）的 `Instant::duration_since`。
+
+一处曾怀疑、验证后否决的改动：绘制期间到达的 invalidation 目前记在**正在绘制的帧**上（并带
+`during_draw` 标志），而不是下一帧。改成记到下一帧在语义上更“干净”（该帧在构建期间已变旧，
+下一帧才是要渲染这次变化的），但既有测试依赖当前归属：
+
+- `window::tests::test_frame_diagnostics_follow_build_through_present`
+- `window::tests::frame_diagnostics_runner`
+
+两者在改动前后都失败（见下），因此改动不能作为修复保留，已回退；新增
+`frame::tests::an_invalidation_during_a_draw_is_counted_on_the_drawn_frame` 把当前归属固定为
+特征测试，并在注释里写明被否决的替代方案。
+
+**A4 的主要发现：`frame-diagnostics` 这个 feature 没有任何 CI 作业构建或运行**，只在
+`crates/gpui/Cargo.toml` 里声明；它的测试套件在 `HEAD` 上就有 2 个失败，而默认套件看不到：
+
+```text
+$ cargo nextest run -p gpui --features frame-diagnostics
+Summary [1.086s] 317 tests run: 315 passed, 2 failed, 0 skipped
+FAIL window::tests::test_frame_diagnostics_follow_build_through_present
+FAIL window::tests::frame_diagnostics_runner
+```
+
+断言原文：
+
+```text
+assertion failed: coalesced.events.iter().any(|event|
+    matches!(event, FrameEvent::Invalidated(invalidation) if
+        invalidation.window_id == window_id && invalidation.coalesced))
+assertion failed: presented >= ITERATIONS * 2
+```
+
+在把 `frame.rs` 换回 `HEAD` 版本（不带新测试）后重跑，同样 2 个失败，因此它们是既有的、与本阶段
+改动无关。初步归类（未修）：
+
+| 失败                                                                 | 初步判断                                                                                                                                      |
+| -------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------- |
+| `frame_diagnostics_runner`：`presented >= ITERATIONS * 2`            | 期望 300 次请求里至少 200 次真正提交；当前帧节流（`frame_throttle_tracks_display_refreshes`）会让其中一部分只绘制不提交，断言可能早于节流实现 |
+| `test_frame_diagnostics_follow_build_through_present` 的 `coalesced` | 期望出现一次 `coalesced = true` 的 invalidation；当前序列里每次请求都单独成一帧，`invalidations` 不会在同一 build 上累加到 2                  |
+
+两者都需要“判定诊断实现错还是测试期望过时”的决策，而不是机械改断言，因此留待确认。
+
+验证：
+
+| 命令或检查                                                           | 结果              | 证据                                          |
+| -------------------------------------------------------------------- | ----------------- | --------------------------------------------- |
+| `cargo nextest run -p gpui`                                          | `PASS`            | 309 passed、0 failed（默认 feature 集）       |
+| `cargo nextest run -p gpui --features frame-diagnostics`             | `FAIL (baseline)` | 317 run、2 failed，均为 `HEAD` 既有失败       |
+| `cargo test -p gpui --features frame-diagnostics --lib frame::tests` | `PASS`            | 新特征测试通过                                |
+| `cargo xtask check file-size`                                        | `PASS`            | `frame.rs` 上限 1009 → 1046（测试 37 行）     |
+| `cargo xtask check all`                                              | `PASS`            | all 30 repository checks passed               |
+| `cargo fmt --all -- --check`                                         | `FAIL (baseline)` | 只剩 `markdown`/`markdown_preview` 的既有漂移 |
+
+反向验证：把 `record_invalidation` 的绘制期分支改到 `pending_frame` 后，症状不是新测试失败，而是
+上面两个既有测试继续失败，说明它们不由该归属决定；改动已回退。
+
+Upstream: divergence。
+
+提交：`7401ea2bff` 之后为 `d3714bbd1d`（特征测试与 `frame.rs` 上限）。
+
+下一步：A5 的原始条目仍需补充；或按阶段顺序进入 B1（`div.rs`/`geometry.rs`/`app.rs` 拆分）。
+
 ## Upstream A/B/C 记录
 
 `ThreadedDispatcher` 已按 `8886dcb0` 做 B 类移植；AccessKit core、action routing 与
