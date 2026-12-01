@@ -18,6 +18,20 @@ priority = 100
 filter = 'package(extension_host) and test(test_extension_store_with_test_extension)'
 priority = 99
 
+# These tests assert on wall-clock or passthrough budgets (an SVG raster
+# deadline, the test scheduler's parking timeout) that only hold when no other
+# test process competes for the machine, so they take the whole run slot.
+[[profile.default.overrides]]
+filter = '''
+    (package(svg_preview) and (
+        test(oversized_documents_stay_within_the_texture_limit)
+        or test(recursive_use_and_deep_nesting_are_bounded)
+        or test(entity_expansion_does_not_blow_up)
+    ))
+    or (package(terminal) and test(test_terminal_no_exit_on_spawn_failure))
+'''
+threads-required = "num-cpus"
+
 # Extended timeouts for tests that were timing out at 60s
 [[profile.default.overrides]]
 filter = 'test(test_rainbow_bracket_highlights) or test(test_wrapped_invisibles_drawing) or test(test_basic_following) or test(test_random_diagnostics_blocks)'
