@@ -975,14 +975,14 @@ test-support 辅助代码里，按精确、只减的行记录在
 
 验证：
 
-| 命令或检查                          | 结果              | 证据                                                  |
-| ----------------------------------- | ----------------- | ----------------------------------------------------- |
-| `cargo test -p xtask`               | `PASS`            | 297 passed；含门禁 12 项与 `GATE_COUNT` 断言          |
-| `cargo xtask check silent-discards` | `PASS`            | 基线 12 行、0 未归类站点                              |
-| `cargo xtask check file-size`       | `PASS`            | 上限由 `f8f65262c8` 单独调整                          |
-| `cargo check --locked -p gpui`      | `PASS`            | `.log_err()` 改动与注释编译通过                       |
-| `cargo fmt --all -- --check`        | `FAIL (baseline)` | 只剩 `markdown`/`markdown_preview` 的既有漂移         |
-| `cargo nextest run -p gpui`         | `NOT RUN`         | 本阶段只改注释与一处 `.log_err()`，见 A3 开始时统一跑 |
+| 命令或检查                          | 结果              | 证据                                                      |
+| ----------------------------------- | ----------------- | --------------------------------------------------------- |
+| `cargo test -p xtask`               | `PASS`            | 297 passed；含门禁 12 项与 `GATE_COUNT` 断言              |
+| `cargo xtask check silent-discards` | `PASS`            | 基线 12 行、0 未归类站点                                  |
+| `cargo xtask check file-size`       | `PASS`            | 上限由 `f8f65262c8` 单独调整                              |
+| `cargo check --locked -p gpui`      | `PASS`            | `.log_err()` 改动与注释编译通过                           |
+| `cargo fmt --all -- --check`        | `FAIL (baseline)` | 只剩 `markdown`/`markdown_preview` 的既有漂移             |
+| `cargo nextest run -p gpui`         | `PASS`            | 308 passed、0 failed（本阶段只改注释与一处 `.log_err()`） |
 
 反向验证：把任一已归类的 `// reason:` 删掉，门禁会报该文件计数超过基线；把
 `div.rs` 的 `.log_err()` 改回 `.ok();`，`.log_err` 不再豁免，同样失败；新增一处未归类的
