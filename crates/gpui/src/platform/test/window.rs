@@ -185,6 +185,20 @@ impl TestWindow {
         self.0.lock().request_frame_callback = Some(callback);
     }
 
+    /// Requests a frame the platform must present.
+    ///
+    /// `require_presentation` opts out of the display-refresh throttle. Test
+    /// windows report themselves inactive and the throttle keeps an inactive
+    /// window at its configured interval, so consecutive requests would otherwise
+    /// wait in real time and a test that expects a drawn frame would see none.
+    #[cfg(test)]
+    pub(crate) fn simulate_presented_frame_request(&self) {
+        self.simulate_frame_request(RequestFrameOptions {
+            require_presentation: true,
+            ..RequestFrameOptions::default()
+        });
+    }
+
     pub fn simulate_input(&mut self, event: PlatformInput) -> bool {
         let mut lock = self.0.lock();
         let Some(mut callback) = lock.input_callback.take() else {

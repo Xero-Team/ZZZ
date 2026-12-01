@@ -2311,7 +2311,7 @@ mod tests {
             })
             .expect("diagnostics window should remain open");
 
-        test_window.simulate_frame_request(RequestFrameOptions::default());
+        test_window.simulate_presented_frame_request();
         let initial = collector.snapshot();
         assert_eq!(initial.dropped_events, 0);
         let completed_build_id = cx
@@ -2378,7 +2378,7 @@ mod tests {
             window.refresh();
         })
         .expect("window should remain open");
-        test_window.simulate_frame_request(RequestFrameOptions::default());
+        test_window.simulate_presented_frame_request();
         let coalesced = collector.snapshot();
         assert!(coalesced.events.iter().any(|event| matches!(
             event,
@@ -2407,7 +2407,7 @@ mod tests {
             );
         })
         .expect("window should remain open");
-        test_window.simulate_frame_request(RequestFrameOptions::default());
+        test_window.simulate_presented_frame_request();
         let input = collector.snapshot();
         assert!(input.events.iter().any(|event| matches!(
             event,
@@ -2688,7 +2688,7 @@ mod tests {
         window
             .update(cx, |view, window, cx| view.focus.focus(window, cx))
             .expect("diagnostics window should remain open");
-        test_window.simulate_frame_request(RequestFrameOptions::default());
+        test_window.simulate_presented_frame_request();
         collector.snapshot();
 
         let dirty_started_at = Instant::now();
@@ -2696,15 +2696,15 @@ mod tests {
             window
                 .update(cx, |_, _, cx| cx.notify())
                 .expect("diagnostics window should remain open");
-            test_window.simulate_frame_request(RequestFrameOptions::default());
+            test_window.simulate_presented_frame_request();
         }
         for _ in 0..ITERATIONS {
             panel.update(cx, |_, cx| cx.notify());
-            test_window.simulate_frame_request(RequestFrameOptions::default());
+            test_window.simulate_presented_frame_request();
         }
         for _ in 0..ITERATIONS {
             cx.simulate_keystrokes(handle, "a");
-            test_window.simulate_frame_request(RequestFrameOptions::default());
+            test_window.simulate_presented_frame_request();
         }
         let elapsed = dirty_started_at.elapsed();
         let snapshot = collector.snapshot();
