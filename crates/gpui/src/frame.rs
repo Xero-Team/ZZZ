@@ -1007,3 +1007,40 @@ impl Frame {
         }
     }
 }
+
+#[cfg(all(test, feature = "frame-diagnostics"))]
+mod tests {
+    use super::*;
+
+    /// A window that invalidates itself while drawing cannot change the frame that
+    /// is already being built, but the invalidation is still counted on that build
+    /// and marked `during_draw` so a reader can see the frame was stale when it
+    /// finished. Attributing it to the next build instead was tried and reverted:
+    /// `frame_diagnostics_runner` and
+    /// `test_frame_diagnostics_follow_build_through_present` both depend on the
+    /// coalescing this attribution produces.
+    #[test]
+    fn an_invalidation_during_a_draw_is_counted_on_the_drawn_frame() {
+        let invalidator = WindowInvalidator::new(crate::WindowId::from(1));
+        let first = invalidator.begin_frame(Instant::now());
+
+        invalidator.set_phase(DrawPhase::Paint);
+        invalidator.set_dirty(true);
+        invalidator.set_phase(DrawPhase::None);
+
+        let finished = invalidator.finish_frame().expect("a draw was active");
+        assert_eq!(finished.build_id, first);
+        assert_eq!(finished.invalidations, 2);
+
+        let second = invalidator.begin_frame(Instant::now());
+        assert_ne!(second, first);
+        assert_eq!(
+            invalidator
+                .finish_frame()
+                .expect("a draw was active")
+                .invalidations,
+            0,
+            "the next build starts empty; the drawn frame took the invalidation"
+        );
+    }
+}

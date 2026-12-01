@@ -157,7 +157,7 @@ crates/gpui/src/elements/img.rs	1021
 crates/gpui/src/elements/list.rs	2794
 crates/gpui/src/elements/text.rs	1308
 crates/gpui/src/elements/uniform_list.rs	940
-crates/gpui/src/frame.rs	1009
+crates/gpui/src/frame.rs	1046
 crates/gpui/src/geometry.rs	4033
 crates/gpui/src/interactive.rs	1053
 crates/gpui/src/key_dispatch.rs	1317
