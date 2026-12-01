@@ -119,12 +119,15 @@ pub fn mask_comments(source: &str) -> String {
 /// finding's line number is still the line number in the original.
 ///
 /// Only an attribute that applies to a `mod` is masked; `#[cfg(test)]` on a
-/// single statement or a module declaration without a body is left alone.
+/// single statement or a module declaration without a body is left alone. A
+/// compound predicate counts too: `#[cfg(all(test, target_os = "linux"))]` and
+/// `#[cfg(any(test, feature = "test-support"))]` both gate test code, and a
+/// `not(test)` predicate does not.
 pub fn mask_test_modules(source: &str) -> String {
     let mut masked = source.as_bytes().to_vec();
     let line_starts = line_starts(source);
     for line in 0..line_starts.len() {
-        if line_text(source, &line_starts, line).trim() != "#[cfg(test)]" {
+        if !is_test_attribute(line_text(source, &line_starts, line)) {
             continue;
         }
         if let Some((start, end)) = test_module_span(source, &line_starts, line) {
@@ -135,6 +138,38 @@ pub fn mask_test_modules(source: &str) -> String {
     }
     String::from_utf8(masked)
         .expect("masking only replaces source bytes with spaces, which cannot break UTF-8")
+}
+
+/// Whether an attribute line compiles its item only under the test configuration.
+fn is_test_attribute(line: &str) -> bool {
+    let line = line.trim();
+    let Some(predicate) = line
+        .strip_prefix("#[cfg(")
+        .and_then(|rest| rest.strip_suffix(")]"))
+    else {
+        return false;
+    };
+    if predicate.contains("not(test)") {
+        return false;
+    }
+    predicate.contains("\"test-support\"") || contains_word(predicate, "test")
+}
+
+/// Whether `word` appears in `text` as a whole identifier.
+fn contains_word(text: &str, word: &str) -> bool {
+    let mut search_from = 0;
+    while let Some(offset) = text[search_from..].find(word) {
+        let start = search_from + offset;
+        let before = text[..start].chars().next_back();
+        let after = text[start + word.len()..].chars().next();
+        let is_identifier =
+            |character: char| character.is_alphanumeric() || character == '_' || character == '-';
+        if !before.is_some_and(is_identifier) && !after.is_some_and(is_identifier) {
+            return true;
+        }
+        search_from = start + word.len();
+    }
+    false
 }
 
 /// The byte offset every line starts at.
@@ -385,6 +420,24 @@ mod tests {
         let source = "#[cfg(test)]\nmod tests {\n    fn f() { if true { g(); } }\n}\n";
         let masked = mask_test_modules(source);
         assert!(!masked.contains("g();"), "{masked:?}");
+    }
+
+    #[test]
+    fn a_compound_cfg_test_module_is_masked() {
+        let source = "#[cfg(all(test, target_os = \"linux\"))]\nmod tests {\n    fn f() { let _ = g(); }\n}\n";
+        assert!(!mask_test_modules(source).contains("let _ ="), "{source:?}");
+    }
+
+    #[test]
+    fn a_test_support_module_is_masked() {
+        let source = "#[cfg(any(test, feature = \"test-support\"))]\nmod tests {\n    fn f() { let _ = g(); }\n}\n";
+        assert!(!mask_test_modules(source).contains("let _ ="));
+    }
+
+    #[test]
+    fn a_not_test_module_is_left_alone() {
+        let source = "#[cfg(not(test))]\nmod fallback {\n    fn f() { let _ = g(); }\n}\n";
+        assert_eq!(mask_test_modules(source), source);
     }
 
     #[test]

@@ -53,6 +53,7 @@ pub fn check_at(repo: &super::Repo) -> Result<()> {
             || EXCLUDED_FRAGMENTS
                 .iter()
                 .any(|fragment| relative.contains(fragment))
+            || super::test_code::is_test_code(&relative)
         {
             continue;
         }

@@ -2,23 +2,18 @@
 # `path<TAB>count` row per file.
 #
 # Every row is debt the `silent-discards` gate lets stand. The gate skips
-# `#[cfg(test)]` modules, `tests/` and `examples/`, and accepts a statement that
-# already reports the error through `.log_err()`, `.inspect_err(...)` or
-# `log::error!`. A row is exact and shrink-only: justifying one site means
-# lowering its row in the same change, and a file that reaches zero loses it.
+# `#[cfg(test)]` modules, the test-support files listed in `test_code.rs`,
+# `tests/` and `examples/`, and accepts a statement that already reports the
+# error through `.log_err()`, `.inspect_err(...)` or `log::error!`. A row is
+# exact and shrink-only: justifying one site means lowering its row in the same
+# change, and a file that reaches zero loses it.
 #
-# What is left is the platform backends and the test-support helpers: a oneshot
-# send whose receiver may be gone, a JS call whose exception has no recovery
-# path, and a test harness pushing events it does not read.
+# What is left is the platform backends: a oneshot send whose receiver may be
+# gone, and a JavaScript call whose exception has no recovery path in wasm.
 crates/gpui_linux/src/linux/headless/client.rs	1
 crates/gpui_linux/src/linux/platform.rs	2
 crates/gpui_linux/src/linux/wayland/client.rs	1
 crates/gpui_macos/src/platform.rs	2
-crates/gpui/src/app/test_context.rs	5
-crates/gpui/src/app/visual_test_context.rs	3
-crates/gpui/src/platform/test/platform.rs	5
-crates/gpui/src/platform/visual_test.rs	2
-crates/gpui/src/test.rs	1
 crates/gpui_web/src/dispatcher.rs	5
 crates/gpui_web/src/events.rs	6
 crates/gpui_web/src/logging.rs	1

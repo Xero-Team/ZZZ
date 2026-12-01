@@ -45,6 +45,7 @@ mod release;
 mod repo;
 mod scroll_handlers;
 mod silent_discards;
+mod test_code;
 mod test_markers;
 mod unsafe_safety;
 mod unsafe_surface;
