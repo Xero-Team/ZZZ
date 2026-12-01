@@ -43,6 +43,7 @@ mod nightly_tools;
 mod release;
 mod repo;
 mod scroll_handlers;
+mod shaders;
 mod test_markers;
 mod unsafe_safety;
 mod unsafe_surface;
@@ -62,8 +63,8 @@ enum CheckCommand {
     /// lint inheritance, lint suppressions, crate-level clippy configuration
     /// copies, locale catalog structure, keys, i18n call sites and catalog
     /// values, the nightly tool configuration (Miri and sanitizers), the
-    /// `unsafe` surface ledger, a `// SAFETY:` argument on every `unsafe` item,
-    /// DCO, philosophy, ledger, workflows, CI gate
+    /// `unsafe` surface ledger, gpui's shader backend parity, a `// SAFETY:`
+    /// argument on every `unsafe` item, DCO, philosophy, ledger, workflows, CI gate
     /// wiring, the `gpui` public API snapshot, documentation formatting, and
     /// shell scripts.
     All,
@@ -90,6 +91,9 @@ enum CheckCommand {
     TestMarkers,
     /// Require every crate that contains `unsafe` to be listed in the ledger.
     UnsafeSurface,
+    /// Require the WGSL, HLSL, and MSL gpui shader backends to agree on the
+    /// structs and helper functions they share.
+    Shaders,
     /// Require every `unsafe` item to carry a `// SAFETY:` argument.
     UnsafeSafety,
     /// Require a crate with doc examples to keep doctests enabled.
@@ -176,6 +180,7 @@ pub fn run_check(args: CheckArgs) -> Result<()> {
         CheckCommand::LintSuppressions => lint_suppressions::check(),
         CheckCommand::TestMarkers => test_markers::check(),
         CheckCommand::UnsafeSurface => unsafe_surface::check(),
+        CheckCommand::Shaders => shaders::check(),
         CheckCommand::UnsafeSafety => unsafe_safety::check(),
         CheckCommand::Doctests => doctests::check(),
         CheckCommand::LintsInheritance => lints_inheritance::check(),
@@ -213,6 +218,7 @@ const GATES: &[(&str, fn() -> Result<()>)] = &[
     ("release metadata", release::check),
     ("test markers", test_markers::check),
     ("unsafe surface", unsafe_surface::check),
+    ("shader backend parity", shaders::check),
     ("unsafe safety comments", unsafe_safety::check),
     ("doctest configuration", doctests::check),
     ("lint inheritance", lints_inheritance::check),
@@ -539,7 +545,7 @@ fn run_script(command: &[&str], description: &str) -> Result<()> {
 mod tests {
     /// Deleting a line from `GATES` silently disables a gate for both local
     /// runs and CI, so the list length is pinned; adding a gate bumps it.
-    const GATE_COUNT: usize = 28;
+    const GATE_COUNT: usize = 29;
 
     #[test]
     fn gate_list_keeps_every_gate() {
