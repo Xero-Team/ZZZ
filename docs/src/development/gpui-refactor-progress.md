@@ -1342,8 +1342,41 @@ A3 与 B1 各留了一笔债在这里，两笔互相独立。
 
 提交：`acf03b1f37`（按项遮罩与基线收窄）、`d54b02dd52`（访问器与 9 个实现）。
 
-下一步：B4（`docs/src/development/crates.md` 记录边界、capability 与 panic 约定，含 B2 的
-“窗口控件只由 `PlatformWindow::window_controls()` 回答”）。
+### B4：把门禁已覆盖的约定写进 crate map
+
+状态：`COMPLETE`
+
+`crates.md` 说明“一条只属于某个 crate 的规则该放哪”，然后刻意留空 per-crate 槽位。留着空位是
+对的，但它没有回答另一类问题：一条已经由命令检查的约定，要不要再写成文字。B2 的正是不写就没人知道
+的不变量。
+
+补两节，都不重复 `ownership-and-data-flow.md`（那里讲 capability gating 的语义）：
+
+- **Rules a gate enforces**：三条机械规则与负责它的命令——`panicking-calls`（生产路径上的
+  `unwrap()`/`expect()`/panic 宏）、`silent-discards`（`let _ =` 与只有 `.ok();` 的语句）、
+  `gpui-api`（公开 API 快照）。重点是基线的收紧方向：把 panic 换成错误路径时要在同一次改动里下调
+  记录数，上调意味着“这个 panic 是对的”，那是设计讨论而不是改基线。
+- **How a backend answers "can I do this?"**：两类答案的默认值相反。`PlatformCapabilities` 的每个
+  字段默认 `false`（忘了声明就当没有）；`PlatformWindow::window_controls()` 的 `Default` 全部
+  `true`（忘了实现就声称全会）。窗口控件矩阵只住在这个查询里，`PlatformCapabilities` 没有对应
+  字段——它曾经有，标题栏读运行时值而 `Window` 门控读声明值，于是 chrome 上的 resize 与后端自己
+  的矩阵互相矛盾。
+
+验证：
+
+| 命令或检查               | 结果   | 证据                            |
+| ------------------------ | ------ | ------------------------------- |
+| `cargo xtask check docs` | `PASS` | Prettier 通过（80 列）          |
+| `cargo xtask check all`  | `PASS` | all 30 repository checks passed |
+
+偏差与代价：没有为 `gpui` 新建 `crates/gpui/.rules`。`.rules` 的门槛是“不显然、反复遇到、能直接
+照做”，而这三条已经由命令强制，写进 `.rules` 只会变成第二份会过期的副本。文档里明确说了这个取舍，
+将来若出现门禁覆盖不到的 gpui 陷阱，再加该文件。
+
+提交：`609017f6a2`（crate map 两节）。
+
+下一步：B 阶段到此结束，B1–B4 全部 `COMPLETE`。C 阶段的范围还没有写进这份台账，开工前先定
+范围。
 
 ## Upstream A/B/C 记录
 
