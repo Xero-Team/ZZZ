@@ -58,7 +58,7 @@ backlog that batches B through D left behind, after the
 2026-11-17, 2026-11-20, 2026-11-20-b, 2026-11-20-c and 2026-11-20-d
 reports. The most recent full re-audit is
 `docs/src/development/upstream/upstream-sync-audit-2026-11-17.md`; the tree
-holds 75 sync reports and 7 audit reports. Query live upstream again at run
+holds 68 sync reports and 7 audit reports. Query live upstream again at run
 start; never trust these recorded values as the live head.
 The next range starts after `LAST_REVIEWED_UPSTREAM`.
 

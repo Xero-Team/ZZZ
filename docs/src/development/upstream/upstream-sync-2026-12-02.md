@@ -50,7 +50,7 @@ task.
 | a446e3572e | C     | --           | Generates synthetic IPv6 addresses in the Linux sandbox; this tree has no `crates/sandbox_linux`.                                                                                                    |
 | c7bb7fe2f8 | B     | ba346e422f   | Closes the audio output stream after an idle timeout. Payload below.                                                                                                                                 |
 | 6803760876 | A     | --           | Updates `async-tar` to 0.7; already equivalent here at 0.7 with no `async-std` dependency.                                                                                                           |
-| c016feb790 | B     | c0e62a59b4   | Restores right-biased cursor movement for on-type formatting. Payload below.                                                                                                                         |
+| c016feb790 | B     | c0e62a59b4   | Keeps show-document scrolling minimal when the target is on screen; the on-type formatting revert is omitted. Payload below.                                                                         |
 | e09d1f018f | C     | --           | Fixes the community PR board for popular PRs; this tree has no `script/github-community-pr-board.py`.                                                                                                |
 | 5a182ce1a0 | C     | --           | Skips PSEC-unsupported fixed drives on Windows; this tree has no `crates/sandbox`.                                                                                                                   |
 
