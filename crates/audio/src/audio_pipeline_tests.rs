@@ -135,8 +135,8 @@ fn test_schedule_output_close(cx: &mut gpui::TestAppContext) {
     });
 
     let total_delay = sound_duration + IDLE_OUTPUT_TIMEOUT;
-    cx.background_executor
-        .advance_clock(total_delay - Duration::from_millis(100));
+    let almost_due = total_delay.saturating_sub(Duration::from_millis(100));
+    cx.background_executor.advance_clock(almost_due);
     cx.run_until_parked();
     cx.update(|cx| assert!(cx.global::<Audio>().output_close_task.is_some()));
 
@@ -183,8 +183,8 @@ fn test_schedule_output_close_preserves_later_deadline_and_extends_on_new_sound(
         });
     });
 
-    cx.background_executor
-        .advance_clock(long_sound + IDLE_OUTPUT_TIMEOUT - Duration::from_millis(100));
+    let almost_due = (long_sound + IDLE_OUTPUT_TIMEOUT).saturating_sub(Duration::from_millis(100));
+    cx.background_executor.advance_clock(almost_due);
     cx.run_until_parked();
     cx.update(|cx| assert!(cx.global::<Audio>().output_close_task.is_some()));
 
