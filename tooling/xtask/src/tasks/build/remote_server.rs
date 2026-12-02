@@ -799,15 +799,27 @@ fn archive_binary(directory: &Path, target: Target, binary: &Path) -> Result<Arc
     } else {
         gzip_file(binary, &destination)?;
     }
-    let bytes = fs::metadata(&destination)?.len();
+    let metadata = fs::metadata(&destination)?;
     Ok(Archive {
         triple: target.triple().to_owned(),
         os: os.to_owned(),
         arch: arch.to_owned(),
         file: file_name,
         sha256: crate::tasks::bundle::util::sha256_file(&destination)?,
-        bytes,
+        bytes: metadata.len(),
+        modified_at_nanos: modified_at_nanos(&metadata),
     })
+}
+
+/// A file's modification time in nanoseconds.
+///
+/// The reuse check compares it against the recorded value, so seconds are too
+/// coarse: a rebuild that lands in the same second with the same size would
+/// look unchanged.
+fn modified_at_nanos(metadata: &fs::Metadata) -> Option<u64> {
+    let modified = metadata.modified().ok()?;
+    let elapsed = modified.duration_since(UNIX_EPOCH).ok()?;
+    u64::try_from(elapsed.as_nanos()).ok()
 }
 
 fn gzip_file(source: &Path, destination: &Path) -> Result<()> {
@@ -865,6 +877,20 @@ fn is_complete(directory: &Path, targets: &[Target]) -> Result<bool> {
             let path = directory.join(&archive.file);
             if !path.is_file() {
                 return Ok(false);
+            }
+            let metadata = fs::metadata(&path)
+                .with_context(|| format!("failed to read metadata for {}", path.display()))?;
+            if metadata.len() != archive.bytes {
+                return Ok(false);
+            }
+            // Reusing a matrix used to cost a hash of every archive on every
+            // planning pass. A file whose size and modification time still match
+            // the record is the file this manifest described; the hash answers
+            // for anything a copy moved.
+            if let Some(recorded) = archive.modified_at_nanos
+                && modified_at_nanos(&metadata) == Some(recorded)
+            {
+                continue;
             }
             if crate::tasks::bundle::util::sha256_file(&path)? != archive.sha256 {
                 return Ok(false);
@@ -1221,6 +1247,11 @@ pub struct Archive {
     pub file: String,
     pub sha256: String,
     pub bytes: u64,
+    /// Modification time in nanoseconds, compared against the file on disk to
+    /// decide whether the recorded hash still has to be recomputed. Absent in
+    /// manifests written before the fast path existed, which then hash as before.
+    #[serde(default)]
+    pub modified_at_nanos: Option<u64>,
 }
 
 /// A target this environment cannot build, with the toolchain or SDK it lacks.
