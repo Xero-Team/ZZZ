@@ -51,7 +51,8 @@ pub struct BuildArgs {
     /// Artifact formats (repeatable, comma-separated). Defaults per target.
     #[arg(long, value_enum, value_delimiter = ',')]
     formats: Vec<Format>,
-    /// Total CPU budget for the whole plan, split across targets.
+    /// Total CPU budget for the whole plan. Targets compile one at a time
+    /// because they share a Cargo target directory, so each task gets all of it.
     #[arg(long)]
     jobs: Option<u32>,
     /// Release channel baked into the binary and the bundle name. Defaults to
@@ -110,7 +111,8 @@ pub struct DistArgs {
     /// Never use a PGO profile, even when one exists.
     #[arg(long)]
     no_pgo: bool,
-    /// Total CPU budget for the whole plan, split across targets.
+    /// Total CPU budget for the whole plan. Targets compile one at a time
+    /// because they share a Cargo target directory, so each task gets all of it.
     #[arg(long)]
     jobs: Option<u32>,
     /// Fetch dependencies first and build without network access.

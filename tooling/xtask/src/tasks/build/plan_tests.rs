@@ -46,18 +46,25 @@ fn duplicate_task_ids_are_rejected() {
 }
 
 #[test]
-fn jobs_are_split_across_targets() {
+fn bundle_tasks_share_one_cargo_lock_and_claim_the_whole_budget() {
     let workspace = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..");
     let plan = assemble(
         &workspace,
         &request(vec![Target::LinuxX86_64, Target::MacAarch64]),
     )
     .expect("plan builds");
+    let mut seen = 0;
     for task in &plan.tasks {
         if task.id.starts_with("bundle:") {
-            assert_eq!(task.jobs, 2);
+            seen += 1;
+            // Cargo locks the target directory for the whole build, so the
+            // tasks cannot overlap; splitting the budget would only leave
+            // cores idle.
+            assert_eq!(task.jobs, 4);
+            assert_eq!(task.exclusive.as_deref(), Some("target"));
         }
     }
+    assert_eq!(seen, 2);
 }
 
 #[test]

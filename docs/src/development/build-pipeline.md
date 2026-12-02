@@ -66,15 +66,15 @@ cargo xtask doctor                       # can this machine build a release?
 
 Options that used to be spelled differently per script:
 
-| Option        | Meaning                                                                                    |
-| ------------- | ------------------------------------------------------------------------------------------ |
-| `--target`    | Target triple, repeatable. Defaults to the host.                                           |
-| `--profile`   | `release`, `release-fast`, `linux-native`.                                                 |
-| `--formats`   | `tar.gz`, `deb`, `rpm`, `appimage`, `flatpak`, `snap`, `app`, `dmg`, `exe`, `msi`, `inno`. |
-| `--container` | `auto` (releases), `always`, `never`.                                                      |
-| `--pgo`       | `auto`, `use`, `off`. `--no-pgo` is the explicit opt-out.                                  |
-| `--jobs`      | Total CPU budget for the _whole_ plan, split across targets.                               |
-| `--offline`   | Fetch first, then build with no network in the container.                                  |
+| Option        | Meaning                                                                                                         |
+| ------------- | --------------------------------------------------------------------------------------------------------------- |
+| `--target`    | Target triple, repeatable. Defaults to the host.                                                                |
+| `--profile`   | `release`, `release-fast`, `linux-native`.                                                                      |
+| `--formats`   | `tar.gz`, `deb`, `rpm`, `appimage`, `flatpak`, `snap`, `app`, `dmg`, `exe`, `msi`, `inno`.                      |
+| `--container` | `auto` (releases), `always`, `never`.                                                                           |
+| `--pgo`       | `auto`, `use`, `off`. `--no-pgo` is the explicit opt-out.                                                       |
+| `--jobs`      | Total CPU budget for the _whole_ plan. Compiling tasks run one at a time on one Cargo lock, each at full width. |
+| `--offline`   | Fetch first, then build with no network in the container.                                                       |
 
 `cargo xtask build` packages artifacts, so it only accepts the release-family
 profiles; a `dev` or `dbg` build is `cargo build` or `cargo run`. That is also
@@ -138,17 +138,27 @@ while the `msi` and `inno` installers need a Windows host.
 ### Parallelism {#parallelism}
 
 Cargo parallelizes inside one invocation; it cannot coordinate several. The
-scheduler treats `--jobs` as a budget for the entire plan and gives each ready
-task a share, so a Linux bundle, a macOS cross bundle, and a Windows cross
-bundle can run at the same time without oversubscribing the machine. A task
-in the plan is only started once its dependencies finished and the budget has
-room for it.
+scheduler treats `--jobs` as a budget for the entire plan and starts a ready
+task once its dependencies finished and the budget has room for it.
 
-Parallel targets share caches that were not written for concurrent use. `zig`
-gets one content-addressed global cache under `target/zig-cache`, which is safe
-to share, while `cargo-zigbuild` gets a wrapper directory per target: its shared
-links are created with a check-then-`symlink` that loses to a concurrent build,
-and the loser exits with `File exists (os error 17)` before `cargo` starts.
+Compiling tasks do not overlap. Every bundle task compiles into one Cargo target
+directory — `target/container` inside the toolchain image, `target` on a host —
+and Cargo holds an exclusive lock on that directory for the whole build, so a
+second `cargo build` there would only sit on the lock. The planner names the
+directory as the task's exclusive resource and gives the task the whole budget
+instead of a share, so a plan that builds several targets compiles them one
+after another at full width rather than at a fraction of it. The host-only
+post-steps (`appimage`, `flatpak`, `snap`) package an existing tarball without
+compiling, so they take no lock.
+
+The remote-server matrix is where the concurrency is. It compiles every target
+at once, each with its own target directory under
+`target/remote-server/build/<triple>`, and those runs share caches that were not
+written for concurrent use. `zig` gets one content-addressed global cache under
+`target/zig-cache`, which is safe to share, while `cargo-zigbuild` gets a
+wrapper directory per target: its shared links are created with a
+check-then-`symlink` that loses to a concurrent build, and the loser exits with
+`File exists (os error 17)` before `cargo` starts.
 
 A cross build also leaves an empty `a.o` in the crate directory of every cc-rs
 dependency. `zig cc --version`, which cc-rs runs to identify the compiler,

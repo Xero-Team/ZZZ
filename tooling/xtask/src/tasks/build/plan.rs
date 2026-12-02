@@ -90,6 +90,14 @@ pub struct Task {
     pub jobs: u32,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub guard: Option<Guard>,
+    /// Name of a resource only one task may hold at a time.
+    ///
+    /// Cargo takes an exclusive lock on its target directory for the whole
+    /// build, so two tasks that compile into the same directory cannot make
+    /// progress at once. Naming that directory here keeps the scheduler from
+    /// starting the second one and from splitting the job budget between them.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub exclusive: Option<String>,
     pub command: Vec<String>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub environment: BTreeMap<String, String>,
@@ -466,6 +474,7 @@ impl Planner<'_> {
                     engine: spec.engine.binary().to_owned(),
                     image: spec.image,
                 }),
+                exclusive: None,
                 command,
                 environment: BTreeMap::new(),
                 container: None,
@@ -478,6 +487,7 @@ impl Planner<'_> {
             depends_on: Vec::new(),
             jobs: 1,
             guard: None,
+            exclusive: None,
             command: vec![
                 "cargo".to_owned(),
                 "xtask".to_owned(),
@@ -514,6 +524,7 @@ impl Planner<'_> {
                 depends_on: vec!["toolchain".to_owned()],
                 jobs: 1,
                 guard: None,
+                exclusive: None,
                 command: wrapped,
                 environment,
                 container: self.container_info.clone(),
@@ -554,6 +565,7 @@ impl Planner<'_> {
                 guard: Some(Guard::RemoteServerCached {
                     directory: self.remote_server_dir.clone(),
                 }),
+                exclusive: None,
                 command: wrapped,
                 environment,
                 container: self.container_info.clone(),
@@ -603,6 +615,7 @@ impl Planner<'_> {
                 depends_on: Vec::new(),
                 jobs: 1,
                 guard: None,
+                exclusive: None,
                 command: vec![
                     "cargo".to_owned(),
                     "xtask".to_owned(),
@@ -630,8 +643,18 @@ impl Planner<'_> {
             self.push(task)?;
         }
 
-        let jobs = self.jobs_for_targets();
         let (container_formats, host_formats) = self.split_formats(target, &formats);
+
+        // Every bundle task compiles into one Cargo target directory and Cargo
+        // locks that directory for the whole build, so a plan that names several
+        // targets does not get several compilers running at once. Giving each
+        // task the whole budget and marking the directory exclusive is what the
+        // lock would enforce anyway; splitting the budget only left cores idle.
+        let jobs = self.total_jobs;
+        let exclusive = Some(
+            self.cargo_target_directory(self.should_containerize(target))
+                .to_owned(),
+        );
 
         let last_task = if container_formats.is_empty() {
             None
@@ -649,6 +672,7 @@ impl Planner<'_> {
                 depends_on: dependencies.clone(),
                 jobs,
                 guard: None,
+                exclusive,
                 command: wrapped,
                 environment,
                 container: if self.should_containerize(target) {
@@ -676,6 +700,9 @@ impl Planner<'_> {
                 depends_on: host_dependencies,
                 jobs,
                 guard: None,
+                // The host-only follow-up packages the tarball the bundle task
+                // produced and does not compile, so it takes no Cargo lock.
+                exclusive: None,
                 command,
                 environment,
                 container: None,
@@ -692,6 +719,7 @@ impl Planner<'_> {
             depends_on: vec![bundle_id],
             jobs: 1,
             guard: None,
+            exclusive: None,
             command: self.verify_command(target),
             environment: BTreeMap::new(),
             container: None,
@@ -844,11 +872,15 @@ impl Planner<'_> {
         }
     }
 
-    fn jobs_for_targets(&self) -> u32 {
-        let count = u32::try_from(self.request.targets.len())
-            .unwrap_or(1)
-            .max(1);
-        (self.total_jobs / count).max(1)
+    /// The Cargo target directory a bundle task compiles into, used as the
+    /// scheduler's exclusivity key. A container build keeps its own tree so it
+    /// never shares fingerprints with a host build.
+    fn cargo_target_directory(&self, containerized: bool) -> &'static str {
+        if containerized {
+            "target/container"
+        } else {
+            "target"
+        }
     }
 
     /// One command for every platform. `skip_build` is the host-only follow-up

@@ -35,6 +35,8 @@ struct Running {
     /// Container tasks need different cleanup advice: killing the client does
     /// not stop a container that conmon already detached from it.
     in_container: bool,
+    /// The Cargo target directory this task locks, when it compiles into one.
+    exclusive: Option<String>,
 }
 
 pub fn execute(plan: &Plan, options: ExecuteOptions) -> Result<()> {
@@ -66,6 +68,10 @@ pub fn execute(plan: &Plan, options: ExecuteOptions) -> Result<()> {
 
         let mut available =
             total_jobs.saturating_sub(running.iter().map(|running| running.jobs).sum::<u32>());
+        let mut held = running
+            .iter()
+            .filter_map(|running| running.exclusive.clone())
+            .collect::<BTreeSet<String>>();
         let mut launched = false;
 
         for task in &plan.tasks {
@@ -96,6 +102,14 @@ pub fn execute(plan: &Plan, options: ExecuteOptions) -> Result<()> {
                 continue;
             }
 
+            // A second task targeting the same Cargo directory would block on
+            // the build lock the first one holds, so it waits here instead.
+            if let Some(resource) = &task.exclusive
+                && held.contains(resource)
+            {
+                continue;
+            }
+
             let jobs = task.jobs.max(1).min(total_jobs);
             if jobs > available && !running.is_empty() {
                 continue;
@@ -110,12 +124,16 @@ pub fn execute(plan: &Plan, options: ExecuteOptions) -> Result<()> {
             let child = spawn(plan.workspace.as_path(), task)?;
             available = available.saturating_sub(jobs);
             started.insert(task.id.clone());
+            if let Some(resource) = &task.exclusive {
+                held.insert(resource.clone());
+            }
             running.push(Running {
                 id: task.id.clone(),
                 child,
                 jobs,
                 started: Instant::now(),
                 in_container: task.container.is_some(),
+                exclusive: task.exclusive.clone(),
             });
             launched = true;
         }
@@ -294,6 +312,7 @@ mod tests {
                 .collect(),
             jobs: 1,
             guard: None,
+            exclusive: None,
             command: vec![
                 "sh".to_owned(),
                 "-c".to_owned(),
@@ -393,5 +412,39 @@ mod tests {
         .expect("dry run");
 
         assert!(!directory.path().join("order.log").exists());
+    }
+
+    #[test]
+    fn tasks_sharing_a_resource_run_one_at_a_time() {
+        let directory = tempfile::tempdir().expect("temp dir");
+        let mut task = echo_task("first", &[], "first");
+        task.jobs = 2;
+        task.exclusive = Some("target/container".to_owned());
+        task.command = vec![
+            "sh".to_owned(),
+            "-c".to_owned(),
+            "echo start >> order.log; sleep 0.2; echo end >> order.log".to_owned(),
+        ];
+        let mut second = task.clone();
+        second.id = "second".to_owned();
+
+        let plan = plan(directory.path(), vec![task, second], 2);
+        execute(
+            &plan,
+            ExecuteOptions {
+                dry_run: false,
+                keep_going: false,
+                verbose: false,
+            },
+        )
+        .expect("plan runs");
+
+        // The whole budget is enough for both tasks, so only the shared
+        // resource can serialize them.
+        let log = std::fs::read_to_string(directory.path().join("order.log")).expect("log");
+        assert_eq!(
+            log.lines().collect::<Vec<_>>(),
+            ["start", "end", "start", "end"]
+        );
     }
 }
