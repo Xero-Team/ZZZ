@@ -4,7 +4,7 @@ use cpal::{
     DeviceDescription, DeviceId, default_host,
     traits::{DeviceTrait, HostTrait},
 };
-use gpui::{App, AsyncApp, BorrowAppContext, Global};
+use gpui::{App, AsyncApp, BorrowAppContext, Global, Task};
 use parking_lot::Mutex;
 
 use rodio::{
@@ -34,6 +34,9 @@ use super::{CHANNEL_COUNT, SAMPLE_RATE};
 
 const DEVICE_ENUMERATION_INTERVAL: Duration = Duration::from_secs(10);
 static LAST_ENUMERATION: Mutex<Option<Instant>> = Mutex::new(None);
+
+const IDLE_OUTPUT_TIMEOUT: Duration = Duration::from_secs(2);
+const FALLBACK_SOUND_DURATION: Duration = Duration::from_secs(5);
 
 pub fn init(cx: &mut App) {
     LIVE_SETTINGS.initialize(cx);
@@ -90,6 +93,8 @@ fn output_failure_needs_rebuild(failed: Option<&AtomicBool>) -> bool {
 #[derive(Default)]
 pub struct Audio {
     output: Option<OutputSink>,
+    output_close_deadline: Option<Instant>,
+    output_close_task: Option<Task<()>>,
     source_cache: HashMap<Sound, Buffered<Decoder<Cursor<Vec<u8>>>>>,
     preview: Option<PlaybackHandle>,
     player: Option<Arc<Player>>,
@@ -123,14 +128,33 @@ impl Audio {
         let output_audio_device = AudioSettings::get_global(cx).output_audio_device.clone();
         cx.update_default_global(|this: &mut Self, cx| {
             let source = this.sound_source(sound, cx).log_err()?;
+            let duration = source.total_duration().unwrap_or(FALLBACK_SOUND_DURATION);
             let output_mixer = this
                 .ensure_output_exists(output_audio_device)
                 .context("Could not get output mixer")
                 .log_err()?;
 
             output_mixer.add(source);
+            this.schedule_output_close(duration, cx);
             Some(())
         });
+    }
+
+    fn schedule_output_close(&mut self, sound_duration: Duration, cx: &mut App) {
+        let delay = sound_duration + IDLE_OUTPUT_TIMEOUT;
+        let deadline = cx.background_executor().now() + delay;
+        if self
+            .output_close_deadline
+            .is_some_and(|existing| existing >= deadline)
+        {
+            return;
+        }
+
+        self.output_close_deadline = Some(deadline);
+        self.output_close_task = Some(cx.spawn(async move |cx| {
+            cx.background_executor().timer(delay).await;
+            cx.update(Audio::end_call);
+        }));
     }
 
     pub fn end_call(cx: &mut App) {
@@ -192,6 +216,8 @@ impl Audio {
     }
 
     fn invalidate_output_state(&mut self) {
+        self.output_close_task.take();
+        self.output_close_deadline.take();
         self.stop_playback();
         self.output.take();
     }
@@ -576,6 +602,96 @@ mod tests {
             Some(now),
             now + DEVICE_ENUMERATION_INTERVAL
         ));
+    }
+
+    #[gpui::test]
+    fn test_schedule_output_close(cx: &mut gpui::TestAppContext) {
+        let sound_duration = Duration::from_secs(1);
+        cx.update(|cx| {
+            cx.update_default_global(|audio: &mut Audio, cx| {
+                audio.schedule_output_close(sound_duration, cx);
+            });
+        });
+
+        let total_delay = sound_duration + IDLE_OUTPUT_TIMEOUT;
+        cx.background_executor
+            .advance_clock(total_delay - Duration::from_millis(100));
+        cx.run_until_parked();
+        cx.update(|cx| assert!(cx.global::<Audio>().output_close_task.is_some()));
+
+        cx.background_executor
+            .advance_clock(Duration::from_millis(100));
+        cx.run_until_parked();
+        cx.update(|cx| {
+            assert!(cx.global::<Audio>().output_close_task.is_none());
+            assert!(cx.global::<Audio>().output_close_deadline.is_none());
+        });
+    }
+
+    #[gpui::test]
+    fn test_schedule_output_close_preserves_later_deadline_and_extends_on_new_sound(
+        cx: &mut gpui::TestAppContext,
+    ) {
+        let long_sound = Duration::from_secs(2);
+        let short_sound = Duration::from_millis(300);
+
+        cx.update(|cx| {
+            cx.update_default_global(|audio: &mut Audio, cx| {
+                audio.schedule_output_close(long_sound, cx);
+            });
+        });
+
+        cx.background_executor
+            .advance_clock(Duration::from_millis(200));
+        cx.update(|cx| {
+            cx.update_default_global(|audio: &mut Audio, cx| {
+                audio.schedule_output_close(short_sound, cx);
+            });
+        });
+
+        // Shorter overlapping sound must not shorten the earlier deadline.
+        cx.background_executor
+            .advance_clock(short_sound + IDLE_OUTPUT_TIMEOUT);
+        cx.run_until_parked();
+        cx.update(|cx| assert!(cx.global::<Audio>().output_close_task.is_some()));
+
+        // A new sound before the deadline extends it and cancels the previous timer.
+        cx.update(|cx| {
+            cx.update_default_global(|audio: &mut Audio, cx| {
+                audio.schedule_output_close(long_sound, cx);
+            });
+        });
+
+        cx.background_executor
+            .advance_clock(long_sound + IDLE_OUTPUT_TIMEOUT - Duration::from_millis(100));
+        cx.run_until_parked();
+        cx.update(|cx| assert!(cx.global::<Audio>().output_close_task.is_some()));
+
+        cx.background_executor
+            .advance_clock(Duration::from_millis(100));
+        cx.run_until_parked();
+        cx.update(|cx| assert!(cx.global::<Audio>().output_close_task.is_none()));
+    }
+
+    #[gpui::test]
+    fn test_schedule_output_close_cancelled_by_end_call(cx: &mut gpui::TestAppContext) {
+        let sound_duration = Duration::from_secs(1);
+        cx.update(|cx| {
+            cx.update_default_global(|audio: &mut Audio, cx| {
+                audio.schedule_output_close(sound_duration, cx);
+            });
+        });
+
+        cx.update(Audio::end_call);
+        cx.update(|cx| {
+            assert!(cx.global::<Audio>().output_close_task.is_none());
+            assert!(cx.global::<Audio>().output_close_deadline.is_none());
+        });
+
+        cx.background_executor
+            .advance_clock(sound_duration + IDLE_OUTPUT_TIMEOUT);
+        cx.run_until_parked();
+        cx.update(|cx| assert!(cx.global::<Audio>().output_close_task.is_none()));
     }
 }
 
