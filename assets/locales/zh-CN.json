@@ -1829,6 +1829,7 @@
     "agent_ui.thread_view.copy_code": "复制代码",
     "agent_ui.thread_view.copy_error_message": "复制错误消息",
     "agent_ui.thread_view.copy_link": "复制链接",
+    "agent_ui.thread_view.copy_output": "复制输出",
     "agent_ui.thread_view.copy_this_agent_response": "复制此 Agent 响应",
     "agent_ui.thread_view.cost": "成本",
     "agent_ui.thread_view.current": "当前：",

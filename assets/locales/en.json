@@ -1829,6 +1829,7 @@
     "agent_ui.thread_view.copy_code": "Copy Code",
     "agent_ui.thread_view.copy_error_message": "Copy Error Message",
     "agent_ui.thread_view.copy_link": "Copy Link",
+    "agent_ui.thread_view.copy_output": "Copy Output",
     "agent_ui.thread_view.copy_this_agent_response": "Copy This Agent Response",
     "agent_ui.thread_view.cost": "Cost",
     "agent_ui.thread_view.current": "Current:",

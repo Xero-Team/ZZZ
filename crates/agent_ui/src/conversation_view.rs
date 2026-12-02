@@ -7466,6 +7466,119 @@ pub(crate) mod tests {
         });
     }
 
+    /// ACP servers such as opencode report a shell command's output as text
+    /// content instead of creating a terminal, so the card itself is the only
+    /// place that output can appear.
+    #[gpui::test]
+    async fn test_execute_tool_call_text_output_is_visible_by_default(cx: &mut TestAppContext) {
+        init_test(cx);
+
+        let shell_tool_call_id = acp::ToolCallId::new("shell-1");
+        let shell_tool_call = acp::ToolCall::new(shell_tool_call_id.clone(), "Run `ls`")
+            .kind(acp::ToolKind::Execute)
+            .status(acp::ToolCallStatus::Completed)
+            .content(vec!["file.txt".into()]);
+        let read_tool_call_id = acp::ToolCallId::new("read-1");
+        let read_tool_call = acp::ToolCall::new(read_tool_call_id.clone(), "Read `src/main.rs`")
+            .kind(acp::ToolKind::Read)
+            .status(acp::ToolCallStatus::Completed)
+            .content(vec!["fn main() {}".into()]);
+
+        let connection = StubAgentConnection::new();
+        connection.set_next_prompt_updates(vec![
+            acp::SessionUpdate::ToolCall(shell_tool_call),
+            acp::SessionUpdate::ToolCall(read_tool_call),
+        ]);
+
+        let (conversation_view, cx) =
+            setup_conversation_view(StubAgentServer::new(connection), cx).await;
+
+        let message_editor = message_editor(&conversation_view, cx);
+        message_editor.update_in(cx, |editor, window, cx| {
+            editor.set_text("List the files", window, cx);
+        });
+
+        active_thread(&conversation_view, cx)
+            .update_in(cx, |view, window, cx| view.send(window, cx));
+        cx.run_until_parked();
+
+        active_thread(&conversation_view, cx).read_with(cx, |view, cx| {
+            let thread = view.thread.read(cx);
+            let tool_calls = thread
+                .entries()
+                .iter()
+                .filter_map(|entry| match entry {
+                    AgentThreadEntry::ToolCall(tool_call) => Some(tool_call),
+                    _ => None,
+                })
+                .collect::<Vec<_>>();
+
+            let shell_tool_call = tool_calls
+                .iter()
+                .find(|tool_call| tool_call.id == shell_tool_call_id)
+                .expect("expected the execute tool call");
+            assert!(
+                view.is_tool_call_output_visible(shell_tool_call),
+                "the text output of an execute tool call should be expanded"
+            );
+
+            let read_tool_call = tool_calls
+                .iter()
+                .find(|tool_call| tool_call.id == read_tool_call_id)
+                .expect("expected the read tool call");
+            assert!(
+                !view.is_tool_call_output_visible(read_tool_call),
+                "a non-execute tool call keeps its output collapsed by default"
+            );
+        });
+    }
+
+    /// A failed tool call carries the error output, so it expands on its own.
+    #[gpui::test]
+    async fn test_failed_tool_call_output_is_visible_by_default(cx: &mut TestAppContext) {
+        init_test(cx);
+
+        let tool_call_id = acp::ToolCallId::new("read-1");
+        let tool_call = acp::ToolCall::new(tool_call_id.clone(), "Read `src/main.rs`")
+            .kind(acp::ToolKind::Read)
+            .status(acp::ToolCallStatus::Failed)
+            .content(vec!["file not found".into()]);
+
+        let connection = StubAgentConnection::new();
+        connection.set_next_prompt_updates(vec![acp::SessionUpdate::ToolCall(tool_call)]);
+
+        let (conversation_view, cx) =
+            setup_conversation_view(StubAgentServer::new(connection), cx).await;
+
+        let message_editor = message_editor(&conversation_view, cx);
+        message_editor.update_in(cx, |editor, window, cx| {
+            editor.set_text("Read the file", window, cx);
+        });
+
+        active_thread(&conversation_view, cx)
+            .update_in(cx, |view, window, cx| view.send(window, cx));
+        cx.run_until_parked();
+
+        active_thread(&conversation_view, cx).read_with(cx, |view, cx| {
+            let tool_call = view
+                .thread
+                .read(cx)
+                .entries()
+                .iter()
+                .find_map(|entry| match entry {
+                    AgentThreadEntry::ToolCall(tool_call) if tool_call.id == tool_call_id => {
+                        Some(tool_call)
+                    }
+                    _ => None,
+                })
+                .expect("expected the failed tool call");
+            assert!(
+                view.is_tool_call_output_visible(tool_call),
+                "a failed tool call should show its output"
+            );
+        });
+    }
+
     #[gpui::test]
     async fn test_tool_permission_buttons_edit_file_with_path_pattern(cx: &mut TestAppContext) {
         init_test(cx);

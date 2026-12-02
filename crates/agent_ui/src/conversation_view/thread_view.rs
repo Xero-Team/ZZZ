@@ -163,6 +163,13 @@ fn localize_permission_label(cx: &App, label: &str) -> SharedString {
 /// is truncated. The full label is still available in the dropdown menu.
 const PERMISSION_DROPDOWN_LABEL_MAX_CHARS: usize = 32;
 
+/// How tall a command's text output may grow before it scrolls inside the card.
+///
+/// Agents that report output as text content instead of a terminal can send an
+/// entire build log, which would otherwise push the rest of the transcript out
+/// of view once the card auto-expands.
+const MAX_TEXT_OUTPUT_HEIGHT_REMS: f32 = 20.;
+
 struct GeneratingSpinner {
     variant: SpinnerVariant,
 }
@@ -1192,6 +1199,14 @@ impl ThreadView {
                 if AgentSettings::get_global(cx).expand_terminal_card {
                     self.expanded_tool_calls.insert(tool_call_id.clone());
                 }
+            }
+            ViewEvent::NewToolCallTextOutput(tool_call_id) => {
+                if AgentSettings::get_global(cx).expand_terminal_card {
+                    self.expanded_tool_calls.insert(tool_call_id.clone());
+                }
+            }
+            ViewEvent::ToolCallFailed(tool_call_id) => {
+                self.expanded_tool_calls.insert(tool_call_id.clone());
             }
             ViewEvent::TerminalMovedToBackground(tool_call_id) => {
                 self.expanded_tool_calls.remove(tool_call_id);
@@ -6955,6 +6970,20 @@ impl ThreadView {
                 .buffer_font(cx)
         };
 
+        // Command output reported as text content has no terminal behind it, so
+        // this is the only text the card can offer for copying.
+        let text_output = is_terminal_tool
+            .then(|| {
+                tool_call
+                    .content
+                    .iter()
+                    .map(|content| content.to_markdown(cx))
+                    .filter(|text| !text.trim().is_empty())
+                    .collect::<Vec<_>>()
+                    .join("\n\n")
+            })
+            .filter(|text| !text.is_empty());
+
         let tool_output_display = if is_open {
             match &tool_call.status {
                 ToolCallStatus::WaitingForConfirmation {
@@ -7159,16 +7188,64 @@ impl ThreadView {
             })
             .map(|this| {
                 if is_terminal_tool {
-                    this.child(
-                        self.render_collapsible_command(
+                    let command = self
+                        .render_collapsible_command(
                             card_header_id.clone(),
-                            true,
+                            needs_confirmation,
                             tool_call.label.clone(),
                             window,
                             cx,
                         )
-                        .bg(self.tool_card_header_bg(cx)),
-                    )
+                        .bg(self.tool_card_header_bg(cx));
+
+                    if is_collapsible || failed_or_canceled {
+                        // An ACP agent may report a command's output as text content
+                        // instead of a terminal, in which case this card is the only
+                        // place the output can appear.
+                        this.child(
+                            h_flex()
+                                .group(&card_header_id)
+                                .items_start()
+                                .gap_1()
+                                .child(div().min_w_0().flex_1().child(command))
+                                .when(failed_or_canceled, |this| {
+                                    this.child(
+                                        div().p_1p5().child(
+                                            Icon::new(IconName::Close)
+                                                .color(Color::Error)
+                                                .size(IconSize::Small),
+                                        ),
+                                    )
+                                })
+                                .when(is_collapsible, |this| {
+                                    this.child(
+                                        div().p_1p5().child(
+                                            Disclosure::new(
+                                                ("expand-execute-output", entry_ix),
+                                                is_open,
+                                            )
+                                            .opened_icon(IconName::ChevronUp)
+                                            .closed_icon(IconName::ChevronDown)
+                                            .visible_on_hover(&card_header_id)
+                                            .on_click(cx.listener({
+                                                let id = tool_call.id.clone();
+                                                move |this: &mut Self, _, _, cx| {
+                                                    if this.expanded_tool_calls.contains(&id) {
+                                                        this.expanded_tool_calls.remove(&id);
+                                                    } else {
+                                                        this.expanded_tool_calls
+                                                            .insert(id.clone());
+                                                    }
+                                                    cx.notify();
+                                                }
+                                            })),
+                                        ),
+                                    )
+                                }),
+                        )
+                    } else {
+                        this.child(command)
+                    }
                 } else {
                     this.child(
                         h_flex()
@@ -7353,7 +7430,50 @@ impl ThreadView {
                     )
                 }
             })
-            .children(tool_output_display)
+            .when(
+                is_terminal_tool
+                    && is_open
+                    && has_content
+                    && !needs_confirmation
+                    && !matches!(tool_call.status, ToolCallStatus::Rejected),
+                |this| {
+                    this.child(
+                        h_flex()
+                            .justify_between()
+                            .gap_2()
+                            .px_2()
+                            .pt_2()
+                            .child(input_output_header(tr(
+                                cx,
+                                "agent_ui.thread_view.output",
+                                "Output:",
+                            )))
+                            .when_some(text_output, |this, text| {
+                                this.child(
+                                    CopyButton::new(("copy-tool-output", entry_ix), text)
+                                        .tooltip_label(&app_i18n::tr(
+                                            cx,
+                                            "agent_ui.thread_view.copy_output",
+                                            "Copy Output",
+                                        ))
+                                        .visible_on_hover(&card_header_id),
+                                )
+                            }),
+                    )
+                },
+            )
+            .children(tool_output_display.map(|output| {
+                if is_terminal_tool {
+                    div()
+                        .id(("tool-call-output-scroll", entry_ix))
+                        .max_h(rems(MAX_TEXT_OUTPUT_HEIGHT_REMS))
+                        .overflow_y_scroll()
+                        .child(output)
+                        .into_any_element()
+                } else {
+                    output
+                }
+            }))
     }
 
     fn render_sandbox_authorization_details(
