@@ -153,8 +153,27 @@ impl Audio {
         self.output_close_deadline = Some(deadline);
         self.output_close_task = Some(cx.spawn(async move |cx| {
             cx.background_executor().timer(delay).await;
-            cx.update(Audio::end_call);
+            cx.update(Audio::close_output_if_idle);
         }));
+    }
+
+    /// Closes the output once nothing is playing through it.
+    ///
+    /// A preview or a player can outlast a one-shot sound, and taking the output would stop
+    /// it, so while one of those is running the timer re-arms instead of closing.
+    fn close_output_if_idle(cx: &mut App) {
+        cx.update_default_global(|this: &mut Self, cx| {
+            let preview_active = this
+                .preview
+                .as_ref()
+                .is_some_and(|preview| !preview.is_finished());
+            let player_active = this.player.as_ref().is_some_and(|player| !player.empty());
+            if preview_active || player_active {
+                this.schedule_output_close(Duration::ZERO, cx);
+            } else {
+                this.invalidate_output_state();
+            }
+        });
     }
 
     pub fn end_call(cx: &mut App) {

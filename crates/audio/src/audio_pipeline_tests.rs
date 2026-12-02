@@ -214,3 +214,44 @@ fn test_schedule_output_close_cancelled_by_end_call(cx: &mut gpui::TestAppContex
     cx.run_until_parked();
     cx.update(|cx| assert!(cx.global::<Audio>().output_close_task.is_none()));
 }
+
+#[gpui::test]
+fn test_schedule_output_close_waits_for_preview_to_finish(cx: &mut gpui::TestAppContext) {
+    let sound_duration = Duration::from_secs(1);
+    cx.update(|cx| {
+        cx.update_default_global(|audio: &mut Audio, cx| {
+            audio.preview = Some(PlaybackHandle::new());
+            audio.schedule_output_close(sound_duration, cx);
+        });
+    });
+
+    // The sound is over, but closing the output now would stop the preview.
+    cx.background_executor
+        .advance_clock(sound_duration + IDLE_OUTPUT_TIMEOUT);
+    cx.run_until_parked();
+    cx.update(|cx| {
+        let audio = cx.global::<Audio>();
+        assert!(audio.output_close_task.is_some());
+        assert!(audio.output_close_deadline.is_some());
+        assert!(audio.preview.is_some());
+    });
+
+    // The preview stops but the global still holds its handle, so only the finished flag
+    // can tell the timer that the output is idle.
+    cx.update(|cx| {
+        cx.update_default_global(|audio: &mut Audio, _cx| {
+            audio
+                .preview
+                .as_ref()
+                .expect("preview should still be set")
+                .stop();
+        });
+    });
+    cx.background_executor.advance_clock(IDLE_OUTPUT_TIMEOUT);
+    cx.run_until_parked();
+    cx.update(|cx| {
+        let audio = cx.global::<Audio>();
+        assert!(audio.output_close_task.is_none());
+        assert!(audio.output_close_deadline.is_none());
+    });
+}

@@ -209,12 +209,16 @@ mixer and schedules `end_call` for the end of playback plus a two-second idle
 timeout, so the output device is released instead of staying open. A new sound
 extends the deadline, a shorter overlapping sound leaves the later deadline in
 place, and `end_call` cancels the pending close with the rest of the output
-state. Three tests cover the deadline, the overlap and the cancel.
+state.
 
 This tree's output sink, preview playback and `invalidate_output_state` are
 local, so the timer state is cleared there rather than in upstream's `end_call`
 body; a source without a duration falls back to five seconds, matching
-upstream. The crate gained a `gpui` dev-dependency for `gpui::test`.
+upstream. Because `play_sound` and the media previews share one output, the
+timer re-arms while a preview or player is running instead of taking the
+output, which would stop it. Three tests cover the deadline, the overlap and
+the cancel, and a fourth covers the preview deferral. The crate gained a
+`gpui` dev-dependency for `gpui::test`.
 
 ### 6803760876 — `async-tar` 0.7 (A)
 
@@ -262,8 +266,8 @@ Narrowest checks, run on this Linux host:
   `test_workspace_indentation_for_vtsls` and
   `test_editorconfig_indentation_for_vtsls`
 - PASS `cargo check --locked -p audio --tests`
-- PASS `cargo test --locked -p audio --lib` — 25 passed, including the three
-  output-close scheduling tests
+- PASS `cargo test --locked -p audio --lib` — 26 passed, including the three
+  output-close scheduling tests and the preview deferral
 - PASS `cargo check --locked -p editor --tests`, after `c016feb790`
 - PASS `cargo test --locked -p editor --lib` — 969 passed, 1 ignored, including
   `test_lsp_show_document_in_active_editor_scrolling`
