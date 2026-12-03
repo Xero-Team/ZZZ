@@ -2176,8 +2176,7 @@ impl PickerDelegate for FileFinderDelegate {
                         .await;
                 }
                 maybe!(async move {
-                    let is_absolute_path = path_style.is_absolute(&path.to_string_lossy());
-                    let did_resolve_abs_path = is_absolute_path
+                    let did_resolve_abs_path = path_style.is_absolute(&path.to_string_lossy())
                         && this
                             .update_in(cx, |this, window, cx| {
                                 this.delegate

@@ -31661,11 +31661,9 @@ async fn test_goto_definition_queries_symbol_under_selection(cx: &mut TestAppCon
                 },
             );
 
-        cx.update_editor(|editor, window, cx| {
-            editor.go_to_definition(&GoToDefinition, window, cx)
-        })
-        .await
-        .expect("go to definition failed");
+        cx.update_editor(|editor, window, cx| editor.go_to_definition(&GoToDefinition, window, cx))
+            .await
+            .expect("go to definition failed");
         definition_requests
             .next()
             .await
