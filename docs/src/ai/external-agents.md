@@ -227,6 +227,12 @@ This can be useful if you're in the middle of developing a new agent that speaks
 
 It's also possible to customize environment variables for registry-installed agents like Claude Agent, Codex, and Gemini CLI by using their registry names (`claude-acp`, `codex-acp`, `gemini`) with `"type": "registry"` in your settings.
 
+## Remove an External Agent {#remove-agent}
+
+Open [Agent Settings](./agent-settings.md) with {#action agent::OpenSettings} and select **External Agents**. Click the trash icon beside the agent. Its tooltip is `Remove Registry Agent` or `Remove Custom Agent`, depending on how the agent was added.
+
+This removes the agent's entry from `agent_servers` in your ZZZ settings. It does not uninstall the agent's own tools or sign you out of its provider. Downloaded packages can remain on disk after removal.
+
 ## Debugging Agents
 
 When using external agents in ZZZ, you can access the debug view with `dev: open acp logs` from the Command Palette.
