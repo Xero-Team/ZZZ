@@ -1913,7 +1913,13 @@ pub(crate) fn search_files(
             .recent_navigation_history_iter(cx)
             .next()
             .map(|(path, _)| path.path);
-        let worktrees = workspace.visible_worktrees(cx).collect::<Vec<_>>();
+        let worktrees = workspace
+            .project()
+            .read(cx)
+            .worktree_store()
+            .read(cx)
+            .visible_worktrees_and_single_files(cx)
+            .collect::<Vec<_>>();
         let include_root_name = worktrees.len() > 1;
         let candidate_sets = worktrees
             .into_iter()
