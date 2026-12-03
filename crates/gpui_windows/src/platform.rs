@@ -47,6 +47,7 @@ pub struct WindowsPlatform {
     invalidate_devices: Arc<AtomicBool>,
     handle: HWND,
     disable_direct_composition: bool,
+    windows_build_number: u32,
 }
 
 struct WindowsPlatformInner {
@@ -195,6 +196,7 @@ impl WindowsPlatform {
             text_system,
             direct_write_text_system,
             disable_direct_composition,
+            windows_build_number: windows_build_number(),
             drop_target_helper,
             invalidate_devices: Arc::new(AtomicBool::new(false)),
         })
@@ -228,6 +230,7 @@ impl WindowsPlatform {
             main_receiver: self.inner.main_receiver.clone(),
             platform_window_handle: self.handle,
             disable_direct_composition: self.disable_direct_composition,
+            windows_build_number: self.windows_build_number,
             directx_devices: self
                 .inner
                 .state
@@ -1108,6 +1111,7 @@ pub(crate) struct WindowCreationInfo {
     pub(crate) main_receiver: PriorityQueueReceiver<RunnableVariant>,
     pub(crate) platform_window_handle: HWND,
     pub(crate) disable_direct_composition: bool,
+    pub(crate) windows_build_number: u32,
     pub(crate) directx_devices: DirectXDevices,
     /// Flag to instruct the `VSyncProvider` thread to invalidate the directx devices
     /// as resizing them has failed, causing us to have lost at least the render target.
