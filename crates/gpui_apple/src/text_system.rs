@@ -80,7 +80,13 @@ struct AppleTextSystemState {
     font_selections: HashMap<Font, FontId>,
     font_ids_by_postscript_name: HashMap<String, FontId>,
     font_ids_by_font_key: HashMap<FontKey, SmallVec<[FontId; 4]>>,
+    /// CoreText rebuilds its glyph advance cache for every new `CTFont`, so `layout_line`
+    /// keeps the fonts it sets instead of making a fresh one for each run of each line.
+    sized_fonts: HashMap<(FontId, u32), CTFont>,
 }
+
+/// Font sizes can animate, so the cache is cleared rather than left to grow.
+const MAX_SIZED_FONTS: usize = 256;
 
 impl AppleTextSystem {
     /// Create a new AppleTextSystem.
@@ -92,6 +98,7 @@ impl AppleTextSystem {
             font_selections: HashMap::default(),
             font_ids_by_postscript_name: HashMap::default(),
             font_ids_by_font_key: HashMap::default(),
+            sized_fonts: HashMap::default(),
         }))
     }
 }
@@ -589,6 +596,21 @@ impl AppleTextSystemState {
         })
     }
 
+    fn sized_font(&mut self, font_id: FontId, size: Pixels) -> CTFont {
+        let key = (font_id, f32::from(size).to_bits());
+        if let Some(font) = self.sized_fonts.get(&key) {
+            return font.clone();
+        }
+        if self.sized_fonts.len() >= MAX_SIZED_FONTS {
+            self.sized_fonts.clear();
+        }
+        let font = self.fonts[font_id.0]
+            .native_font()
+            .clone_with_font_size(size.into());
+        self.sized_fonts.insert(key, font.clone());
+        font
+    }
+
     fn layout_line(&mut self, text: &str, font_size: Pixels, font_runs: &[FontRun]) -> LineLayout {
         // Construct the attributed string, converting UTF8 ranges to UTF16 ranges.
         let mut string = CFMutableAttributedString::new();
@@ -628,12 +650,9 @@ impl AppleTextSystemState {
                 } else {
                     font_size
                 };
+                let sized_font = self.sized_font(run.font_id, font_size);
                 unsafe {
-                    string.set_attribute(
-                        cf_range,
-                        kCTFontAttributeName,
-                        &font.native_font().clone_with_font_size(font_size.into()),
-                    );
+                    string.set_attribute(cf_range, kCTFontAttributeName, &sized_font);
                 }
                 if length > 0 {
                     break_ligature.toggle();
@@ -1158,6 +1177,62 @@ mod tests {
         assert!(!run.synthetic_bold.is_enabled());
         assert!(run.glyphs.iter().all(|glyph| glyph.is_emoji));
         Ok(())
+    }
+
+    #[test]
+    fn test_layout_line_reuses_sized_fonts() {
+        use core_foundation::base::TCFType;
+
+        let fonts = AppleTextSystem::new();
+        let font_id = fonts.font_id(&font("Helvetica")).unwrap();
+        let runs = [
+            FontRun {
+                len: 2,
+                font_id,
+                font_style: Default::default(),
+                font_weight: Default::default(),
+            },
+            FontRun {
+                len: 3,
+                font_id,
+                font_style: Default::default(),
+                font_weight: Default::default(),
+            },
+        ];
+        fonts.layout_line("fi fl", px(16.), &runs);
+        let first = fonts.0.read().sized_fonts.clone();
+        fonts.layout_line("fi fl", px(16.), &runs);
+        let second = fonts.0.read().sized_fonts.clone();
+
+        // The exact size and its `next_up()` neighbour for the second run.
+        assert_eq!(first.len(), 2);
+        for (key, font) in &first {
+            // `CTFont`'s `==` is `CFEqual`, which holds for a rebuilt copy too.
+            assert_eq!(
+                font.as_concrete_TypeRef(),
+                second[key].as_concrete_TypeRef()
+            );
+        }
+    }
+
+    #[test]
+    fn test_layout_line_bounds_its_sized_fonts() {
+        let fonts = AppleTextSystem::new();
+        let font_id = fonts.font_id(&font("Helvetica")).unwrap();
+        for step in 0..super::MAX_SIZED_FONTS + 10 {
+            let size = px(10. + step as f32 / 64.);
+            fonts.layout_line(
+                "a",
+                size,
+                &[FontRun {
+                    len: 1,
+                    font_id,
+                    font_style: Default::default(),
+                    font_weight: Default::default(),
+                }],
+            );
+        }
+        assert!(fonts.0.read().sized_fonts.len() <= super::MAX_SIZED_FONTS);
     }
 
     #[test]
