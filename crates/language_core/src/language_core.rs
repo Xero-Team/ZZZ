@@ -35,5 +35,5 @@ pub use lsp_adapter::{
     BinaryStatus, LanguageServerStatusUpdate, PromptResponseContext, ServerHealth, ToLspPosition,
 };
 pub use manifest::ManifestName;
-pub use queries::{LanguageQueries, QueryFile, QueryFileContents, QueryFiles};
+pub use queries::{LanguageQueries, PendingQuery, QueryFile, QueryFileContents, QueryFiles};
 pub use toolchain::{Toolchain, ToolchainList, ToolchainMetadata, ToolchainScope};
