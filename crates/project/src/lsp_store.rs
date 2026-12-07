@@ -11441,19 +11441,20 @@ impl LspStore {
         mut cx: AsyncApp,
     ) -> Result<proto::ResolveCompletionDocumentationResponse> {
         let lsp_completion = serde_json::from_slice(&envelope.payload.lsp_completion)?;
+        let server_id = LanguageServerId(envelope.payload.language_server_id as usize);
 
-        let completion = this
+        let (server_name, completion_task) = this
             .read_with(&cx, |this, cx| {
-                let id = LanguageServerId(envelope.payload.language_server_id as usize);
                 let server = this
-                    .language_server_for_id(id)
-                    .with_context(|| format!("No language server {id}"))?;
+                    .language_server_for_id(server_id)
+                    .with_context(|| format!("No language server {server_id}"))?;
+                let server_name = server.name();
 
                 let request_timeout = ProjectSettings::get_global(cx)
                     .global_lsp_settings
                     .get_request_timeout();
 
-                anyhow::Ok(cx.background_spawn(async move {
+                let task = cx.background_spawn(async move {
                     let can_resolve = server
                         .capabilities()
                         .completion_provider
@@ -11472,9 +11473,10 @@ impl LspStore {
                     } else {
                         anyhow::Ok(lsp_completion)
                     }
-                }))
-            })?
-            .await?;
+                });
+                anyhow::Ok((server_name, task))
+            })?;
+        let completion = completion_task.await?;
 
         let mut documentation_is_markdown = false;
         let lsp_completion = serde_json::to_string(&completion)?.into_bytes();
@@ -11503,17 +11505,22 @@ impl LspStore {
             })?;
 
             if let Some(text_edit) = completion.text_edit.as_ref() {
-                let edit = parse_completion_text_edit(text_edit, &buffer_snapshot);
+                match parse_completion_text_edit(text_edit, &buffer_snapshot) {
+                    Ok(mut edit) => {
+                        LineEnding::normalize(&mut edit.new_text);
 
-                if let Some(mut edit) = edit {
-                    LineEnding::normalize(&mut edit.new_text);
-
-                    new_text = edit.new_text;
-                    old_replace_start = Some(serialize_anchor(&edit.replace_range.start));
-                    old_replace_end = Some(serialize_anchor(&edit.replace_range.end));
-                    if let Some(insert_range) = edit.insert_range {
-                        old_insert_start = Some(serialize_anchor(&insert_range.start));
-                        old_insert_end = Some(serialize_anchor(&insert_range.end));
+                        new_text = edit.new_text;
+                        old_replace_start = Some(serialize_anchor(&edit.replace_range.start));
+                        old_replace_end = Some(serialize_anchor(&edit.replace_range.end));
+                        if let Some(insert_range) = edit.insert_range {
+                            old_insert_start = Some(serialize_anchor(&insert_range.start));
+                            old_insert_end = Some(serialize_anchor(&insert_range.end));
+                        }
+                    }
+                    Err(out_of_range) => {
+                        log::debug!(
+                            "resolved completion from {server_name} (server {server_id}) out of expected range: {out_of_range}"
+                        );
                     }
                 }
             }
