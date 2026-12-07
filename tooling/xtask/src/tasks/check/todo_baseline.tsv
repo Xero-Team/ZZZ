@@ -78,7 +78,8 @@ crates/languages/src/python.rs	1
 crates/language_tools/src/lsp_button.rs	1
 crates/markdown/src/html/html_minifier.rs	1
 crates/markdown/src/parser.rs	1
-crates/multi_buffer/src/multi_buffer.rs	4
+crates/multi_buffer/src/dimension.rs	2
+crates/multi_buffer/src/multi_buffer.rs	2
 crates/multi_buffer/src/multi_buffer_tests.rs	1
 crates/outline_panel/src/outline_panel.rs	1
 crates/project_panel/src/project_panel.rs	1
