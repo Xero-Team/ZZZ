@@ -994,8 +994,17 @@ impl Sidebar {
                     this.subscribe_to_workspace(workspace, window, cx);
                     this.update_entries(cx);
                 }
-                MultiWorkspaceEvent::WorkspaceRemoved(_)
-                | MultiWorkspaceEvent::ProjectGroupsChanged => {
+                MultiWorkspaceEvent::WorkspaceRemoved(workspace_id) => {
+                    if this
+                        .active_entry
+                        .as_ref()
+                        .is_some_and(|entry| entry.workspace().entity_id() == *workspace_id)
+                    {
+                        this.active_entry = None;
+                    }
+                    this.update_entries(cx);
+                }
+                MultiWorkspaceEvent::ProjectGroupsChanged => {
                     this.update_entries(cx);
                 }
             },
@@ -2183,7 +2192,16 @@ impl Sidebar {
         let open_workspaces = self
             .multi_workspace
             .upgrade()
-            .and_then(|mw| mw.read(cx).workspaces_for_project_group(key, cx))
+            .and_then(|mw| {
+                mw.read(cx)
+                    .workspaces_for_project_group(key, cx)
+                    .map(|workspaces| {
+                        workspaces
+                            .into_iter()
+                            .map(|workspace| workspace.downgrade())
+                            .collect::<Vec<_>>()
+                    })
+            })
             .unwrap_or_default();
 
         if open_workspaces.is_empty() {
@@ -2242,7 +2260,10 @@ impl Sidebar {
         .menu(move |window, cx| {
             let this = this.clone();
             let key = key.clone();
-            let open_workspaces = open_workspaces.clone();
+            let open_workspaces = open_workspaces
+                .iter()
+                .filter_map(WeakEntity::upgrade)
+                .collect::<Vec<_>>();
             let active_workspace = this
                 .read_with(cx, |sidebar, cx| {
                     sidebar
