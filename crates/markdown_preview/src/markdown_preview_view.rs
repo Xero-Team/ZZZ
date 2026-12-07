@@ -920,18 +920,23 @@ impl MarkdownPreviewView {
         });
     }
 
-    /// Returns the theme chosen in `markdown_preview_theme`, or `None` if the
-    /// user hasn't set one or it can't be resolved.
-    fn resolve_preview_theme(&self, cx: &App) -> Option<Arc<Theme>> {
+    /// Returns the theme chosen in `markdown_preview_theme`, or falls back to
+    /// the active theme when unset or missing.
+    fn resolve_preview_theme(&self, cx: &App) -> Arc<Theme> {
         let theme_settings = ThemeSettings::get_global(cx);
-        let theme_selection = theme_settings.markdown_preview_theme.as_ref()?;
-        let theme_name = theme_selection.name(SystemAppearance::global(cx).0);
-        ThemeRegistry::global(cx).get(&theme_name.0).ok()
+        theme_settings
+            .markdown_preview_theme
+            .as_ref()
+            .and_then(|theme_selection| {
+                let theme_name = theme_selection.name(SystemAppearance::global(cx).0);
+                ThemeRegistry::global(cx).get(&theme_name.0).ok()
+            })
+            .unwrap_or_else(|| cx.theme().clone())
     }
 
     fn render_markdown_element(
         &self,
-        preview_theme: &Option<Arc<Theme>>,
+        theme: &Arc<Theme>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> MarkdownElement {
@@ -960,17 +965,8 @@ impl MarkdownPreviewView {
             project.read(cx).absolute_path(&directory, cx)
         });
 
-        let markdown_style = if let Some(theme) = preview_theme {
-            MarkdownStyle::themed_with_overrides(
-                MarkdownFont::Preview,
-                theme.colors(),
-                theme.syntax(),
-                window,
-                cx,
-            )
-        } else {
-            MarkdownStyle::themed(MarkdownFont::Preview, window, cx)
-        };
+        let markdown_style =
+            MarkdownStyle::themed_with_overrides(MarkdownFont::Preview, theme, window, cx);
 
         let mut markdown_element = MarkdownElement::new(self.markdown.clone(), markdown_style)
             .input_focus_handle(self.focus_handle.clone())
@@ -2240,11 +2236,8 @@ impl Item for MarkdownPreviewView {
 
 impl Render for MarkdownPreviewView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let preview_theme = self.resolve_preview_theme(cx);
-        let bg_color = preview_theme.as_ref().map_or_else(
-            || cx.theme().colors().editor_background,
-            |theme| theme.colors().editor_background,
-        );
+        let theme = self.resolve_preview_theme(cx);
+        let bg_color = theme.colors().editor_background;
         div()
             .image_cache(self.image_cache.clone())
             .id("MarkdownPreview")
@@ -2302,8 +2295,7 @@ impl Render for MarkdownPreviewView {
                     .track_scroll(&self.scroll_handle)
                     .p_4()
                     .child({
-                        let markdown_element =
-                            self.render_markdown_element(&preview_theme, window, cx);
+                        let markdown_element = self.render_markdown_element(&theme, window, cx);
                         let markdown = self.markdown.clone();
                         let max_width = MarkdownPreviewSettings::get_global(cx).max_width;
                         let content = right_click_menu("markdown-preview-context-menu")

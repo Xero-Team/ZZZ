@@ -62,7 +62,7 @@ use parser::{
 };
 use pulldown_cmark::{Alignment, BlockQuoteKind};
 use sum_tree::TreeMap;
-use theme::SyntaxTheme;
+use theme::{SyntaxTheme, Theme};
 use ui::{ScrollAxes, Scrollbars, Tooltip, WithScrollbar, prelude::*};
 use util::ResultExt;
 
@@ -147,6 +147,9 @@ pub struct MarkdownStyle {
     pub table_columns_min_size: bool,
     pub soft_break_as_hard_break: bool,
     pub rounded_images: bool,
+    /// Theme used for palette lookups during rendering. Falls back to the
+    /// active theme when `None`.
+    pub theme: Option<Arc<Theme>>,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -188,6 +191,7 @@ impl Default for MarkdownStyle {
             table_columns_min_size: false,
             soft_break_as_hard_break: false,
             rounded_images: true,
+            theme: None,
         }
     }
 }
@@ -201,21 +205,20 @@ pub enum MarkdownFont {
 
 impl MarkdownStyle {
     pub fn themed(font: MarkdownFont, window: &Window, cx: &App) -> Self {
-        let colors = cx.theme().colors();
-        let syntax = cx.theme().syntax().clone();
-        Self::themed_with_overrides(font, colors, &syntax, window, cx)
+        Self::themed_with_overrides(font, cx.theme(), window, cx)
     }
 
-    /// Like [`Self::themed`], but takes explicit [`ThemeColors`] and
-    /// [`SyntaxTheme`] so callers (e.g. the markdown preview) can render the
-    /// markdown using a theme other than the active editor theme.
+    /// Like [`Self::themed`], but takes an explicit theme so callers (e.g. the
+    /// markdown preview) can render markdown using a theme other than the active
+    /// editor theme.
     pub fn themed_with_overrides(
         font: MarkdownFont,
-        colors: &theme::ThemeColors,
-        syntax: &Arc<SyntaxTheme>,
+        theme: &Arc<Theme>,
         window: &Window,
         cx: &App,
     ) -> Self {
+        let colors = theme.colors();
+        let status = theme.status();
         let theme_settings = ThemeSettings::get_global(cx);
         let is_preview = matches!(font, MarkdownFont::Preview);
 
@@ -261,20 +264,18 @@ impl MarkdownStyle {
 
         let style = MarkdownStyle {
             base_text_style: text_style.clone(),
-            syntax: syntax.clone(),
+            syntax: theme.syntax().clone(),
             selection_background_color: colors.element_selection_background,
             rule_color: colors.border,
             block_quote_border_color: colors.border,
-            block_quote_kind_colors: {
-                let status = cx.theme().status();
-                BlockQuoteKindColors {
-                    note: status.info,
-                    tip: status.success,
-                    important: status.info,
-                    warning: status.warning,
-                    caution: status.error,
-                }
+            block_quote_kind_colors: BlockQuoteKindColors {
+                note: status.info,
+                tip: status.success,
+                important: status.info,
+                warning: status.warning,
+                caution: status.error,
             },
+            theme: Some(theme.clone()),
             code_block_overflow_x_scroll: true,
             code_block: StyleRefinement {
                 padding: EdgesRefinement {
@@ -455,9 +456,13 @@ impl MarkdownStyle {
     }
 
     pub fn with_muted_text(mut self, cx: &App) -> Self {
-        let colors = cx.theme().colors();
+        let colors = self.effective_theme(cx).colors();
         self.base_text_style.color = colors.text_muted;
         self
+    }
+
+    pub(crate) fn effective_theme<'a>(&'a self, cx: &'a App) -> &'a Arc<Theme> {
+        self.theme.as_ref().unwrap_or_else(|| cx.theme())
     }
 }
 
@@ -2445,12 +2450,13 @@ impl MarkdownElement {
         if let Some(rows) = metadata_block.rows.as_deref() {
             builder.push_div(
                 div()
+                    .debug_selector(|| "markdown_metadata_block".into())
                     .grid()
                     .grid_cols(2)
                     .w_full()
                     .mb_2()
                     .border_1()
-                    .border_color(cx.theme().colors().border)
+                    .border_color(self.style.effective_theme(cx).colors().border)
                     .rounded_sm()
                     .overflow_hidden(),
                 content_range,
@@ -2509,26 +2515,32 @@ impl MarkdownElement {
         cell_style: MetadataCellStyle,
         cx: &App,
     ) {
+        let colors = self.style.effective_theme(cx).colors();
         builder.push_div(
             div()
+                .debug_selector(|| {
+                    format!(
+                        "markdown_metadata_cell_{}_{}",
+                        cell_style.row_index,
+                        if cell_style.is_key { "key" } else { "value" }
+                    )
+                })
                 .flex()
                 .flex_col()
                 .min_w_0()
                 .px_2()
                 .py_1()
-                .border_color(cx.theme().colors().border)
+                .border_color(colors.border)
                 .when(cell_style.row_index > 0, |this| this.border_t_1())
                 .when(!cell_style.is_key, |this| this.border_l_1())
-                .when(cell_style.is_key, |this| {
-                    this.bg(cx.theme().colors().panel_background)
-                }),
+                .when(cell_style.is_key, |this| this.bg(colors.panel_background)),
             block_range,
             markdown_end,
         );
 
         let text_style = if cell_style.is_key {
             TextStyleRefinement {
-                color: Some(cx.theme().colors().text_muted),
+                color: Some(colors.text_muted),
                 font_weight: Some(FontWeight::SEMIBOLD),
                 ..Default::default()
             }
@@ -3159,7 +3171,10 @@ impl MarkdownElement {
 
         match (&self.code_block_renderer, is_indented) {
             (CodeBlockRenderer::Default { .. }, _) | (_, true) => {
+                let theme = self.style.effective_theme(cx).clone();
+                let colors = theme.colors();
                 let mut parent_container = div()
+                    .debug_selector(|| format!("markdown_code_block_{}", range.start))
                     .group("code_block")
                     .relative()
                     .w_full()
@@ -3169,7 +3184,7 @@ impl MarkdownElement {
                     parent_container = parent_container
                         .rounded_md()
                         .border_1()
-                        .border_color(cx.theme().colors().border_variant);
+                        .border_color(colors.border_variant);
                 }
 
                 // Styles must be final before `custom_scrollbars`, which reads the
@@ -3180,10 +3195,8 @@ impl MarkdownElement {
                     let scrollbars = Scrollbars::new(ScrollAxes::Horizontal)
                         .id(("markdown-code-block-scrollbar", range.start))
                         .tracked_scroll_handle(scroll_handle)
-                        .with_track_along(
-                            ScrollAxes::Horizontal,
-                            cx.theme().colors().editor_background,
-                        )
+                        .theme(theme.clone())
+                        .with_track_along(ScrollAxes::Horizontal, colors.editor_background)
                         .notify_content();
 
                     let mut parent_container =
@@ -3284,6 +3297,8 @@ impl Element for MarkdownElement {
         } else {
             0
         };
+        let theme = self.style.effective_theme(cx).clone();
+        let colors = theme.colors();
         let mut event_state = MarkdownEventState::default();
         for (index, (range, event)) in parsed_markdown.events.iter().enumerate() {
             if event_state.should_skip(range, event) {
@@ -3341,8 +3356,8 @@ impl Element for MarkdownElement {
                     if self.show_root_block_markers {
                         builder.pop_root_block(
                             render_inputs.active_root_block == Some(*root_block_index),
-                            cx.theme().colors().border,
-                            cx.theme().colors().border_variant,
+                            colors.border,
+                            colors.border_variant,
                         );
                     }
                 }
@@ -3571,7 +3586,7 @@ impl Element for MarkdownElement {
                             .w_full()
                             .mb_2()
                             .border(px(1.5))
-                            .border_color(cx.theme().colors().border)
+                            .border_color(colors.border)
                             .rounded_sm()
                             .overflow_x_scroll();
                         // Keep vertical scroll events going to the surrounding pane so the
@@ -3581,6 +3596,7 @@ impl Element for MarkdownElement {
                             table.custom_scrollbars(
                                 Scrollbars::new(ScrollAxes::Horizontal)
                                     .id(("markdown-table-scrollbar", range.start))
+                                    .theme(theme.clone())
                                     .notify_content(),
                                 window,
                                 cx,
@@ -3622,14 +3638,12 @@ impl Element for MarkdownElement {
                             .h_full()
                             .when(col_index > 0, |this| this.border_l_1())
                             .when(row_index > 0, |this| this.border_t_1())
-                            .border_color(cx.theme().colors().border)
+                            .border_color(colors.border)
                             .px(self.style.table_cell_padding.x)
                             .py(self.style.table_cell_padding.y)
-                            .when(is_header, |this| {
-                                this.bg(cx.theme().colors().title_bar_background)
-                            })
+                            .when(is_header, |this| this.bg(colors.title_bar_background))
                             .when(!is_header && row_index % 2 == 1, |this| {
-                                this.bg(cx.theme().colors().panel_background)
+                                this.bg(colors.panel_background)
                             });
 
                         cell_div = match alignment {
@@ -3706,7 +3720,7 @@ impl Element for MarkdownElement {
                                 let button_row = h_flex()
                                     .gap_0p5()
                                     .absolute()
-                                    .bg(cx.theme().colors().editor_background)
+                                    .bg(colors.editor_background)
                                     .when_else(
                                         use_hover,
                                         |this| {
@@ -3736,6 +3750,7 @@ impl Element for MarkdownElement {
                                                 range.end,
                                                 code,
                                                 self.markdown.clone(),
+                                                theme.clone(),
                                             ))
                                         },
                                     );
@@ -4171,33 +4186,36 @@ fn render_copy_code_block_button(
     id: usize,
     code: String,
     markdown: Entity<Markdown>,
+    theme: Arc<Theme>,
 ) -> impl IntoElement {
     let id = ElementId::named_usize("copy-markdown-code", id);
 
-    CopyButton::new(id.clone(), code.clone()).custom_on_click({
-        let markdown = markdown;
-        move |_window, cx| {
-            let id = id.clone();
-            markdown.update(cx, |this, cx| {
-                this.copied_code_blocks.insert(id.clone());
+    CopyButton::new(id.clone(), code.clone())
+        .theme(theme)
+        .custom_on_click({
+            let markdown = markdown;
+            move |_window, cx| {
+                let id = id.clone();
+                markdown.update(cx, |this, cx| {
+                    this.copied_code_blocks.insert(id.clone());
 
-                cx.write_to_clipboard(ClipboardItem::new_string(code.clone()));
+                    cx.write_to_clipboard(ClipboardItem::new_string(code.clone()));
 
-                cx.spawn(async move |this, cx| {
-                    cx.background_executor().timer(Duration::from_secs(2)).await;
+                    cx.spawn(async move |this, cx| {
+                        cx.background_executor().timer(Duration::from_secs(2)).await;
 
-                    cx.update(|cx| {
-                        this.update(cx, |this, cx| {
-                            this.copied_code_blocks.remove(&id);
-                            cx.notify();
+                        cx.update(|cx| {
+                            this.update(cx, |this, cx| {
+                                this.copied_code_blocks.remove(&id);
+                                cx.notify();
+                            })
                         })
+                        .ok();
                     })
-                    .ok();
-                })
-                .detach();
-            });
-        }
-    })
+                    .detach();
+                });
+            }
+        })
 }
 
 impl IntoElement for MarkdownElement {

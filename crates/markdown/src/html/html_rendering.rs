@@ -212,12 +212,17 @@ impl MarkdownElement {
             return;
         }
 
+        let colors = self.style.effective_theme(cx).colors();
+        let border_color = colors.border;
+        let header_background = colors.title_bar_background;
+        let alternating_row_background = colors.panel_background;
         let total_rows = table.header.len() + table.body.len();
         let mut grid_occupied = vec![vec![false; max_column_count]; total_rows];
 
         builder.push_div(
             div()
                 .id(("html-table", table.source_range.start))
+                .debug_selector(|| "html_table".into())
                 .grid()
                 .grid_cols(max_column_count as u16)
                 .when(self.style.table_columns_min_size, |this| {
@@ -229,7 +234,7 @@ impl MarkdownElement {
                 .w_full()
                 .mb_2()
                 .border(px(1.5))
-                .border_color(cx.theme().colors().border)
+                .border_color(border_color)
                 .rounded_sm()
                 .overflow_hidden(),
             &table.source_range,
@@ -257,21 +262,26 @@ impl MarkdownElement {
                 };
 
                 let mut cell_div = div()
+                    .debug_selector(|| {
+                        if cell.is_header {
+                            format!("html_table_header_cell_{column_index}")
+                        } else {
+                            format!("html_table_cell_{row_index}_{column_index}")
+                        }
+                    })
                     .col_span(cell.col_span.min(max_span) as u16)
                     .row_span(cell.row_span.min(total_rows - row_index) as u16)
                     .flex()
                     .flex_col()
                     .when(column_index > 0, |this| this.border_l_1())
                     .when(row_index > 0, |this| this.border_t_1())
-                    .border_color(cx.theme().colors().border)
+                    .border_color(border_color)
                     .px_2()
                     .py_1()
                     .h_full()
-                    .when(cell.is_header, |this| {
-                        this.bg(cx.theme().colors().title_bar_background)
-                    })
+                    .when(cell.is_header, |this| this.bg(header_background))
                     .when(!cell.is_header && row_index % 2 == 1, |this| {
-                        this.bg(cx.theme().colors().panel_background)
+                        this.bg(alternating_row_background)
                     });
 
                 cell_div = match cell.alignment {
@@ -329,11 +339,12 @@ impl MarkdownElement {
 
                 builder.push_div(
                     div()
+                        .debug_selector(|| format!("html_table_cell_{row_index}_{column_index}"))
                         .when(column_index > 0, |this| this.border_l_1())
                         .when(row_index > 0, |this| this.border_t_1())
-                        .border_color(cx.theme().colors().border)
+                        .border_color(border_color)
                         .when(row_index % 2 == 1, |this| {
-                            this.bg(cx.theme().colors().panel_background)
+                            this.bg(alternating_row_background)
                         }),
                     &table.source_range,
                     markdown_end,
