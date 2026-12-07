@@ -25,6 +25,7 @@ mod document_symbols;
 mod editor_settings;
 mod element;
 mod fold;
+mod fold_levels;
 mod folding_ranges;
 mod git;
 mod highlight_matching_bracket;
