@@ -19,3 +19,6 @@ ui.workspace = true
 ui_component_registry.workspace = true
 workspace.workspace = true
 zzz_actions.workspace = true
+
+[dev-dependencies]
+gpui = { workspace = true, features = ["test-support"] }
