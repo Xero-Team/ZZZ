@@ -24,8 +24,8 @@ Override only when the user supplies a value.
 
 ```text
 LAST_REVIEWED_UPSTREAM=2ef6b6b415f0c2c76484b4b08fd54501533432e0
-LOCAL_BASE_BRANCH=sync/upstream-2026-12-07
-LOCAL_BASE_COMMIT=8c1ce7438f
+LOCAL_BASE_BRANCH=main
+LOCAL_BASE_COMMIT=3036737955
 UPSTREAM_URL=https://github.com/zed-industries/zed.git
 UPSTREAM_REF=refs/heads/main
 WORK_BRANCH=sync/upstream-YYYY-MM-DD
@@ -64,9 +64,9 @@ reports. The most recent full re-audit is
 `docs/src/development/upstream/upstream-sync-audit-2026-11-17.md`; the tree
 holds 70 sync reports and 7 audit reports. Query live upstream again at run
 start; never trust these recorded values as the live head.
-The next range starts after `LAST_REVIEWED_UPSTREAM`, and the next work branch
-should continue from `sync/upstream-2026-12-07` until `main` picks that chain
-up.
+The next range starts after `LAST_REVIEWED_UPSTREAM`; `main` merged that window
+in `3036737955`, so the next work branch starts from `main` rather than from
+`sync/upstream-2026-12-07`.
 
 ## Philosophy
 
