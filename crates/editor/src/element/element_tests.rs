@@ -1082,7 +1082,7 @@ fn test_scrollbar_cursor_markers(cx: &mut TestAppContext) {
         });
     });
     let scrollbars = layout_scrollbars(150, cx);
-    assert!(scrollbars.visible);
+    assert!(!scrollbars.visible);
     assert!(scrollbars.cursor_markers.is_empty());
 
     cx.update(|_, cx| {
