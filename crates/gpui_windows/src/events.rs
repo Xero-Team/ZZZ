@@ -7,12 +7,7 @@ use windows::{
         Foundation::*,
         Graphics::Gdi::*,
         System::SystemServices::*,
-        UI::{
-            Controls::*,
-            HiDpi::*,
-            Input::KeyboardAndMouse::*,
-            WindowsAndMessaging::*,
-        },
+        UI::{Controls::*, HiDpi::*, Input::KeyboardAndMouse::*, WindowsAndMessaging::*},
     },
     core::PCWSTR,
 };
