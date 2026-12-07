@@ -1,3 +1,5 @@
+use crate::test_scheduler_config::PENDING_TRACES_VAR_NAME;
+pub use crate::test_scheduler_config::TestSchedulerConfig;
 use crate::{
     BackgroundExecutor, Clock, ForegroundExecutor, Instant, Priority, RunnableMeta, Scheduler,
     SessionId, TestClock, Timer,
@@ -13,7 +15,6 @@ use rand::{
 use std::{
     any::type_name_of_val,
     collections::{BTreeMap, HashSet, VecDeque},
-    env,
     fmt::Write,
     future::Future,
     mem,
@@ -28,8 +29,6 @@ use std::{
     thread::{self, Thread},
     time::Duration,
 };
-
-const PENDING_TRACES_VAR_NAME: &str = "PENDING_TRACES";
 
 pub struct TestScheduler {
     clock: Arc<TestClock>,
@@ -668,37 +667,6 @@ impl Scheduler for TestScheduler {
 
     fn as_test(&self) -> Option<&TestScheduler> {
         Some(self)
-    }
-}
-
-#[derive(Clone, Debug)]
-pub struct TestSchedulerConfig {
-    pub seed: u64,
-    pub randomize_order: bool,
-    pub allow_parking: bool,
-    pub capture_pending_traces: bool,
-    pub timeout_ticks: RangeInclusive<usize>,
-}
-
-impl TestSchedulerConfig {
-    pub fn with_seed(seed: u64) -> Self {
-        Self {
-            seed,
-            ..Default::default()
-        }
-    }
-}
-
-impl Default for TestSchedulerConfig {
-    fn default() -> Self {
-        Self {
-            seed: 0,
-            randomize_order: true,
-            allow_parking: false,
-            capture_pending_traces: env::var(PENDING_TRACES_VAR_NAME)
-                .is_ok_and(|var| var == "1" || var == "true"),
-            timeout_ticks: 1..=1000,
-        }
     }
 }
 

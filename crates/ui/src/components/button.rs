@@ -4,6 +4,7 @@ mod button_link;
 mod copy_button;
 mod icon_button;
 mod split_button;
+mod tint_color;
 mod toggle_button;
 
 pub use button::*;

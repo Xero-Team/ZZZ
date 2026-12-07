@@ -37,7 +37,7 @@ use menu::{
     Cancel, Confirm, SelectChild, SelectFirst, SelectLast, SelectNext, SelectParent, SelectPrevious,
 };
 use platform_title_bar::apply_title_bar_insets;
-use project::{AgentId, AgentRegistryStore, AgentServerStore, Event as ProjectEvent, WorktreeId};
+use project::{AgentRegistryStore, AgentServerStore, Event as ProjectEvent, WorktreeId};
 use recent_projects::sidebar_recent_projects::SidebarRecentProjects;
 use remote::{RemoteConnectionOptions, same_remote_connection_identity};
 use ui::utils::platform_title_bar_height;
@@ -71,7 +71,10 @@ use zzz_actions::{CreateWorktree, NewWorktreeBranchTarget, OpenRecent};
 
 use zzz_actions::agents_sidebar::{FocusSidebarFilter, ToggleThreadSwitcher};
 
+use crate::thread_icons::{resolve_agent_icon, split_leading_icon_char};
 use crate::thread_switcher::{ThreadSwitcher, ThreadSwitcherEntry, ThreadSwitcherEvent};
+
+mod thread_icons;
 
 #[cfg(test)]
 mod sidebar_tests;
@@ -213,36 +216,6 @@ impl ThreadEntryWorkspace {
     }
 }
 
-/// If the title begins with a non-letter, non-whitespace character, split that
-/// character out so it can be displayed in place of the default terminal icon.
-fn split_leading_icon_char(
-    title: &SharedString,
-    highlight_positions: &[usize],
-) -> Option<(SharedString, SharedString, Vec<usize>)> {
-    let first_char = title.chars().next()?;
-    if first_char.is_alphabetic() || first_char.is_whitespace() {
-        return None;
-    }
-
-    let trimmed_title = title[first_char.len_utf8()..].trim_start();
-    if trimmed_title.is_empty() {
-        return None;
-    }
-
-    let stripped_len = title.len() - trimmed_title.len();
-    let adjusted_positions = highlight_positions
-        .iter()
-        .filter(|&&position| position >= stripped_len)
-        .map(|&position| position - stripped_len)
-        .collect();
-
-    Some((
-        first_char.to_string().into(),
-        trimmed_title.to_owned().into(),
-        adjusted_positions,
-    ))
-}
-
 #[derive(Clone)]
 struct ThreadEntry {
     metadata: ThreadMetadata,
@@ -356,22 +329,6 @@ fn root_repository_snapshots(
 
 fn workspace_path_list(workspace: &Entity<Workspace>, cx: &App) -> PathList {
     PathList::new(&workspace.read(cx).root_paths(cx))
-}
-
-fn resolve_agent_icon(
-    agent_id: &AgentId,
-    agent_server_store: Option<&Entity<AgentServerStore>>,
-    cx: &App,
-) -> (IconName, Option<SharedString>) {
-    let agent = Agent::from(agent_id.clone());
-    let icon = match agent {
-        Agent::Absent => IconName::Sparkle,
-        Agent::Custom { .. } => IconName::Terminal,
-        _ => IconName::Sparkle,
-    };
-    let icon_from_external_svg =
-        agent_server_store.and_then(|store| store.read(cx).agent_icon(agent_id));
-    (icon, icon_from_external_svg)
 }
 
 fn compute_path_detail_map(groups: &[ProjectGroup]) -> HashMap<PathBuf, usize> {
