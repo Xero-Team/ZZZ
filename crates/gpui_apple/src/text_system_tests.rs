@@ -63,6 +63,8 @@ fn test_layout_line_sets_a_lone_run_at_its_exact_size() {
         let mut string = CFMutableAttributedString::new();
         string.replace_str(&CFString::new(text), CFRange::init(0, 0));
         let range = CFRange::init(0, string.char_len());
+        // SAFETY: `range` covers the string's own length and `exact` is a live
+        // CFType that outlives the attributed string.
         unsafe { string.set_attribute(range, kCTFontAttributeName, &exact) };
         let line = CTLine::new_with_attributed_string(string.as_concrete_TypeRef());
         let width = line.get_typographic_bounds().width as f32;

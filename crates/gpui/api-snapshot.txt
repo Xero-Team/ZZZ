@@ -2056,6 +2056,7 @@ TestApp::new method  -> Self
 TestApp::new_entity method <T : 'static>  & mut self , build : impl FnOnce (& mut Context < T >) -> T , -> Entity < T >
 TestApp::open_window method <V : Render + 'static>  & mut self , build_view : impl FnOnce (& mut Window , & mut Context < V >) -> V , -> TestAppWindow < V >
 TestApp::open_window_with_options method <V : Render + 'static>  & mut self , options : WindowOptions , build_view : impl FnOnce (& mut Window , & mut Context < V >) -> V , -> TestAppWindow < V >
+TestApp::opened_path method & self -> Option < std :: path :: PathBuf >
 TestApp::opened_url method & self -> Option < String >
 TestApp::read method <R>  & self , f : impl FnOnce (& App) -> R -> R
 TestApp::read_entity method <T : 'static , R>  & self , entity : & Entity < T > , f : impl FnOnce (& T , & App) -> R , -> R
@@ -2096,6 +2097,7 @@ TestAppContext::new_app method & self -> TestAppContext
 TestAppContext::notifications method <T : 'static>  & mut self , entity : & Entity < T > , -> impl Stream < Item = () > + use < T >
 TestAppContext::on_quit method & mut self , f : impl FnOnce () + 'static
 TestAppContext::open_window method <F , V> where F : FnOnce (& mut Window , & mut Context < V >) -> V , V : 'static + Render , & mut self , window_size : Size < Pixels > , build_window : F , -> WindowHandle < V >
+TestAppContext::opened_path method & self -> Option < PathBuf >
 TestAppContext::opened_url method & self -> Option < String >
 TestAppContext::pending_prompt method & self -> Option < (String , String) >
 TestAppContext::quit method & self
@@ -2474,7 +2476,7 @@ Window::insert_inspector_hitbox method & mut self , hitbox_id : HitboxId , inspe
 Window::insert_window_control_hitbox method & mut self , area : WindowControlArea , hitbox : Hitbox
 Window::invalidate_character_coordinates method & self
 Window::is_action_available method & self , action : & dyn Action , cx : & App -> bool
-Window::is_action_available_in method & self , action : & dyn Action , focus_handle : & FocusHandle -> bool
+Window::is_action_available_in method & self , action : & dyn Action , focus_handle : & FocusHandle , cx : & App , -> bool
 Window::is_fullscreen method & self -> bool
 Window::is_inspector_picking method & self , cx : & App -> bool
 Window::is_maximized method & self -> bool
@@ -2518,6 +2520,7 @@ Window::paint_strikethrough method & mut self , origin : Point < Pixels > , widt
 Window::paint_surface method & mut self , bounds : Bounds < Pixels > , image_buffer : CVPixelBuffer
 Window::paint_svg method & mut self , bounds : Bounds < Pixels > , path : SharedString , mut data : Option < & [u8] > , transformation : TransformationMatrix , color : Hsla , cx : & App , -> Result < () >
 Window::paint_underline method & mut self , origin : Point < Pixels > , width : Pixels , style : & UnderlineStyle ,
+Window::painted_quads method & self -> Vec < Quad >
 Window::pending_input_keystrokes method & self -> Option < & [Keystroke] >
 Window::pixel_snap method & self , value : Pixels -> Pixels
 Window::pixel_snap_bounds method & self , bounds : Bounds < Pixels > -> Bounds < Pixels >

@@ -181,6 +181,8 @@ pub(crate) fn windows_build_number() -> u32 {
     };
     // `RtlGetVersion` is used over `GetVersionEx`, which lies about the version for
     // applications that aren't manifested for it.
+    // SAFETY: `version` is a properly sized and initialized `OSVERSIONINFOW` that
+    // outlives the call, and the API only writes into it.
     let status = unsafe { windows::Wdk::System::SystemServices::RtlGetVersion(&mut version) };
     if let Err(error) = status.ok() {
         log::error!("Failed to query the Windows version: {error}");

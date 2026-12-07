@@ -52,12 +52,20 @@ fn round_trip_credential(username: Option<&str>, secret: &[u8]) -> (String, Vec<
         ..CREDENTIALW::default()
     };
     let target_name = PCWSTR::from_raw(target_name.as_ptr());
+    // SAFETY: `credential` points at buffers that outlive the call, and its user
+    // name and target name point into `Vec<u16>`s this function still owns.
     unsafe { CredWriteW(&credential, 0) }.unwrap();
 
     let mut credentials: *mut CREDENTIALW = std::ptr::null_mut();
+    // SAFETY: `credentials` starts null, which is what the API expects from an
+    // out-parameter it replaces with an owned block.
     unsafe { CredReadW(target_name, CRED_TYPE_GENERIC, None, &mut credentials) }.unwrap();
+    // SAFETY: `CredReadW` succeeded, so `credentials` points at a valid
+    // `CREDENTIALW` for as long as the block below stays allocated.
     let result = unsafe { username_and_password(&*credentials) };
+    // SAFETY: frees the block `CredReadW` allocated, exactly once.
     unsafe { CredFree(credentials as *const _ as _) };
+    // SAFETY: `target_name` still points into the `Vec<u16>` above.
     unsafe { CredDeleteW(target_name, CRED_TYPE_GENERIC, None) }.unwrap();
     result.unwrap()
 }
