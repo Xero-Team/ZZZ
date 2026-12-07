@@ -967,6 +967,11 @@ impl BufferSearchBar {
             editor.set_offset_content(false, cx);
             editor.set_use_autoclose(false);
             editor.set_use_selection_highlight(false);
+            editor.set_placeholder_text(
+                &app_i18n::tr(cx, "search.buffer.placeholder.search", "Search..."),
+                window,
+                cx,
+            );
             editor
         });
         cx.subscribe_in(&query_editor, window, Self::on_query_editor_event)
@@ -974,6 +979,15 @@ impl BufferSearchBar {
         let replacement_editor = cx.new(|cx| {
             let mut editor = Editor::auto_height(1, 4, window, cx);
             editor.set_offset_content(false, cx);
+            editor.set_placeholder_text(
+                &app_i18n::tr(
+                    cx,
+                    "search.buffer.placeholder.replace_with",
+                    "Replace with...",
+                ),
+                window,
+                cx,
+            );
             editor
         });
         cx.subscribe(&replacement_editor, Self::on_replacement_editor_event)
