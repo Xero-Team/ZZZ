@@ -288,11 +288,10 @@ pub type RenderDiffHunkControlsFn = Arc<
         &DiffHunkStatus,
         Range<Anchor>,
         bool,
-        Pixels,
         &Entity<Editor>,
         &mut Window,
         &mut App,
-    ) -> AnyElement,
+    ) -> Option<AnyElement>,
 >;
 
 // Uninhabited marker types; each must stay distinct, so `!` cannot substitute.
@@ -361,6 +360,26 @@ enum DisplayDiffHunk {
         status: DiffHunkStatus,
         word_diffs: Vec<Range<MultiBufferOffset>>,
     },
+}
+
+impl DisplayDiffHunk {
+    pub(crate) fn start_row(&self) -> DisplayRow {
+        match self {
+            Self::Folded { display_row } => *display_row,
+            Self::Unfolded {
+                display_row_range, ..
+            } => display_row_range.start,
+        }
+    }
+
+    pub(crate) fn end_row(&self) -> DisplayRow {
+        match self {
+            Self::Folded { display_row } => display_row.next_row(),
+            Self::Unfolded {
+                display_row_range, ..
+            } => display_row_range.end,
+        }
+    }
 }
 
 pub fn init(cx: &mut App) {
@@ -24677,30 +24696,18 @@ fn render_diff_hunk_controls(
     status: &DiffHunkStatus,
     hunk_range: Range<Anchor>,
     is_created_file: bool,
-    line_height: Pixels,
     editor: &Entity<Editor>,
     _window: &mut Window,
     cx: &mut App,
-) -> AnyElement {
-    h_flex()
-        .h(line_height)
-        .mr_1()
-        .gap_1()
-        .px_0p5()
-        .pb_1()
-        .border_x_1()
-        .border_b_1()
-        .border_color(cx.theme().colors().border_variant)
-        .rounded_b_lg()
-        .bg(cx.theme().colors().editor_background)
-        .gap_1()
-        .block_mouse_except_scroll()
-        .shadow_md()
+) -> Option<AnyElement> {
+    let controls = h_flex()
+        .gap_0p5()
         .child(if status.has_secondary_hunk() {
             Button::new(
                 ("stage", row as u64),
                 tr(cx, "git_ui.project_diff.stage", "Stage"),
             )
+            .size(ButtonSize::Compact)
             .alpha(if status.is_pending() { 0.66 } else { 1.0 })
             .tooltip({
                 let focus_handle = editor.focus_handle(cx);
@@ -24730,6 +24737,7 @@ fn render_diff_hunk_controls(
                 ("unstage", row as u64),
                 tr(cx, "git_ui.project_diff.unstage", "Unstage"),
             )
+            .size(ButtonSize::Compact)
             .alpha(if status.is_pending() { 0.66 } else { 1.0 })
             .tooltip({
                 let focus_handle = editor.focus_handle(cx);
@@ -24760,6 +24768,7 @@ fn render_diff_hunk_controls(
                 ("restore", row as u64),
                 tr(cx, "project_panel.restore_file.restore", "Restore"),
             )
+            .size(ButtonSize::Compact)
             .tooltip({
                 let focus_handle = editor.focus_handle(cx);
                 move |_window, cx| {
@@ -24788,9 +24797,9 @@ fn render_diff_hunk_controls(
             |el| {
                 el.child(
                     IconButton::new(("next-hunk", row as u64), IconName::ArrowDown)
+                        .size(ButtonSize::Compact)
                         .shape(IconButtonShape::Square)
                         .icon_size(IconSize::Small)
-                        // .disabled(!has_multiple_hunks)
                         .tooltip({
                             let focus_handle = editor.focus_handle(cx);
                             move |_window, cx| {
@@ -24824,18 +24833,14 @@ fn render_diff_hunk_controls(
                 )
                 .child(
                     IconButton::new(("prev-hunk", row as u64), IconName::ArrowUp)
+                        .size(ButtonSize::Compact)
                         .shape(IconButtonShape::Square)
                         .icon_size(IconSize::Small)
-                        // .disabled(!has_multiple_hunks)
                         .tooltip({
                             let focus_handle = editor.focus_handle(cx);
                             move |_window, cx| {
                                 Tooltip::for_action_in(
-                                    tr(
-                                        cx,
-                                        "zzz.quick_action_bar.previous_hunk",
-                                        "Previous Hunk",
-                                    ),
+                                    tr(cx, "zzz.quick_action_bar.previous_hunk", "Previous Hunk"),
                                     &GoToPreviousHunk,
                                     &focus_handle,
                                     cx,
@@ -24864,7 +24869,8 @@ fn render_diff_hunk_controls(
                 )
             },
         )
-        .into_any_element()
+        .into_any_element();
+    Some(controls)
 }
 
 pub fn multibuffer_context_lines(cx: &App) -> u32 {
