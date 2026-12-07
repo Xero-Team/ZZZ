@@ -23,9 +23,9 @@ read only the sections the current step needs.
 Override only when the user supplies a value.
 
 ```text
-LAST_REVIEWED_UPSTREAM=5a182ce1a0a028381019250001fa11f9131d9f1b
-LOCAL_BASE_BRANCH=main
-LOCAL_BASE_COMMIT=7f0f21abfc
+LAST_REVIEWED_UPSTREAM=ca7fc917fb20e0d292f40d0bcaeb326129972ad6
+LOCAL_BASE_BRANCH=sync/upstream-2026-12-07
+LOCAL_BASE_COMMIT=8c1ce7438f
 UPSTREAM_URL=https://github.com/zed-industries/zed.git
 UPSTREAM_REF=refs/heads/main
 WORK_BRANCH=sync/upstream-YYYY-MM-DD
@@ -36,20 +36,23 @@ CREATE_PR=no
 PUSH=no
 ```
 
-As of 2026-12-02, local `main` was `7f0f21abfc`. The last new upstream
-window is `docs/src/development/upstream/upstream-sync-2026-12-02.md` on
-`sync/upstream-2026-12-02`; it reviews the first twenty of the twenty-nine
-commits in `b9424ad2ec..1a3f9de444`, through `5a182ce1a0`, and advances the
-reviewed baseline to `5a182ce1a0`, leaving nine commits from `bd9596a682`
-to `1a3f9de444` for the next batch. The live head at query time was
-`1a3f9de444`. The preceding two windows are
-`upstream-sync-2026-12-01.md`, which reviews `8819060897..b9424ad2ec`, and
-`upstream-sync-2026-11-30.md`, which reviews `9fa23a0cf0..8819060897`.
-Before that, `upstream-sync-2026-11-26.md` reviews
-`f00a94318c..831229fe70`. Before that,
+As of 2026-12-07, local `main` was `28fecf3526`, which did not yet contain the
+`sync/upstream-2026-12-03` branch, so the newest window,
+`docs/src/development/upstream/upstream-sync-2026-12-07.md` on
+`sync/upstream-2026-12-07`, is based on `sync/upstream-2026-12-03` at
+`8c1ce7438f`. It reviews the first twenty of the ninety commits in
+`14f6074079..ee81223d90`, through `ca7fc917fb`, and advances the reviewed
+baseline to `ca7fc917fb`, leaving seventy from `f685a8b364` to `ee81223d90`.
+The live head at query time was `283998a867`; the fetched head was
+`ee81223d90`. The preceding window is `upstream-sync-2026-12-03.md`, which
+reviews `5a182ce1a0..0df3247a97`, the first twenty through `14f6074079`.
+Before that, `upstream-sync-2026-12-02.md` reviews `b9424ad2ec..1a3f9de444`,
+the first twenty of twenty-nine through `5a182ce1a0`. The window before
+`upstream-sync-2026-12-01.md` reviews `8819060897..b9424ad2ec`, and
+`upstream-sync-2026-11-30.md` reviews `9fa23a0cf0..8819060897`. Before that,
+`upstream-sync-2026-11-26.md` reviews `f00a94318c..831229fe70`. Before that,
 `docs/src/development/upstream/upstream-sync-2026-11-24.md` reviews
-`f4fe0be1f8..f00a94318c`, the first twenty commits after
-batch E. Before that,
+`f4fe0be1f8..f00a94318c`, the first twenty commits after batch E. Before that,
 `docs/src/development/upstream/upstream-sync-2026-11-22.md` reviews
 `54fff2ff5b..f4fe0be1f8`, the seven commits that landed after batch E, and
 `4a7d10473a..54fff2ff5b` is the 2026-11-20-e report, which drained the
@@ -58,9 +61,11 @@ backlog that batches B through D left behind, after the
 2026-11-17, 2026-11-20, 2026-11-20-b, 2026-11-20-c and 2026-11-20-d
 reports. The most recent full re-audit is
 `docs/src/development/upstream/upstream-sync-audit-2026-11-17.md`; the tree
-holds 68 sync reports and 7 audit reports. Query live upstream again at run
+holds 70 sync reports and 7 audit reports. Query live upstream again at run
 start; never trust these recorded values as the live head.
-The next range starts after `LAST_REVIEWED_UPSTREAM`.
+The next range starts after `LAST_REVIEWED_UPSTREAM`, and the next work branch
+should continue from `sync/upstream-2026-12-07` until `main` picks that chain
+up.
 
 ## Philosophy
 

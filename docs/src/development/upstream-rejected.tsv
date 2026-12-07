@@ -41,6 +41,7 @@ sha	class	reason_code	note	source
 0855410c	C	untriaged	Long-press gesture recognition is coupled to the unabsorbed touch/IME gesture architecture.	upstream-sync-2026-09-02.md
 087340e2d7	C	absent-api	Only moves the `crash-context` pin to a minidump-writer git SHA in the manifest and lockfile. Dependency churn with no local code path.	upstream-sync-2026-10-27.md
 089abd6917	C	absent-api	Adds Bedrock models and provider wiring for the absent `bedrock` crate.	upstream-sync-2026-10-10.md
+08e8710c4f	C	upstream-infra	Syncs ACP session titles through `ThreadMetadata.title_override` and `agent_servers/src/acp/v1.rs`; neither exists here.	upstream-sync-2026-12-07.md
 0929d569fa	C	philosophy	Reports the Linux desktop environment and display server in telemetry. ZZZ has no `crates/client/src/telemetry.rs` and no `crates/telemetry_events`; telemetry is absent by policy.	upstream-sync-2026-11-11.md
 0943bcb76c	C	untriaged	Shares ACP connection lifecycle across v1 and v2.	upstream-sync-2026-10-16.md
 09745431b5	C	philosophy	Hosted-model pricing documents a commercial hosted offering that ZZZ does not promote.	upstream-sync-2026-10-09.md
@@ -53,6 +54,7 @@ sha	class	reason_code	note	source
 0cc1ffb6b3	C	philosophy	Local has no `crates/agent_skills`, no native agent tool modules, and no skills settings pages.	upstream-sync-2026-11-20-e.md
 0d08af1e	C	diverged	Share GPUI/scheduler impls; conflicts in app.rs, view.rs, div.rs, executor.rs.	upstream-sync-2026-09-18.md
 0dea8c63	C	unisolatable	Point-diagnostic squiggles rewrite GPUI underline APIs and `element/header.rs`.	upstream-sync-2026-09-18.md
+0df3247a97	C	absent-api	Makes the terminal tool output limit configurable; `crates/agent/src/tools/terminal_tool.rs` is absent, and the local `TerminalTool` is a name-only stub.	upstream-sync-2026-12-07.md
 0e7972f3	C	untriaged	GitHub Actions merge-queue dependency check.	upstream-sync-2026-09-18.md
 0eb085876e	C	absent-api	Adds recent commit messages to AI commit-message generation. ZZZ has no `generate_commit_message` or `commit_message_prompt` path.	upstream-sync-2026-10-24.md
 0f009536a0	C	absent-api	Breaks the reference cycle in the text highlight cache; `highlight_cache.rs` and `HighlightCache`/`resolved` plumbing are absent.	upstream-sync-2026-11-29-b.md
@@ -286,6 +288,7 @@ sha	class	reason_code	note	source
 498af674ab	C	absent-api	Yields between filesystem event batches so heavy activity cannot block the background executor. The local watcher is a different architecture (`GlobalWatcher`, `WatcherMode`, `WatchBackend`, per-mode rescan dedup) and dispatches batches from a blocking receive loop, so the upstream `MAX_DISPATCH_BATCH_SIZE` yield inside the flat `FsWatcher` loop has no local anchor.	upstream-sync-2026-11-13.md
 49d01146	C	philosophy	OpenAI 404 retry needs `ProviderRejection`/`is_transient` and native agent `thread.rs`.	upstream-sync-2026-09-04.md
 4a4c8150f0	C	absent-api	Bumps the pinned `tree-sitter` git revision. Local depends on the published `tree-sitter` 0.27.2 instead of the git revision, so the pin it edits has no local counterpart.	upstream-sync-2026-11-20-b.md
+4a587c2f84	C	absent-api	RTL glyph order in `LineLayout::split_at` plus the DirectWrite and web paths; two halves are absent here and the third cannot be compiled on Linux.	upstream-sync-2026-12-07.md
 4a6121bb0f	C	diverged	Rewrites Windows COLR emoji compositing from the GPU shader to the CPU (1484 lines) across `direct_write.rs`, `build.rs`, `directx_renderer.rs`, and `platform.rs`. ZZZ's Windows renderer and shader wiring have diverged, and the host is Linux so the Windows target cannot be validated; unisolatable rewrite.	upstream-sync-2026-11-08.md
 4a7d10473a	C	absent-api	Removes the sandbox prompt timeout. Local has no `crates/sandbox_linux`.	upstream-sync-2026-11-20-c.md
 4a7dfe08d4	C	upstream-infra	Adds the GPUI publishing workflow to upstream CI; same reason as `4310129d93`.	upstream-sync-2026-12-02.md
@@ -342,6 +345,7 @@ sha	class	reason_code	note	source
 55007f518bc1d49e6b3291c5eaa1aabf649b36fd	C	philosophy	Dirty-to-present reporting is tied to Zed's telemetry report.	upstream-sync-2026-10-03-gpui.md
 550ddc9405	C	untriaged	Rejected in this sync; see the report for the section-level rationale.	upstream-sync-2026-07-03.md
 557f85d25e	C	absent-api	Tool-output ownership fix needs the absent `new_label` refactor and the deleted `agent/src/thread.rs`.	upstream-sync-2026-09-24.md
+55ace1b081	C	absent-api	Reorders Anthropic system updates; this tree has no `crates/anthropic`.	upstream-sync-2026-12-07.md
 55fd8046c7	C	diverged	Removes orphaned prompt templates and stale config across 39 paths; 14 do not exist here and the rest conflict file by file.	upstream-sync-2026-12-01.md
 5618f439	C	untriaged	GitHub Actions Wezel runner.	upstream-sync-2026-09-18.md
 56303a3372	C	philosophy	Audio recovery requires broad CPAL lockfile churn and LiveKit collaboration compatibility changes.	upstream-sync-2026-10-09.md
@@ -800,6 +804,7 @@ cdf33ac2	C	upstream-infra	Markdown table autosize needs unused gpui API + lockfi
 cdf3ccd0	C	philosophy	Extension refactor introduces telemetry events.	upstream-sync-2026-08-07.md
 ce6f3af5	C	diverged	SCP/SFTP transport argument model diverges; safe port requires the larger remote rewrite.	upstream-sync-2026-08-07.md
 cebd5fc600	C	absent-api	Retries the POSIX environment probe without stdin. ZZZ's `crates/remote/src/transport/ssh.rs` has neither `environment_posix`, `environment_posix_command`, nor `command_output`, so there is no local probe to retry and no anchor for the fix.	upstream-sync-2026-11-10-b.md
+cebf2de43b	C	absent-api	Needs the `DiffBase` switching the local solo diff does not have, across a `git_panel.rs` that is 8,445 lines here against 20,314 upstream.	upstream-sync-2026-12-07.md
 ced6b5e2cd	C	absent-api	Reworks the `bedrock` provider; `crates/bedrock` and `crates/language_models` are absent.	upstream-sync-2026-11-29.md
 cef06d35	C	unisolatable	Depends on the rejected worktree streaming rewrite.	upstream-sync-2026-08-27.md
 cff4edce	C	untriaged	Nix/Corgi build-source plumbing with no independent ZZZ product behavior.	upstream-sync-2026-09-02.md
