@@ -32,13 +32,15 @@ use crate::direct_manipulation::DirectManipulationHandler;
 use crate::*;
 use gpui::*;
 
-pub(crate) struct WindowsWindow(pub Rc<WindowsWindowInner>);
+pub(crate) struct WindowsWindow {
+    inner: Rc<WindowsWindowInner>,
+}
 
 impl std::ops::Deref for WindowsWindow {
     type Target = WindowsWindowInner;
 
     fn deref(&self) -> &Self::Target {
-        &self.0
+        &self.inner
     }
 }
 
@@ -90,6 +92,8 @@ pub struct WindowsWindowState {
 
 pub(crate) struct WindowsWindowInner {
     hwnd: HWND,
+    platform: Weak<WindowsPlatformInner>,
+    pub(crate) destroyed: Cell<bool>,
     pub(crate) dialog_owner: Rc<crate::dialog::DialogOwner>,
     drop_target_helper: IDropTargetHelper,
     pub(crate) state: WindowsWindowState,
@@ -104,6 +108,7 @@ pub(crate) struct WindowsWindowInner {
     pub(crate) main_receiver: PriorityQueueReceiver<RunnableVariant>,
     pub(crate) platform_window_handle: HWND,
     pub(crate) parent_hwnd: Option<HWND>,
+    windows_build_number: u32,
 }
 
 impl WindowsWindowState {
@@ -248,6 +253,12 @@ impl WindowsWindowState {
 }
 
 impl WindowsWindowInner {
+    pub(crate) fn unregister(&self) {
+        if let Some(platform) = self.platform.upgrade() {
+            platform.unregister_window(self.hwnd);
+        }
+    }
+
     fn new(context: &mut WindowCreateContext, hwnd: HWND, cs: &CREATESTRUCTW) -> Result<Rc<Self>> {
         let state = WindowsWindowState::new(
             hwnd,
@@ -264,6 +275,8 @@ impl WindowsWindowInner {
 
         Ok(Rc::new(Self {
             hwnd,
+            platform: context.platform.clone(),
+            destroyed: Cell::new(false),
             dialog_owner: crate::dialog::DialogOwner::new(hwnd),
             drop_target_helper: context.drop_target_helper.clone(),
             state,
@@ -278,6 +291,7 @@ impl WindowsWindowInner {
             platform_window_handle: context.platform_window_handle,
             system_settings: WindowsSystemSettings::new(),
             parent_hwnd: context.parent_hwnd,
+            windows_build_number: context.windows_build_number,
         }))
     }
 
@@ -404,8 +418,10 @@ struct WindowCreateContext {
     validation_number: usize,
     main_receiver: PriorityQueueReceiver<RunnableVariant>,
     platform_window_handle: HWND,
+    platform: Weak<WindowsPlatformInner>,
     appearance: WindowAppearance,
     disable_direct_composition: bool,
+    windows_build_number: u32,
     directx_devices: DirectXDevices,
     invalidate_devices: Arc<AtomicBool>,
     parent_hwnd: Option<HWND>,
@@ -426,7 +442,9 @@ impl WindowsWindow {
             validation_number,
             main_receiver,
             platform_window_handle,
+            platform,
             disable_direct_composition,
+            windows_build_number,
             directx_devices,
             invalidate_devices,
         } = creation_info;
@@ -509,8 +527,10 @@ impl WindowsWindow {
             validation_number,
             main_receiver,
             platform_window_handle,
+            platform,
             appearance,
             disable_direct_composition,
+            windows_build_number,
             directx_devices,
             invalidate_devices,
             parent_hwnd,
@@ -541,6 +561,9 @@ impl WindowsWindow {
         register_drag_drop(&this)?;
         set_non_rude_hwnd(hwnd, true);
         configure_dwm_dark_mode(hwnd, appearance);
+        if params.kind == WindowKind::PopUp {
+            hide_dwm_border(hwnd, windows_build_number);
+        }
         this.state.border_offset.update(hwnd)?;
         let placement =
             retrieve_window_placement(hwnd, display, params.bounds, &this.state.border_offset)?;
@@ -557,14 +580,14 @@ impl WindowsWindow {
             }));
         }
 
-        Ok(Self(this))
+        Ok(Self { inner: this })
     }
 }
 
 impl rwh::HasWindowHandle for WindowsWindow {
     fn window_handle(&self) -> std::result::Result<rwh::WindowHandle<'_>, rwh::HandleError> {
         let raw = rwh::Win32WindowHandle::new(unsafe {
-            NonZeroIsize::new_unchecked(self.0.hwnd.0 as isize)
+            NonZeroIsize::new_unchecked(self.inner.hwnd.0 as isize)
         })
         .into();
         Ok(unsafe { rwh::WindowHandle::borrow_raw(raw) })
@@ -579,14 +602,23 @@ impl rwh::HasDisplayHandle for WindowsWindow {
 
 impl Drop for WindowsWindow {
     fn drop(&mut self) {
-        self.0.dialog_owner.close();
-        unsafe { ShowWindowAsync(self.0.hwnd, SW_HIDE).ok().log_err() };
+        if self.inner.destroyed.get() {
+            return;
+        }
+        self.inner.unregister();
+        // Hiding the HWND can report deactivation after the GPUI window is gone.
+        self.inner.state.callbacks.active_status_change.take();
+        self.inner.dialog_owner.close();
+        unsafe { ShowWindowAsync(self.inner.hwnd, SW_HIDE).ok().log_err() };
         // clone this `Rc` to prevent early release of the pointer
-        let this = self.0.clone();
-        self.0
+        let this = self.inner.clone();
+        self.inner
             .executor
             .spawn(async move {
                 this.dialog_owner.when_idle().await;
+                if this.destroyed.get() {
+                    return;
+                }
                 let handle = this.hwnd;
                 unsafe {
                     RevokeDragDrop(handle).log_err();
@@ -604,9 +636,9 @@ impl gpui::AccessibilityBridge for WindowsWindow {
         callbacks: gpui::AccessibilityCallbacks,
     ) -> anyhow::Result<()> {
         let action_handler = AccessibilityActionHandler(callbacks.action);
-        let is_focused = unsafe { GetForegroundWindow() } == self.0.hwnd;
+        let is_focused = unsafe { GetForegroundWindow() } == self.inner.hwnd;
         let adapter = accesskit_windows::Adapter::new(
-            accesskit_windows::HWND(self.0.hwnd.0),
+            accesskit_windows::HWND(self.inner.hwnd.0),
             is_focused,
             action_handler,
         );
@@ -690,7 +722,8 @@ impl gpui::TextInputBridge for WindowsWindow {
                 + ((bounds.size.height.as_f32() * scale_factor) as i32 / 2),
         };
 
-        self.0.update_ime_position(self.0.hwnd, caret_position);
+        self.inner
+            .update_ime_position(self.inner.hwnd, caret_position);
     }
 }
 
@@ -702,7 +735,7 @@ impl gpui::InputSource for WindowsWindow {
             GetCursorPos(&mut point)
                 .context("unable to get cursor position")
                 .log_err();
-            ScreenToClient(self.0.hwnd, &mut point).ok().log_err();
+            ScreenToClient(self.inner.hwnd, &mut point).ok().log_err();
             point
         };
         logical_point(point.x as f32, point.y as f32, scale_factor)
@@ -743,11 +776,11 @@ impl gpui::WindowHost for WindowsWindow {
     }
 
     fn resize(&mut self, size: Size<Pixels>) {
-        let hwnd = self.0.hwnd;
+        let hwnd = self.inner.hwnd;
         let bounds = gpui::bounds(self.bounds().origin, size).to_device_pixels(self.scale_factor());
         let rect = calculate_window_rect(bounds, &self.state.border_offset);
 
-        self.0
+        self.inner
             .executor
             .spawn(async move {
                 unsafe {
@@ -780,9 +813,9 @@ impl gpui::WindowHost for WindowsWindow {
     }
 
     fn activate(&self) {
-        let hwnd = self.0.hwnd;
-        let this = self.0.clone();
-        self.0
+        let hwnd = self.inner.hwnd;
+        let this = self.inner.clone();
+        self.inner
             .executor
             .spawn(async move {
                 this.set_window_placement().log_err();
@@ -842,8 +875,8 @@ impl gpui::WindowHost for WindowsWindow {
             return;
         }
 
-        let hwnd = self.0.hwnd;
-        self.0
+        let hwnd = self.inner.hwnd;
+        self.inner
             .executor
             .spawn(async move {
                 let info = FLASHWINFO {
@@ -859,7 +892,7 @@ impl gpui::WindowHost for WindowsWindow {
     }
 
     fn is_active(&self) -> bool {
-        self.0.hwnd == unsafe { GetActiveWindow() }
+        self.inner.hwnd == unsafe { GetActiveWindow() }
     }
 
     fn is_hovered(&self) -> bool {
@@ -871,47 +904,48 @@ impl gpui::WindowHost for WindowsWindow {
     }
 
     fn set_title(&mut self, title: &str) {
-        unsafe { SetWindowTextW(self.0.hwnd, &HSTRING::from(title)) }
+        unsafe { SetWindowTextW(self.inner.hwnd, &HSTRING::from(title)) }
             .inspect_err(|e| log::error!("Set title failed: {e}"))
             .ok();
     }
 
     fn set_background_appearance(&self, background_appearance: WindowBackgroundAppearance) {
         self.state.background_appearance.set(background_appearance);
-        let hwnd = self.0.hwnd;
+        let hwnd = self.inner.hwnd;
+        let build_number = self.inner.windows_build_number;
 
         // using Dwm APIs for Mica and MicaAlt backdrops.
         // others follow the set_window_composition_attribute approach
         match background_appearance {
             WindowBackgroundAppearance::Opaque => {
-                set_window_composition_attribute(hwnd, None, 0);
+                set_window_composition_attribute(hwnd, build_number, None, 0);
             }
             WindowBackgroundAppearance::Transparent => {
-                set_window_composition_attribute(hwnd, None, 2);
+                set_window_composition_attribute(hwnd, build_number, None, 2);
             }
             WindowBackgroundAppearance::Blurred => {
-                set_window_composition_attribute(hwnd, Some((0, 0, 0, 0)), 4);
+                set_window_composition_attribute(hwnd, build_number, Some((0, 0, 0, 0)), 4);
             }
             WindowBackgroundAppearance::MicaBackdrop => {
                 // DWMSBT_MAINWINDOW => MicaBase
-                dwm_set_window_composition_attribute(hwnd, 2);
+                dwm_set_window_composition_attribute(hwnd, build_number, 2);
             }
             WindowBackgroundAppearance::MicaAltBackdrop => {
                 // DWMSBT_TABBEDWINDOW => MicaAlt
-                dwm_set_window_composition_attribute(hwnd, 4);
+                dwm_set_window_composition_attribute(hwnd, build_number, 4);
             }
         }
     }
 
     fn minimize(&self) -> Result<()> {
-        unsafe { ShowWindowAsync(self.0.hwnd, SW_MINIMIZE).ok().log_err() };
+        unsafe { ShowWindowAsync(self.inner.hwnd, SW_MINIMIZE).ok().log_err() };
         Ok(())
     }
 
     fn zoom(&self) -> Result<()> {
         unsafe {
-            if IsWindowVisible(self.0.hwnd).as_bool() {
-                ShowWindowAsync(self.0.hwnd, SW_MAXIMIZE).ok().log_err();
+            if IsWindowVisible(self.inner.hwnd).as_bool() {
+                ShowWindowAsync(self.inner.hwnd, SW_MAXIMIZE).ok().log_err();
             } else if let Some(mut status) = self.state.initial_placement.take() {
                 status.state = WindowOpenState::Maximized;
                 self.state.initial_placement.set(Some(status));
@@ -921,8 +955,8 @@ impl gpui::WindowHost for WindowsWindow {
     }
 
     fn toggle_fullscreen(&self) {
-        if unsafe { IsWindowVisible(self.0.hwnd).as_bool() } {
-            self.0.toggle_fullscreen();
+        if unsafe { IsWindowVisible(self.inner.hwnd).as_bool() } {
+            self.inner.toggle_fullscreen();
         } else if let Some(mut status) = self.state.initial_placement.take() {
             status.state = WindowOpenState::Fullscreen;
             self.state.initial_placement.set(Some(status));
@@ -934,7 +968,7 @@ impl gpui::WindowHost for WindowsWindow {
     }
 
     fn on_active_status_change(&self, callback: Box<dyn FnMut(bool)>) {
-        self.0
+        self.inner
             .state
             .callbacks
             .active_status_change
@@ -942,7 +976,7 @@ impl gpui::WindowHost for WindowsWindow {
     }
 
     fn on_hover_status_change(&self, callback: Box<dyn FnMut(bool)>) {
-        self.0
+        self.inner
             .state
             .callbacks
             .hovered_status_change
@@ -962,7 +996,7 @@ impl gpui::WindowHost for WindowsWindow {
     }
 
     fn on_hit_test_window_control(&self, callback: Box<dyn FnMut() -> Option<WindowControlArea>>) {
-        self.0
+        self.inner
             .state
             .callbacks
             .hit_test_window_control
@@ -974,7 +1008,7 @@ impl gpui::WindowHost for WindowsWindow {
     }
 
     fn on_appearance_changed(&self, callback: Box<dyn FnMut()>) {
-        self.0
+        self.inner
             .state
             .callbacks
             .appearance_changed
@@ -995,8 +1029,8 @@ impl gpui::SystemServices for WindowsWindow {
         let detail_string = detail.map(|detail| detail.to_string());
         let answers = answers.to_vec();
         let dialog = crate::dialog::show_dialog(
-            Some(self.0.dialog_owner.clone()),
-            &self.0.executor,
+            Some(self.inner.dialog_owner.clone()),
+            &self.inner.executor,
             move |handle| {
                 unsafe {
                     let mut config = TASKDIALOGCONFIG::default();
@@ -1059,7 +1093,7 @@ impl gpui::SystemServices for WindowsWindow {
                 }
             },
         );
-        self.0
+        self.inner
             .executor
             .spawn(async move {
                 if let futures::future::Either::Left((result, _)) =
@@ -1121,7 +1155,7 @@ impl PlatformWindow for WindowsWindow {
     /// whether the mouse collides with other elements of GPUI).
 
     fn get_raw_handle(&self) -> HWND {
-        self.0.hwnd
+        self.inner.hwnd
     }
 
     fn capabilities(&self) -> gpui::PlatformCapabilities {
@@ -1618,13 +1652,10 @@ fn retrieve_window_placement(
     Ok(placement)
 }
 
-fn dwm_set_window_composition_attribute(hwnd: HWND, backdrop_type: u32) {
-    let mut version = unsafe { std::mem::zeroed() };
-    let status = unsafe { windows::Wdk::System::SystemServices::RtlGetVersion(&mut version) };
-
+fn dwm_set_window_composition_attribute(hwnd: HWND, windows_build_number: u32, backdrop_type: u32) {
     // DWMWA_SYSTEMBACKDROP_TYPE is available only on version 22621 or later
     // using SetWindowCompositionAttributeType as a fallback
-    if status.is_err() || version.dwBuildNumber < 22621 {
+    if windows_build_number < 22621 {
         return;
     }
 
@@ -1642,11 +1673,32 @@ fn dwm_set_window_composition_attribute(hwnd: HWND, backdrop_type: u32) {
     }
 }
 
-fn set_window_composition_attribute(hwnd: HWND, color: Option<Color>, state: u32) {
-    let mut version = unsafe { std::mem::zeroed() };
-    let status = unsafe { windows::Wdk::System::SystemServices::RtlGetVersion(&mut version) };
+/// Pop-ups are created as overlapped windows, which Windows 11 outlines with its window border.
+fn hide_dwm_border(hwnd: HWND, windows_build_number: u32) {
+    // DWMWA_BORDER_COLOR is available only on Windows 11 (build 22000) or later
+    if windows_build_number < 22000 {
+        return;
+    }
 
-    if status.is_err() || version.dwBuildNumber < 17763 {
+    let color = DWMWA_COLOR_NONE;
+    unsafe {
+        DwmSetWindowAttribute(
+            hwnd,
+            DWMWA_BORDER_COLOR,
+            &color as *const _ as *const _,
+            std::mem::size_of_val(&color) as u32,
+        )
+        .log_err();
+    }
+}
+
+fn set_window_composition_attribute(
+    hwnd: HWND,
+    windows_build_number: u32,
+    color: Option<Color>,
+    state: u32,
+) {
+    if windows_build_number < 17763 {
         return;
     }
 
@@ -1702,84 +1754,8 @@ fn set_non_rude_hwnd(hwnd: HWND, non_rude: bool) {
     }
 }
 
+/// The unit tests live in a `*_tests.rs` file so `check file-size`,
+/// which skips those, does not count them against this file.
 #[cfg(test)]
-mod tests {
-    use super::{ClickState, windows_capabilities};
-    use gpui::{DevicePixels, MouseButton, point};
-    use std::time::Duration;
-
-    #[test]
-    fn capability_matrix_matches_windows_services() {
-        let capabilities = windows_capabilities();
-        assert!(capabilities.text_input);
-        assert!(capabilities.ime_candidate_position);
-        assert!(capabilities.frame_callbacks);
-        assert!(capabilities.system_bell);
-        assert!(capabilities.native_prompt);
-        assert_eq!(
-            capabilities.clipboard,
-            gpui::ClipboardCapabilities::READ_WRITE
-        );
-        assert_eq!(capabilities.accessibility, cfg!(feature = "accessibility"));
-        assert!(windows_window_controls().attention);
-        assert!(!windows_window_controls().move_window);
-        assert!(!windows_window_controls().resize_window);
-        assert!(windows_window_controls().fullscreen);
-        assert!(windows_window_controls().maximize);
-        assert!(windows_window_controls().minimize);
-        assert!(windows_window_controls().window_menu);
-        assert_eq!(
-            capabilities.window_services,
-            gpui::WindowServiceCapabilities::default()
-        );
-    }
-
-    #[test]
-    fn test_double_click_interval() {
-        let state = ClickState::new();
-        assert_eq!(
-            state.update(MouseButton::Left, point(DevicePixels(0), DevicePixels(0))),
-            1
-        );
-        assert_eq!(
-            state.update(MouseButton::Right, point(DevicePixels(0), DevicePixels(0))),
-            1
-        );
-        assert_eq!(
-            state.update(MouseButton::Left, point(DevicePixels(0), DevicePixels(0))),
-            1
-        );
-        assert_eq!(
-            state.update(MouseButton::Left, point(DevicePixels(0), DevicePixels(0))),
-            2
-        );
-        state
-            .last_click
-            .update(|it| it - Duration::from_millis(700));
-        assert_eq!(
-            state.update(MouseButton::Left, point(DevicePixels(0), DevicePixels(0))),
-            1
-        );
-    }
-
-    #[test]
-    fn test_double_click_spatial_tolerance() {
-        let state = ClickState::new();
-        assert_eq!(
-            state.update(MouseButton::Left, point(DevicePixels(-3), DevicePixels(0))),
-            1
-        );
-        assert_eq!(
-            state.update(MouseButton::Left, point(DevicePixels(0), DevicePixels(3))),
-            2
-        );
-        assert_eq!(
-            state.update(MouseButton::Right, point(DevicePixels(3), DevicePixels(2))),
-            1
-        );
-        assert_eq!(
-            state.update(MouseButton::Right, point(DevicePixels(10), DevicePixels(0))),
-            1
-        );
-    }
-}
+#[path = "window_tests.rs"]
+mod tests;

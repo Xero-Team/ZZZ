@@ -25,6 +25,7 @@ mod document_symbols;
 mod editor_settings;
 mod element;
 mod fold;
+mod fold_levels;
 mod folding_ranges;
 mod git;
 mod highlight_matching_bracket;
@@ -288,11 +289,10 @@ pub type RenderDiffHunkControlsFn = Arc<
         &DiffHunkStatus,
         Range<Anchor>,
         bool,
-        Pixels,
         &Entity<Editor>,
         &mut Window,
         &mut App,
-    ) -> AnyElement,
+    ) -> Option<AnyElement>,
 >;
 
 // Uninhabited marker types; each must stay distinct, so `!` cannot substitute.
@@ -361,6 +361,26 @@ enum DisplayDiffHunk {
         status: DiffHunkStatus,
         word_diffs: Vec<Range<MultiBufferOffset>>,
     },
+}
+
+impl DisplayDiffHunk {
+    pub(crate) fn start_row(&self) -> DisplayRow {
+        match self {
+            Self::Folded { display_row } => *display_row,
+            Self::Unfolded {
+                display_row_range, ..
+            } => display_row_range.start,
+        }
+    }
+
+    pub(crate) fn end_row(&self) -> DisplayRow {
+        match self {
+            Self::Folded { display_row } => display_row.next_row(),
+            Self::Unfolded {
+                display_row_range, ..
+            } => display_row_range.end,
+        }
+    }
 }
 
 pub fn init(cx: &mut App) {
@@ -10252,11 +10272,11 @@ impl Editor {
         let mut clipboard_selections = Vec::with_capacity(selections.len());
         {
             let max_point = buffer.max_point();
+            let line_mode = self.selections.line_mode();
             let mut is_first = true;
             let mut prev_selection_was_entire_line = false;
             for selection in &mut selections {
-                let is_entire_line =
-                    (selection.is_empty() && cut_no_selection_line) || self.selections.line_mode();
+                let is_entire_line = (selection.is_empty() && cut_no_selection_line) || line_mode;
                 if is_entire_line {
                     selection.start = Point::new(selection.start.row, 0);
                     if !selection.is_empty() && selection.end.column == 0 {
@@ -10266,22 +10286,47 @@ impl Editor {
                     }
                     selection.goal = SelectionGoal::None;
                 }
+
+                // Determine whether we're cutting the last line of a buffer,
+                // and should expand the selection's start to include the
+                // previous row's newline.
+                // Line mode is skipped because it it would expand the start
+                // back to column zero of the previous row and delete that row's
+                // text too.
+                let cut_preceding_newline = is_entire_line
+                    && !line_mode
+                    && selection.start.row == max_point.row
+                    && selection.start.row > 0;
+
                 if is_first {
                     is_first = false;
                 } else if !prev_selection_was_entire_line {
                     text += "\n";
                 }
                 prev_selection_was_entire_line = is_entire_line;
-                let mut len = 0;
-                for chunk in buffer.text_for_range(selection.start..selection.end) {
+                let clipboard_range = selection.range();
+                let clipboard_start = text.len();
+                for chunk in buffer.text_for_range(clipboard_range.clone()) {
                     text.push_str(chunk);
-                    len += chunk.len();
+                }
+
+                // When dealing with the last line of the buffer, which does not
+                // have a trailing newline, the only way to actually cut a line
+                // is to expand the selection's start to include the previous
+                // row's newline.
+                // Since it doesn't include a trailing newline, we also make
+                // sure to push one.
+                if cut_preceding_newline {
+                    text.push('\n');
+                    let previous_row = selection.start.row - 1;
+                    selection.start =
+                        Point::new(previous_row, buffer.line_len(MultiBufferRow(previous_row)));
                 }
 
                 clipboard_selections.push(ClipboardSelection::for_buffer(
-                    len,
+                    text.len() - clipboard_start,
                     is_entire_line,
-                    selection.range(),
+                    clipboard_range,
                     &buffer,
                     self.project.as_ref(),
                     cx,
@@ -14845,6 +14890,19 @@ impl Editor {
         self.go_to_definition_of_kind(GotoDefinitionKind::Type, true, window, cx)
     }
 
+    fn definition_query_offset(&self, cx: &mut Context<Self>) -> MultiBufferOffset {
+        let snapshot = self.display_snapshot(cx);
+        let selection = self.selections.newest::<MultiBufferOffset>(&snapshot);
+        let head = selection.head();
+        if selection.is_empty() || selection.reversed {
+            return head;
+        }
+        match snapshot.buffer_snapshot().reversed_chars_at(head).next() {
+            Some(last_selected) => head - last_selected.len_utf8(),
+            None => head,
+        }
+    }
+
     fn go_to_definition_of_kind(
         &mut self,
         kind: GotoDefinitionKind,
@@ -14855,10 +14913,7 @@ impl Editor {
         let Some(provider) = self.semantics_provider.clone() else {
             return Task::ready(Ok(Navigated::No));
         };
-        let head = self
-            .selections
-            .newest::<MultiBufferOffset>(&self.display_snapshot(cx))
-            .head();
+        let head = self.definition_query_offset(cx);
         let buffer = self.buffer.read(cx);
         let Some((buffer, head)) = buffer.text_anchor_for_position(head, cx) else {
             return Task::ready(Ok(Navigated::No));
@@ -24667,30 +24722,18 @@ fn render_diff_hunk_controls(
     status: &DiffHunkStatus,
     hunk_range: Range<Anchor>,
     is_created_file: bool,
-    line_height: Pixels,
     editor: &Entity<Editor>,
     _window: &mut Window,
     cx: &mut App,
-) -> AnyElement {
-    h_flex()
-        .h(line_height)
-        .mr_1()
-        .gap_1()
-        .px_0p5()
-        .pb_1()
-        .border_x_1()
-        .border_b_1()
-        .border_color(cx.theme().colors().border_variant)
-        .rounded_b_lg()
-        .bg(cx.theme().colors().editor_background)
-        .gap_1()
-        .block_mouse_except_scroll()
-        .shadow_md()
+) -> Option<AnyElement> {
+    let controls = h_flex()
+        .gap_0p5()
         .child(if status.has_secondary_hunk() {
             Button::new(
                 ("stage", row as u64),
                 tr(cx, "git_ui.project_diff.stage", "Stage"),
             )
+            .size(ButtonSize::Compact)
             .alpha(if status.is_pending() { 0.66 } else { 1.0 })
             .tooltip({
                 let focus_handle = editor.focus_handle(cx);
@@ -24720,6 +24763,7 @@ fn render_diff_hunk_controls(
                 ("unstage", row as u64),
                 tr(cx, "git_ui.project_diff.unstage", "Unstage"),
             )
+            .size(ButtonSize::Compact)
             .alpha(if status.is_pending() { 0.66 } else { 1.0 })
             .tooltip({
                 let focus_handle = editor.focus_handle(cx);
@@ -24750,6 +24794,7 @@ fn render_diff_hunk_controls(
                 ("restore", row as u64),
                 tr(cx, "project_panel.restore_file.restore", "Restore"),
             )
+            .size(ButtonSize::Compact)
             .tooltip({
                 let focus_handle = editor.focus_handle(cx);
                 move |_window, cx| {
@@ -24778,9 +24823,9 @@ fn render_diff_hunk_controls(
             |el| {
                 el.child(
                     IconButton::new(("next-hunk", row as u64), IconName::ArrowDown)
+                        .size(ButtonSize::Compact)
                         .shape(IconButtonShape::Square)
                         .icon_size(IconSize::Small)
-                        // .disabled(!has_multiple_hunks)
                         .tooltip({
                             let focus_handle = editor.focus_handle(cx);
                             move |_window, cx| {
@@ -24814,18 +24859,14 @@ fn render_diff_hunk_controls(
                 )
                 .child(
                     IconButton::new(("prev-hunk", row as u64), IconName::ArrowUp)
+                        .size(ButtonSize::Compact)
                         .shape(IconButtonShape::Square)
                         .icon_size(IconSize::Small)
-                        // .disabled(!has_multiple_hunks)
                         .tooltip({
                             let focus_handle = editor.focus_handle(cx);
                             move |_window, cx| {
                                 Tooltip::for_action_in(
-                                    tr(
-                                        cx,
-                                        "zzz.quick_action_bar.previous_hunk",
-                                        "Previous Hunk",
-                                    ),
+                                    tr(cx, "zzz.quick_action_bar.previous_hunk", "Previous Hunk"),
                                     &GoToPreviousHunk,
                                     &focus_handle,
                                     cx,
@@ -24854,7 +24895,8 @@ fn render_diff_hunk_controls(
                 )
             },
         )
-        .into_any_element()
+        .into_any_element();
+    Some(controls)
 }
 
 pub fn multibuffer_context_lines(cx: &App) -> u32 {

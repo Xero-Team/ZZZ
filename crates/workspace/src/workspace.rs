@@ -5,6 +5,7 @@ pub mod invalid_item_view;
 pub mod item;
 mod modal_layer;
 mod multi_workspace;
+mod multi_workspace_sidebar;
 #[cfg(test)]
 mod multi_workspace_tests;
 mod notification_window_manager;

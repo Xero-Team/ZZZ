@@ -996,10 +996,10 @@ impl WorktreeStore {
                 worktree::Event::DeletedEntry(id) => {
                     cx.emit(WorktreeStoreEvent::WorktreeDeletedEntry(worktree_id, *id))
                 }
-                worktree::Event::Deleted => {
-                    // The worktree root itself has been deleted (for single-file worktrees)
-                    // The worktree will be removed via the observe_release callback
-                }
+                // A deleted single-file worktree is removed through
+                // `observe_release`, and a moved root only changes absolute
+                // paths, which `lsp_store` watches for on its own subscription.
+                worktree::Event::Deleted | worktree::Event::UpdatedRootAbsPath { .. } => {}
                 worktree::Event::UpdatedRootRepoCommonDir { .. } => {
                     cx.emit(WorktreeStoreEvent::WorktreeUpdatedRootRepoCommonDir(
                         worktree_id,

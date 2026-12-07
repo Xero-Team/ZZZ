@@ -741,13 +741,12 @@ fn diff_hunk_controls(
     let thread = thread.clone();
 
     Arc::new(
-        move |row, status, hunk_range, is_created_file, line_height, editor, _, cx| {
+        move |row, status, hunk_range, is_created_file, editor, _, cx| {
             render_diff_hunk_controls(
                 row,
                 status,
                 hunk_range,
                 is_created_file,
-                line_height,
                 &thread,
                 editor,
                 workspace.clone(),
@@ -762,163 +761,157 @@ fn render_diff_hunk_controls(
     _status: &DiffHunkStatus,
     hunk_range: Range<editor::Anchor>,
     is_created_file: bool,
-    line_height: Pixels,
     thread: &Entity<AcpThread>,
     editor: &Entity<Editor>,
     workspace: WeakEntity<Workspace>,
     cx: &mut App,
-) -> AnyElement {
+) -> Option<AnyElement> {
     let editor = editor.clone();
-    // Drop shadows render as a dark halo on transparent windows.
-    let opaque_window =
-        cx.theme().window_background_appearance() == gpui::WindowBackgroundAppearance::Opaque;
 
-    h_flex()
-        .h(line_height)
-        .mr_0p5()
-        .gap_1()
-        .px_0p5()
-        .pb_1()
-        .border_x_1()
-        .border_b_1()
-        .border_color(cx.theme().colors().border)
-        .rounded_b_md()
-        .bg(cx.theme().colors().editor_background)
-        .gap_1()
-        .block_mouse_except_scroll()
-        .when(opaque_window, |this| this.shadow_md())
-        .children(vec![
-            Button::new(
-                ("reject", row as u64),
-                tr(cx, "agent_ui.agent_diff.reject", "Reject"),
-            )
-            .disabled(is_created_file)
-            .key_binding(crate::footer_key_binding(
-                &Reject,
-                &editor.read(cx).focus_handle(cx),
-                cx,
-            ))
-            .on_click({
-                let editor = editor.clone();
-                let thread = thread.clone();
-                move |_event, window, cx| {
-                    editor.update(cx, |editor, cx| {
-                        let snapshot = editor.buffer().read(cx).snapshot(cx);
-                        reject_edits_in_ranges(
-                            editor,
-                            &snapshot,
-                            &thread,
-                            vec![hunk_range.start..hunk_range.start],
-                            workspace.clone(),
-                            window,
-                            cx,
-                        );
-                    })
-                }
-            }),
-            Button::new(
-                ("keep", row as u64),
-                tr(cx, "agent_ui.agent_diff.keep", "Keep"),
-            )
-            .key_binding(crate::footer_key_binding(
-                &Keep,
-                &editor.read(cx).focus_handle(cx),
-                cx,
-            ))
-            .on_click({
-                let editor = editor.clone();
-                let thread = thread.clone();
-                move |_event, window, cx| {
-                    editor.update(cx, |editor, cx| {
-                        let snapshot = editor.buffer().read(cx).snapshot(cx);
-                        keep_edits_in_ranges(
-                            editor,
-                            &snapshot,
-                            &thread,
-                            vec![hunk_range.start..hunk_range.start],
-                            window,
-                            cx,
-                        );
-                    });
-                }
-            }),
-        ])
-        .when(
-            !editor.read(cx).buffer().read(cx).all_diff_hunks_expanded(),
-            |el| {
-                el.child(
-                    IconButton::new(("next-hunk", row as u64), IconName::ArrowDown)
-                        .shape(IconButtonShape::Square)
-                        .icon_size(IconSize::Small)
-                        .tooltip({
-                            let focus_handle = editor.focus_handle(cx);
-                            move |_window, cx| {
-                                Tooltip::for_action_in(
-                                    tr(cx, "agent_ui.agent_diff.next_hunk", "Next Hunk"),
-                                    &GoToHunk,
-                                    &focus_handle,
-                                    cx,
-                                )
-                            }
-                        })
-                        .on_click({
-                            let editor = editor.clone();
-                            move |_event, window, cx| {
-                                editor.update(cx, |editor, cx| {
-                                    let snapshot = editor.snapshot(window, cx);
-                                    let position =
-                                        hunk_range.end.to_point(&snapshot.buffer_snapshot());
-                                    editor.go_to_hunk_before_or_after_position(
-                                        &snapshot,
-                                        position,
-                                        Direction::Next,
-                                        true,
-                                        window,
-                                        cx,
-                                    );
-                                    editor.expand_selected_diff_hunks(cx);
-                                });
-                            }
-                        }),
+    Some(
+        h_flex()
+            .gap_0p5()
+            .children(vec![
+                Button::new(
+                    ("reject", row as u64),
+                    tr(cx, "agent_ui.agent_diff.reject", "Reject"),
                 )
-                .child(
-                    IconButton::new(("prev-hunk", row as u64), IconName::ArrowUp)
-                        .shape(IconButtonShape::Square)
-                        .icon_size(IconSize::Small)
-                        .tooltip({
-                            let focus_handle = editor.focus_handle(cx);
-                            move |_window, cx| {
-                                Tooltip::for_action_in(
-                                    tr(cx, "agent_ui.agent_diff.previous_hunk", "Previous Hunk"),
-                                    &GoToPreviousHunk,
-                                    &focus_handle,
-                                    cx,
-                                )
-                            }
+                .size(ButtonSize::Compact)
+                .disabled(is_created_file)
+                .key_binding(crate::footer_key_binding(
+                    &Reject,
+                    &editor.read(cx).focus_handle(cx),
+                    cx,
+                ))
+                .on_click({
+                    let editor = editor.clone();
+                    let thread = thread.clone();
+                    move |_event, window, cx| {
+                        editor.update(cx, |editor, cx| {
+                            let snapshot = editor.buffer().read(cx).snapshot(cx);
+                            reject_edits_in_ranges(
+                                editor,
+                                &snapshot,
+                                &thread,
+                                vec![hunk_range.start..hunk_range.start],
+                                workspace.clone(),
+                                window,
+                                cx,
+                            );
                         })
-                        .on_click({
-                            let editor = editor.clone();
-                            move |_event, window, cx| {
-                                editor.update(cx, |editor, cx| {
-                                    let snapshot = editor.snapshot(window, cx);
-                                    let point =
-                                        hunk_range.start.to_point(&snapshot.buffer_snapshot());
-                                    editor.go_to_hunk_before_or_after_position(
-                                        &snapshot,
-                                        point,
-                                        Direction::Prev,
-                                        true,
-                                        window,
-                                        cx,
-                                    );
-                                    editor.expand_selected_diff_hunks(cx);
-                                });
-                            }
-                        }),
+                    }
+                }),
+                Button::new(
+                    ("keep", row as u64),
+                    tr(cx, "agent_ui.agent_diff.keep", "Keep"),
                 )
-            },
-        )
-        .into_any_element()
+                .size(ButtonSize::Compact)
+                .key_binding(crate::footer_key_binding(
+                    &Keep,
+                    &editor.read(cx).focus_handle(cx),
+                    cx,
+                ))
+                .on_click({
+                    let editor = editor.clone();
+                    let thread = thread.clone();
+                    move |_event, window, cx| {
+                        editor.update(cx, |editor, cx| {
+                            let snapshot = editor.buffer().read(cx).snapshot(cx);
+                            keep_edits_in_ranges(
+                                editor,
+                                &snapshot,
+                                &thread,
+                                vec![hunk_range.start..hunk_range.start],
+                                window,
+                                cx,
+                            );
+                        });
+                    }
+                }),
+            ])
+            .when(
+                !editor.read(cx).buffer().read(cx).all_diff_hunks_expanded(),
+                |el| {
+                    el.child(
+                        IconButton::new(("next-hunk", row as u64), IconName::ArrowDown)
+                            .size(ButtonSize::Compact)
+                            .shape(IconButtonShape::Square)
+                            .icon_size(IconSize::Small)
+                            .tooltip({
+                                let focus_handle = editor.focus_handle(cx);
+                                move |_window, cx| {
+                                    Tooltip::for_action_in(
+                                        tr(cx, "agent_ui.agent_diff.next_hunk", "Next Hunk"),
+                                        &GoToHunk,
+                                        &focus_handle,
+                                        cx,
+                                    )
+                                }
+                            })
+                            .on_click({
+                                let editor = editor.clone();
+                                move |_event, window, cx| {
+                                    editor.update(cx, |editor, cx| {
+                                        let snapshot = editor.snapshot(window, cx);
+                                        let position =
+                                            hunk_range.end.to_point(&snapshot.buffer_snapshot());
+                                        editor.go_to_hunk_before_or_after_position(
+                                            &snapshot,
+                                            position,
+                                            Direction::Next,
+                                            true,
+                                            window,
+                                            cx,
+                                        );
+                                        editor.expand_selected_diff_hunks(cx);
+                                    });
+                                }
+                            }),
+                    )
+                    .child(
+                        IconButton::new(("prev-hunk", row as u64), IconName::ArrowUp)
+                            .size(ButtonSize::Compact)
+                            .shape(IconButtonShape::Square)
+                            .icon_size(IconSize::Small)
+                            .tooltip({
+                                let focus_handle = editor.focus_handle(cx);
+                                move |_window, cx| {
+                                    Tooltip::for_action_in(
+                                        tr(
+                                            cx,
+                                            "agent_ui.agent_diff.previous_hunk",
+                                            "Previous Hunk",
+                                        ),
+                                        &GoToPreviousHunk,
+                                        &focus_handle,
+                                        cx,
+                                    )
+                                }
+                            })
+                            .on_click({
+                                let editor = editor.clone();
+                                move |_event, window, cx| {
+                                    editor.update(cx, |editor, cx| {
+                                        let snapshot = editor.snapshot(window, cx);
+                                        let point =
+                                            hunk_range.start.to_point(&snapshot.buffer_snapshot());
+                                        editor.go_to_hunk_before_or_after_position(
+                                            &snapshot,
+                                            point,
+                                            Direction::Prev,
+                                            true,
+                                            window,
+                                            cx,
+                                        );
+                                        editor.expand_selected_diff_hunks(cx);
+                                    });
+                                }
+                            }),
+                    )
+                },
+            )
+            .into_any_element(),
+    )
 }
 
 struct AgentDiffAddon;

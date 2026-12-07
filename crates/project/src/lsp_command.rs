@@ -15,8 +15,8 @@ use clock::Global;
 use collections::HashMap;
 use gpui::{App, AsyncApp, Entity, SharedString, Task, prelude::FluentBuilder};
 use language::{
-    Anchor, Bias, Buffer, BufferSnapshot, CachedLspAdapter, CharKind, CharScopeContext,
-    OffsetRangeExt, PointUtf16, ToOffset, ToPointUtf16, Transaction, Unclipped,
+    Anchor, Bias, Buffer, BufferSnapshot, CachedLspAdapter, CharScopeContext, OffsetRangeExt,
+    PointUtf16, ToOffset, ToPointUtf16, Transaction, Unclipped,
     language_settings::{InlayHintKind, LanguageSettings},
     point_from_lsp, point_to_lsp,
     proto::{
@@ -27,9 +27,9 @@ use language::{
 };
 use lsp::{
     AdapterServerCapabilities, CodeActionKind, CodeActionOptions, CodeDescription,
-    CompletionContext, CompletionListItemDefaultsEditRange, CompletionTriggerKind,
-    DocumentHighlightKind, LanguageServer, LanguageServerId, LinkedEditingRangeServerCapabilities,
-    OneOf, RenameOptions, ServerCapabilities,
+    CompletionContext, CompletionTriggerKind, DocumentHighlightKind, LanguageServer,
+    LanguageServerId, LinkedEditingRangeServerCapabilities, OneOf, RenameOptions,
+    ServerCapabilities,
 };
 use serde_json::Value;
 
@@ -2407,6 +2407,7 @@ impl LspCommand for GetCompletions {
             .map(Arc::new);
 
         let mut completion_edits = Vec::new();
+        let mut out_of_range_summary = OutOfRangeCompletionSummary::default();
         buffer.update(&mut cx, |buffer, _cx| {
             let snapshot = buffer.snapshot();
 
@@ -2417,11 +2418,13 @@ impl LspCommand for GetCompletions {
                 let edit = if let Some(completion_text_edit) = lsp_edit {
                     // If the language server provides a range to overwrite, then
                     // check that the range is valid.
-                    let Some(edit) = parse_completion_text_edit(&completion_text_edit, &snapshot)
-                    else {
-                        return false;
-                    };
-                    edit
+                    match parse_completion_text_edit(&completion_text_edit, &snapshot) {
+                        Ok(edit) => edit,
+                        Err(out_of_range) => {
+                            out_of_range_summary.record(out_of_range);
+                            return false;
+                        }
+                    }
                 } else {
                     // If the language server does not provide a range, then infer
                     // the range based on the syntax tree.
@@ -2454,6 +2457,14 @@ impl LspCommand for GetCompletions {
                 true
             });
         });
+
+        if let Some(message) = out_of_range_summary.format_message(
+            unfiltered_completions_count,
+            &language_server_adapter.name(),
+            server_id,
+        ) {
+            log::info!("{message}");
+        }
 
         // If completions were filtered out due to errors that may be transient, mark the result
         // incomplete so that it is re-queried.
@@ -2595,94 +2606,13 @@ impl LspCommand for GetCompletions {
     }
 }
 
-pub struct ParsedCompletionEdit {
-    pub replace_range: Range<Anchor>,
-    pub insert_range: Option<Range<Anchor>>,
-    pub new_text: String,
-}
+mod completion_edit;
 
-pub(crate) fn parse_completion_text_edit(
-    edit: &lsp::CompletionTextEdit,
-    snapshot: &BufferSnapshot,
-) -> Option<ParsedCompletionEdit> {
-    let (replace_range, insert_range, new_text) = match edit {
-        lsp::CompletionTextEdit::Edit(edit) => (edit.range, None, &edit.new_text),
-        lsp::CompletionTextEdit::InsertAndReplace(edit) => {
-            (edit.replace, Some(edit.insert), &edit.new_text)
-        }
-    };
-
-    let replace_range = {
-        let range = range_from_lsp(replace_range);
-        let start = snapshot.clip_point_utf16(range.start, Bias::Left);
-        let end = snapshot.clip_point_utf16(range.end, Bias::Left);
-        if start != range.start.0 || end != range.end.0 {
-            log::info!(
-                "completion out of expected range, start: {start:?}, end: {end:?}, range: {range:?}"
-            );
-            return None;
-        }
-        snapshot.anchor_before(start)..snapshot.anchor_after(end)
-    };
-
-    let insert_range = match insert_range {
-        None => None,
-        Some(insert_range) => {
-            let range = range_from_lsp(insert_range);
-            let start = snapshot.clip_point_utf16(range.start, Bias::Left);
-            let end = snapshot.clip_point_utf16(range.end, Bias::Left);
-            if start != range.start.0 || end != range.end.0 {
-                log::info!("completion (insert) out of expected range");
-                return None;
-            }
-            Some(snapshot.anchor_before(start)..snapshot.anchor_after(end))
-        }
-    };
-
-    Some(ParsedCompletionEdit {
-        insert_range,
-        replace_range,
-        new_text: new_text.clone(),
-    })
-}
-
-fn completion_text_edit(
-    lsp_completion: &lsp::CompletionItem,
-    lsp_defaults: Option<&lsp::CompletionListItemDefaults>,
-) -> Option<lsp::CompletionTextEdit> {
-    lsp_completion.text_edit.clone().or_else(|| {
-        let default_text_edit = lsp_defaults?.edit_range.as_ref()?;
-        let new_text = lsp_completion
-            .text_edit_text
-            .as_ref()
-            .unwrap_or(&lsp_completion.label)
-            .clone();
-        match default_text_edit {
-            CompletionListItemDefaultsEditRange::Range(range) => {
-                Some(lsp::CompletionTextEdit::Edit(lsp::TextEdit {
-                    range: *range,
-                    new_text,
-                }))
-            }
-            CompletionListItemDefaultsEditRange::InsertAndReplace { insert, replace } => Some(
-                lsp::CompletionTextEdit::InsertAndReplace(lsp::InsertReplaceEdit {
-                    new_text,
-                    insert: *insert,
-                    replace: *replace,
-                }),
-            ),
-        }
-    })
-}
-
-fn completion_token_range(snapshot: &BufferSnapshot, offset: usize) -> Range<usize> {
-    let (range, kind) = snapshot.surrounding_word(offset, Some(CharScopeContext::Completion));
-    if kind == Some(CharKind::Word) {
-        range
-    } else {
-        offset..offset
-    }
-}
+pub(crate) use self::completion_edit::OutOfRangeCompletionSummary;
+pub use self::completion_edit::ParsedCompletionEdit;
+pub(crate) use self::completion_edit::completion_text_edit;
+pub(crate) use self::completion_edit::completion_token_range;
+pub(crate) use self::completion_edit::parse_completion_text_edit;
 
 #[async_trait(?Send)]
 impl LspCommand for GetCodeActions {
@@ -5303,3 +5233,7 @@ fn process_full_diagnostics_report(
         }
     }
 }
+
+#[cfg(test)]
+#[path = "lsp_command_tests.rs"]
+mod tests;

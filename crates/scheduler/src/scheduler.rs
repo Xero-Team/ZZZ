@@ -1,6 +1,7 @@
 mod clock;
 mod executor;
 mod test_scheduler;
+mod test_scheduler_config;
 #[cfg(test)]
 mod tests;
 

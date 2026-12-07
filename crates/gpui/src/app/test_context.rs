@@ -306,6 +306,11 @@ impl TestAppContext {
         self.test_platform.opened_url.borrow().clone()
     }
 
+    /// The path that was opened with cx.open_with_system() during this test.
+    pub fn opened_path(&self) -> Option<PathBuf> {
+        self.test_platform.opened_path.borrow().clone()
+    }
+
     /// Simulates the user resizing the window to the new size.
     pub fn simulate_window_resize(&self, window_handle: AnyWindowHandle, size: Size<Pixels>) {
         self.test_window(window_handle).simulate_resize(size);
@@ -1056,52 +1061,5 @@ impl AnyWindowHandle {
 }
 
 #[cfg(test)]
-mod tests {
-    use crate::{PathPromptOptions, TestAppContext};
-    use std::path::PathBuf;
-
-    #[gpui::test]
-    async fn test_simulate_path_prompt_response(cx: &mut TestAppContext) {
-        assert!(!cx.did_prompt_for_paths());
-
-        let receiver = cx.update(|cx| {
-            cx.prompt_for_paths(PathPromptOptions {
-                files: false,
-                directories: true,
-                multiple: true,
-                prompt: None,
-            })
-        });
-        assert!(cx.did_prompt_for_paths());
-
-        let selected = vec![PathBuf::from("/a"), PathBuf::from("/b")];
-        cx.simulate_path_prompt_response({
-            let selected = selected.clone();
-            move |options| {
-                assert!(options.multiple);
-                Some(selected)
-            }
-        });
-        assert!(!cx.did_prompt_for_paths());
-
-        let response = receiver.await.unwrap().unwrap();
-        assert_eq!(response, Some(selected));
-    }
-
-    #[gpui::test]
-    async fn test_simulate_path_prompt_cancellation(cx: &mut TestAppContext) {
-        let receiver = cx.update(|cx| {
-            cx.prompt_for_paths(PathPromptOptions {
-                files: true,
-                directories: false,
-                multiple: false,
-                prompt: None,
-            })
-        });
-
-        cx.simulate_path_prompt_response(|_options| None);
-
-        let response = receiver.await.unwrap().unwrap();
-        assert_eq!(response, None);
-    }
-}
+#[path = "test_context_tests.rs"]
+mod tests;

@@ -37,7 +37,7 @@ use menu::{
     Cancel, Confirm, SelectChild, SelectFirst, SelectLast, SelectNext, SelectParent, SelectPrevious,
 };
 use platform_title_bar::apply_title_bar_insets;
-use project::{AgentId, AgentRegistryStore, AgentServerStore, Event as ProjectEvent, WorktreeId};
+use project::{AgentRegistryStore, AgentServerStore, Event as ProjectEvent, WorktreeId};
 use recent_projects::sidebar_recent_projects::SidebarRecentProjects;
 use remote::{RemoteConnectionOptions, same_remote_connection_identity};
 use ui::utils::platform_title_bar_height;
@@ -71,7 +71,10 @@ use zzz_actions::{CreateWorktree, NewWorktreeBranchTarget, OpenRecent};
 
 use zzz_actions::agents_sidebar::{FocusSidebarFilter, ToggleThreadSwitcher};
 
+use crate::thread_icons::{resolve_agent_icon, split_leading_icon_char};
 use crate::thread_switcher::{ThreadSwitcher, ThreadSwitcherEntry, ThreadSwitcherEvent};
+
+mod thread_icons;
 
 #[cfg(test)]
 mod sidebar_tests;
@@ -213,36 +216,6 @@ impl ThreadEntryWorkspace {
     }
 }
 
-/// If the title begins with a non-letter, non-whitespace character, split that
-/// character out so it can be displayed in place of the default terminal icon.
-fn split_leading_icon_char(
-    title: &SharedString,
-    highlight_positions: &[usize],
-) -> Option<(SharedString, SharedString, Vec<usize>)> {
-    let first_char = title.chars().next()?;
-    if first_char.is_alphabetic() || first_char.is_whitespace() {
-        return None;
-    }
-
-    let trimmed_title = title[first_char.len_utf8()..].trim_start();
-    if trimmed_title.is_empty() {
-        return None;
-    }
-
-    let stripped_len = title.len() - trimmed_title.len();
-    let adjusted_positions = highlight_positions
-        .iter()
-        .filter(|&&position| position >= stripped_len)
-        .map(|&position| position - stripped_len)
-        .collect();
-
-    Some((
-        first_char.to_string().into(),
-        trimmed_title.to_owned().into(),
-        adjusted_positions,
-    ))
-}
-
 #[derive(Clone)]
 struct ThreadEntry {
     metadata: ThreadMetadata,
@@ -301,36 +274,6 @@ enum ListEntry {
     Terminal(TerminalEntry),
 }
 
-#[cfg(test)]
-impl ListEntry {
-    fn session_id(&self) -> Option<&acp::SessionId> {
-        match self {
-            ListEntry::Thread(thread_entry) => thread_entry.metadata.session_id.as_ref(),
-            _ => None,
-        }
-    }
-
-    fn reachable_workspaces<'a>(
-        &'a self,
-        multi_workspace: &'a workspace::MultiWorkspace,
-        cx: &'a App,
-    ) -> Vec<Entity<Workspace>> {
-        match self {
-            ListEntry::Thread(thread) => match &thread.workspace {
-                ThreadEntryWorkspace::Open(ws) => vec![ws.clone()],
-                ThreadEntryWorkspace::Closed { .. } => Vec::new(),
-            },
-            ListEntry::Terminal(terminal) => match &terminal.workspace {
-                ThreadEntryWorkspace::Open(ws) => vec![ws.clone()],
-                ThreadEntryWorkspace::Closed { .. } => Vec::new(),
-            },
-            ListEntry::ProjectHeader { key, .. } => multi_workspace
-                .workspaces_for_project_group(key, cx)
-                .unwrap_or_default(),
-        }
-    }
-}
-
 impl From<ThreadEntry> for ListEntry {
     fn from(thread: ThreadEntry) -> Self {
         ListEntry::Thread(thread)
@@ -386,22 +329,6 @@ fn root_repository_snapshots(
 
 fn workspace_path_list(workspace: &Entity<Workspace>, cx: &App) -> PathList {
     PathList::new(&workspace.read(cx).root_paths(cx))
-}
-
-fn resolve_agent_icon(
-    agent_id: &AgentId,
-    agent_server_store: Option<&Entity<AgentServerStore>>,
-    cx: &App,
-) -> (IconName, Option<SharedString>) {
-    let agent = Agent::from(agent_id.clone());
-    let icon = match agent {
-        Agent::Absent => IconName::Sparkle,
-        Agent::Custom { .. } => IconName::Terminal,
-        _ => IconName::Sparkle,
-    };
-    let icon_from_external_svg =
-        agent_server_store.and_then(|store| store.read(cx).agent_icon(agent_id));
-    (icon, icon_from_external_svg)
 }
 
 fn compute_path_detail_map(groups: &[ProjectGroup]) -> HashMap<PathBuf, usize> {
@@ -994,8 +921,17 @@ impl Sidebar {
                     this.subscribe_to_workspace(workspace, window, cx);
                     this.update_entries(cx);
                 }
-                MultiWorkspaceEvent::WorkspaceRemoved(_)
-                | MultiWorkspaceEvent::ProjectGroupsChanged => {
+                MultiWorkspaceEvent::WorkspaceRemoved(workspace_id) => {
+                    if this
+                        .active_entry
+                        .as_ref()
+                        .is_some_and(|entry| entry.workspace().entity_id() == *workspace_id)
+                    {
+                        this.active_entry = None;
+                    }
+                    this.update_entries(cx);
+                }
+                MultiWorkspaceEvent::ProjectGroupsChanged => {
                     this.update_entries(cx);
                 }
             },
@@ -2183,7 +2119,16 @@ impl Sidebar {
         let open_workspaces = self
             .multi_workspace
             .upgrade()
-            .and_then(|mw| mw.read(cx).workspaces_for_project_group(key, cx))
+            .and_then(|mw| {
+                mw.read(cx)
+                    .workspaces_for_project_group(key, cx)
+                    .map(|workspaces| {
+                        workspaces
+                            .into_iter()
+                            .map(|workspace| workspace.downgrade())
+                            .collect::<Vec<_>>()
+                    })
+            })
             .unwrap_or_default();
 
         if open_workspaces.is_empty() {
@@ -2242,7 +2187,10 @@ impl Sidebar {
         .menu(move |window, cx| {
             let this = this.clone();
             let key = key.clone();
-            let open_workspaces = open_workspaces.clone();
+            let open_workspaces = open_workspaces
+                .iter()
+                .filter_map(WeakEntity::upgrade)
+                .collect::<Vec<_>>();
             let active_workspace = this
                 .read_with(cx, |sidebar, cx| {
                     sidebar
@@ -5942,6 +5890,21 @@ impl WorkspaceSidebar for Sidebar {
 
     fn cycle_thread(&mut self, forward: bool, window: &mut Window, cx: &mut Context<Self>) {
         self.cycle_thread_impl(forward, window, cx);
+    }
+
+    fn import_threads(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        // An open switcher may be previewing another workspace, and its
+        // focus-loss handler would switch back once the modal takes focus,
+        // hiding the modal. Dismiss it first so it restores the original
+        // workspace and focus, then open the modal there.
+        if let Some(thread_switcher) = self.thread_switcher.clone() {
+            thread_switcher.update(cx, |thread_switcher, cx| thread_switcher.dismiss(cx));
+            cx.defer_in(window, |this, window, cx| {
+                this.show_thread_import_modal(window, cx);
+            });
+            return;
+        }
+        self.show_thread_import_modal(window, cx);
     }
 
     fn serialized_state(&self, _cx: &App) -> Option<String> {

@@ -5189,6 +5189,9 @@ impl LspStore {
                     worktree::Event::UpdatedEntries(changes) => {
                         this.update_local_worktree_language_servers(&worktree, changes, cx);
                     }
+                    worktree::Event::UpdatedRootAbsPath { old } => {
+                        this.reopen_buffers_after_root_move(&worktree, old, cx);
+                    }
                     worktree::Event::UpdatedGitRepositories(_)
                     | worktree::Event::DeletedEntry(_)
                     | worktree::Event::Deleted
@@ -5208,6 +5211,53 @@ impl LspStore {
             | WorktreeStoreEvent::WorktreeUpdatedGitRepositories(..)
             | WorktreeStoreEvent::WorktreeDeletedEntry(..)
             | WorktreeStoreEvent::WorktreeUpdatedRootRepoCommonDir(..) => {}
+        }
+    }
+
+    /// Buffers of a moved worktree root keep their worktree-relative paths, so
+    /// no `BufferChangedFilePath` is emitted for them, yet their URIs change.
+    /// Close each one under its old URI and reopen it under the new one.
+    fn reopen_buffers_after_root_move(
+        &mut self,
+        worktree: &Entity<Worktree>,
+        old_root: &SanitizedPath,
+        cx: &mut Context<Self>,
+    ) {
+        let worktree_id = worktree.read(cx).id();
+        let buffers = self
+            .buffer_store
+            .read(cx)
+            .buffers()
+            .filter_map(|buffer| {
+                let file = buffer.read(cx).file()?;
+                (file.worktree_id(cx) == worktree_id).then(|| (buffer, file.path().clone()))
+            })
+            .collect::<Vec<_>>();
+        let Some(local) = self.as_local_mut() else {
+            return;
+        };
+        for (buffer, path) in buffers {
+            if !local
+                .registered_buffers
+                .contains_key(&buffer.read(cx).remote_id())
+            {
+                continue;
+            }
+            let old_abs_path = if path.is_empty() {
+                old_root.as_path().to_path_buf()
+            } else {
+                old_root.as_path().join(path.as_std_path())
+            };
+            let Some(old_uri) = file_path_to_lsp_url(&old_abs_path).log_err() else {
+                continue;
+            };
+            local.unregister_buffer_from_language_servers(&buffer, &old_uri, cx);
+            local.register_buffer_with_language_servers(
+                &buffer,
+                HashSet::default(),
+                LanguageServerStartMode::Automatic,
+                cx,
+            );
         }
     }
 
@@ -11391,40 +11441,41 @@ impl LspStore {
         mut cx: AsyncApp,
     ) -> Result<proto::ResolveCompletionDocumentationResponse> {
         let lsp_completion = serde_json::from_slice(&envelope.payload.lsp_completion)?;
+        let server_id = LanguageServerId(envelope.payload.language_server_id as usize);
 
-        let completion = this
-            .read_with(&cx, |this, cx| {
-                let id = LanguageServerId(envelope.payload.language_server_id as usize);
-                let server = this
-                    .language_server_for_id(id)
-                    .with_context(|| format!("No language server {id}"))?;
+        let (server_name, completion_task) = this.read_with(&cx, |this, cx| {
+            let server = this
+                .language_server_for_id(server_id)
+                .with_context(|| format!("No language server {server_id}"))?;
+            let server_name = server.name();
 
-                let request_timeout = ProjectSettings::get_global(cx)
-                    .global_lsp_settings
-                    .get_request_timeout();
+            let request_timeout = ProjectSettings::get_global(cx)
+                .global_lsp_settings
+                .get_request_timeout();
 
-                anyhow::Ok(cx.background_spawn(async move {
-                    let can_resolve = server
-                        .capabilities()
-                        .completion_provider
-                        .as_ref()
-                        .and_then(|options| options.resolve_provider)
-                        .unwrap_or(false);
-                    if can_resolve {
-                        server
-                            .request::<lsp::request::ResolveCompletionItem>(
-                                lsp_completion,
-                                request_timeout,
-                            )
-                            .await
-                            .into_response()
-                            .context("resolve completion item")
-                    } else {
-                        anyhow::Ok(lsp_completion)
-                    }
-                }))
-            })?
-            .await?;
+            let task = cx.background_spawn(async move {
+                let can_resolve = server
+                    .capabilities()
+                    .completion_provider
+                    .as_ref()
+                    .and_then(|options| options.resolve_provider)
+                    .unwrap_or(false);
+                if can_resolve {
+                    server
+                        .request::<lsp::request::ResolveCompletionItem>(
+                            lsp_completion,
+                            request_timeout,
+                        )
+                        .await
+                        .into_response()
+                        .context("resolve completion item")
+                } else {
+                    anyhow::Ok(lsp_completion)
+                }
+            });
+            anyhow::Ok((server_name, task))
+        })?;
+        let completion = completion_task.await?;
 
         let mut documentation_is_markdown = false;
         let lsp_completion = serde_json::to_string(&completion)?.into_bytes();
@@ -11453,17 +11504,22 @@ impl LspStore {
             })?;
 
             if let Some(text_edit) = completion.text_edit.as_ref() {
-                let edit = parse_completion_text_edit(text_edit, &buffer_snapshot);
+                match parse_completion_text_edit(text_edit, &buffer_snapshot) {
+                    Ok(mut edit) => {
+                        LineEnding::normalize(&mut edit.new_text);
 
-                if let Some(mut edit) = edit {
-                    LineEnding::normalize(&mut edit.new_text);
-
-                    new_text = edit.new_text;
-                    old_replace_start = Some(serialize_anchor(&edit.replace_range.start));
-                    old_replace_end = Some(serialize_anchor(&edit.replace_range.end));
-                    if let Some(insert_range) = edit.insert_range {
-                        old_insert_start = Some(serialize_anchor(&insert_range.start));
-                        old_insert_end = Some(serialize_anchor(&insert_range.end));
+                        new_text = edit.new_text;
+                        old_replace_start = Some(serialize_anchor(&edit.replace_range.start));
+                        old_replace_end = Some(serialize_anchor(&edit.replace_range.end));
+                        if let Some(insert_range) = edit.insert_range {
+                            old_insert_start = Some(serialize_anchor(&insert_range.start));
+                            old_insert_end = Some(serialize_anchor(&insert_range.end));
+                        }
+                    }
+                    Err(out_of_range) => {
+                        log::debug!(
+                            "resolved completion from {server_name} (server {server_id}) out of expected range: {out_of_range}"
+                        );
                     }
                 }
             }
@@ -16278,179 +16334,8 @@ fn extend_formatting_transaction(
     })
 }
 
+/// The unit tests live in a `*_tests.rs` file so `check file-size`,
+/// which skips those, does not count them against this file.
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn lsp_range(start_line: u32, end_line: u32) -> lsp::Range {
-        lsp::Range::new(
-            lsp::Position::new(start_line, 0),
-            lsp::Position::new(end_line, 0),
-        )
-    }
-
-    #[gpui::test]
-    async fn test_fetch_inlay_hints_after_buffer_edit(cx: &mut gpui::TestAppContext) {
-        cx.update(|cx| {
-            let settings_store = settings::SettingsStore::test(cx);
-            cx.set_global(settings_store);
-            release_channel::init(semver::Version::new(0, 0, 0), cx);
-        });
-        let fs = fs::FakeFs::new(cx.executor());
-        fs.insert_tree(
-            util::path!("/the-root"),
-            serde_json::json!({ "main.rs": "fn main() {}" }),
-        )
-        .await;
-        let project = crate::Project::test(fs, [util::path!("/the-root").as_ref()], cx).await;
-        let languages = project.read_with(cx, |project, _| project.languages().clone());
-        languages.add(language::rust_lang());
-        let mut fake_servers = languages.register_fake_lsp(
-            "Rust",
-            language::FakeLspAdapter {
-                capabilities: lsp::ServerCapabilities {
-                    inlay_hint_provider: Some(lsp::OneOf::Left(true)),
-                    ..Default::default()
-                },
-                ..Default::default()
-            },
-        );
-        let (buffer, _lsp_handle) = project
-            .update(cx, |project, cx| {
-                project.open_local_buffer_with_lsp(util::path!("/the-root/main.rs"), cx)
-            })
-            .await
-            .expect("open buffer");
-        let fake_server = fake_servers.next().await.expect("start language server");
-        let server_id = fake_server.server.server_id();
-        cx.run_until_parked();
-
-        let (request_sender, request_receiver) = smol::channel::bounded(1);
-        let (response_sender, response_receiver) = smol::channel::bounded(1);
-        fake_server.set_request_handler::<lsp::request::InlayHintRequest, _, _>(move |_, _| {
-            let request_sender = request_sender.clone();
-            let response_receiver = response_receiver.clone();
-            async move {
-                request_sender.send(()).await?;
-                response_receiver.recv().await?;
-                Ok(Some(vec![lsp::InlayHint {
-                    position: lsp::Position::new(0, 1),
-                    label: lsp::InlayHintLabel::String("hint".to_string()),
-                    kind: Some(lsp::InlayHintKind::TYPE),
-                    text_edits: None,
-                    tooltip: None,
-                    padding_left: None,
-                    padding_right: None,
-                    data: None,
-                }]))
-            }
-        });
-        let lsp_store = project.read_with(cx, |project, _| project.lsp_store());
-        let hints_task = lsp_store.update(cx, |lsp_store, cx| {
-            let snapshot = buffer.read(cx).snapshot();
-            lsp_store.fetch_inlay_hints(
-                None,
-                &buffer,
-                snapshot.anchor_before(0)..snapshot.anchor_after(snapshot.len()),
-                cx,
-            )
-        });
-        request_receiver.recv().await.expect("receive request");
-        buffer.update(cx, |buffer, cx| {
-            buffer.edit([(0..0, "// edited\n")], None, cx);
-        });
-        response_sender.send(()).await.expect("release response");
-
-        let hints_by_server = hints_task.await.expect("fetch hints");
-        let hints = hints_by_server.get(&server_id).expect("server hints");
-        assert_eq!(hints.len(), 1);
-        buffer.read_with(cx, |buffer, _| {
-            let hint = hints.first().expect("hint in inserted text");
-            assert_eq!(hint.position.to_offset(buffer), 1);
-        });
-    }
-
-    #[gpui::test]
-    async fn test_workspace_symbols_keep_single_file_worktree_symbols(
-        cx: &mut gpui::TestAppContext,
-    ) {
-        cx.update(|cx| {
-            let settings_store = settings::SettingsStore::test(cx);
-            cx.set_global(settings_store);
-            release_channel::init(semver::Version::new(0, 0, 0), cx);
-        });
-        let fs = fs::FakeFs::new(cx.executor());
-        fs.insert_tree(
-            util::path!("/the-root"),
-            serde_json::json!({ "main.rs": "fn main() {}" }),
-        )
-        .await;
-        let project = crate::Project::test(fs, [util::path!("/the-root").as_ref()], cx).await;
-        let worktree_id = project.read_with(cx, |project, cx| {
-            project.worktrees(cx).next().unwrap().read(cx).id()
-        });
-
-        // A single-file worktree has an empty project path, so the symbol has no
-        // file name to detect a language from. It must still show up in the
-        // results instead of being dropped.
-        let symbol = CoreSymbol {
-            language_server_name: LanguageServerName("Rust".into()),
-            source_worktree_id: worktree_id,
-            source_language_server_id: LanguageServerId::from_proto(1),
-            path: SymbolLocation::InProject {
-                project_path: ProjectPath {
-                    worktree_id,
-                    path: RelPath::empty_arc(),
-                },
-                vfs_path: vfs::VfsPath::new(
-                    vfs::MountId::new(1),
-                    vfs::ProviderPath::from_byte_components(
-                        vfs::PathEncoding::UnixBytes,
-                        std::iter::empty::<&[u8]>(),
-                    )
-                    .expect("valid provider path"),
-                ),
-            },
-            name: "main".to_string(),
-            kind: lsp::SymbolKind::FUNCTION,
-            range: Range {
-                start: Unclipped(PointUtf16 { row: 0, column: 0 }),
-                end: Unclipped(PointUtf16 { row: 0, column: 2 }),
-            },
-            container_name: None,
-        };
-
-        let mut output = Vec::new();
-        let languages = project.read_with(cx, |project, _| project.languages().clone());
-        populate_labels_for_symbols(vec![symbol], &languages, None, &mut output).await;
-
-        assert_eq!(output.len(), 1);
-        assert_eq!(output[0].name, "main");
-    }
-
-    #[test]
-    fn range_formatting_conflicts_preserve_lsp_insert_boundaries() {
-        assert!(lsp_ranges_conflict(&lsp_range(1, 3), &lsp_range(2, 4),));
-        assert!(!lsp_ranges_conflict(&lsp_range(1, 2), &lsp_range(2, 3),));
-        assert!(lsp_ranges_conflict(&lsp_range(2, 2), &lsp_range(2, 3),));
-        assert!(lsp_ranges_conflict(&lsp_range(2, 2), &lsp_range(2, 2),));
-    }
-
-    #[test]
-    fn should_log_lsp_request_failure_suppresses_known_noise() {
-        let content_modified = "Get diagnostics via rust-analyzer failed: content modified";
-        let cancelled = "Get diagnostics via rust-analyzer failed: server cancelled the request";
-        assert!(is_transient_lsp_request_failure(content_modified));
-        assert!(is_transient_lsp_request_failure(cancelled));
-        assert!(!should_log_lsp_request_failure(content_modified));
-        assert!(!should_log_lsp_request_failure(cancelled));
-
-        assert!(should_log_lsp_request_failure(
-            "Get diagnostics via rust-analyzer failed: server shut down"
-        ));
-        assert!(should_log_lsp_request_failure(
-            "Get diagnostics via rust-analyzer failed: Server reset the connection"
-        ));
-        assert!(should_log_lsp_request_failure("something else entirely"));
-    }
-}
+#[path = "lsp_store_tests.rs"]
+mod tests;

@@ -1,4 +1,4 @@
-use std::{any::Any, fmt::Debug, ops::Not, time::Duration};
+use std::{any::Any, fmt::Debug, ops::Not, sync::Arc, time::Duration};
 use web_time::Instant;
 
 use gpui::{
@@ -13,7 +13,7 @@ use gpui::{
 };
 use gpui_util::ResultExt;
 use smallvec::SmallVec;
-use theme::ActiveTheme as _;
+use theme::{ActiveTheme as _, Theme};
 
 use std::ops::Range;
 
@@ -81,6 +81,7 @@ where
 {
     let element_id = config.id.take().unwrap_or_else(|| caller_location.into());
     let track_color = config.track_color;
+    let theme = config.theme.clone();
     let track_corner_radii = inner_corner_radii(parent_style, window.rem_size());
     let has_border = config.border;
 
@@ -94,6 +95,7 @@ where
     state.update(cx, |state, cx| {
         state.0.update(cx, |state, _cx| {
             state.update_colors(track_color, has_border);
+            state.theme = theme;
             state.track_corner_radii = track_corner_radii;
         })
     });
@@ -373,6 +375,7 @@ pub struct Scrollbars<T: ScrollableHandle = ScrollHandle> {
     visibility: Point<ReservedSpace>,
     style: Option<ScrollbarStyle>,
     track_color: Option<Hsla>,
+    theme: Option<Arc<Theme>>,
     border: bool,
 }
 
@@ -400,6 +403,7 @@ impl Scrollbars {
             visibility: show_along.apply_to(Default::default(), ReservedSpace::Thumb),
             style: None,
             track_color: None,
+            theme: None,
             border: false,
         }
     }
@@ -440,6 +444,7 @@ impl<ScrollHandle: ScrollableHandle> Scrollbars<ScrollHandle> {
             visibility,
             get_visibility,
             track_color,
+            theme,
             border,
             style,
             ..
@@ -451,6 +456,7 @@ impl<ScrollHandle: ScrollableHandle> Scrollbars<ScrollHandle> {
             tracked_entity: tracked_entity_id,
             visibility,
             track_color,
+            theme,
             border,
             get_visibility,
             style,
@@ -470,6 +476,11 @@ impl<ScrollHandle: ScrollableHandle> Scrollbars<ScrollHandle> {
     pub fn with_track_along(mut self, along: ScrollAxes, background_color: Hsla) -> Self {
         self.visibility = along.apply_to(self.visibility, ReservedSpace::Track);
         self.track_color = Some(background_color);
+        self
+    }
+
+    pub fn theme(mut self, theme: Arc<Theme>) -> Self {
+        self.theme = Some(theme);
         self
     }
 
@@ -626,6 +637,7 @@ struct ScrollbarState<T: ScrollableHandle = ScrollHandle> {
     get_visibility: fn(&App) -> ShowScrollbar,
     visibility: Point<ReservedSpace>,
     track_color: Option<TrackColors>,
+    theme: Option<Arc<Theme>>,
     track_corner_radii: Corners<Pixels>,
     show_state: VisibilityState,
     style: ScrollbarStyle,
@@ -657,6 +669,7 @@ impl<T: ScrollableHandle> ScrollbarState<T> {
                 background: color,
                 has_border: config.border,
             }),
+            theme: config.theme,
             track_corner_radii,
             show_behavior,
             get_visibility: config.get_visibility,
@@ -1532,12 +1545,11 @@ impl<T: ScrollableHandle> Element for ScrollbarElement<T> {
 
         let bounds = Bounds::new(self.origin + origin, size);
         window.with_content_mask(Some(ContentMask { bounds }), |window| {
-            let colors = cx.theme().colors();
-
             let capture_phase;
 
             if self.state.read(cx).visible() {
                 let state = self.state.read(cx);
+                let colors = state.theme.as_ref().unwrap_or_else(|| cx.theme()).colors();
                 let thumb_state = &state.thumb_state;
                 let style = state.style;
                 let track_corner_radii = state.track_corner_radii;
@@ -1584,10 +1596,10 @@ impl<T: ScrollableHandle> Element for ScrollbarElement<T> {
                         thumb_color.fade_out(fade);
                     }
 
-                    if let Some((track_bounds, colors)) = track_config {
-                        let has_border = colors.has_border;
+                    if let Some((track_bounds, track_colors)) = track_config {
+                        let has_border = track_colors.has_border;
 
-                        let mut track_color = colors.background;
+                        let mut track_color = track_colors.background;
                         if let Some(fade) = autohide_fade
                             && !has_border
                         {
@@ -1656,7 +1668,7 @@ impl<T: ScrollableHandle> Element for ScrollbarElement<T> {
                                         ..Default::default()
                                     },
                                 },
-                                cx.theme().colors().border_variant.opacity(0.6),
+                                colors.border_variant.opacity(0.6),
                                 BorderStyle::Solid,
                             ));
                         }
@@ -1830,22 +1842,5 @@ fn accessibility_step(desired: Pixels, max_offset: Pixels) -> Pixels {
 }
 
 #[cfg(all(test, feature = "accessibility"))]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn accessibility_step_stays_within_max_offset() {
-        assert_eq!(accessibility_step(px(10.), px(0.5)), px(0.5));
-        assert_eq!(accessibility_step(px(10.), px(100.)), px(10.));
-        assert_eq!(accessibility_step(px(0.1), px(100.)), px(1.));
-    }
-
-    #[test]
-    fn scroll_offsets_must_be_positive_and_finite() {
-        assert!(is_positive_finite(px(0.5)));
-        assert!(!is_positive_finite(px(0.)));
-        assert!(!is_positive_finite(px(-1.)));
-        assert!(!is_positive_finite(px(f32::NAN)));
-        assert!(!is_positive_finite(px(f32::INFINITY)));
-    }
-}
+#[path = "scrollbar_tests.rs"]
+mod tests;

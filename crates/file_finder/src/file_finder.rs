@@ -2165,6 +2165,7 @@ impl PickerDelegate for FileFinderDelegate {
             cx.notify();
             Task::ready(())
         } else {
+            let path_style = self.project.read(cx).path_style(cx);
             let query = parse_file_search_query(raw_query);
             let path = query.path_position.path.clone();
 
@@ -2175,8 +2176,7 @@ impl PickerDelegate for FileFinderDelegate {
                         .await;
                 }
                 maybe!(async move {
-                    let is_absolute_path = path.is_absolute();
-                    let did_resolve_abs_path = is_absolute_path
+                    let did_resolve_abs_path = path_style.is_absolute(&path.to_string_lossy())
                         && this
                             .update_in(cx, |this, window, cx| {
                                 this.delegate

@@ -4697,7 +4697,7 @@ impl GitPanel {
                     ),
             )
             .menu({
-                let git_panel = cx.entity();
+                let git_panel = cx.weak_entity();
                 let has_previous_commit = self.head_commit(cx).is_some();
                 let amend = self.amend_pending();
                 let signoff = self.signoff_enabled;
@@ -4717,7 +4717,7 @@ impl GitPanel {
                                     IconPosition::Start,
                                     Some(Box::new(Amend)),
                                     {
-                                        let git_panel = git_panel.downgrade();
+                                        let git_panel = git_panel.clone();
                                         move |_, cx| {
                                             git_panel
                                                 .update(cx, |git_panel, cx| {
@@ -6358,6 +6358,9 @@ impl GitPanel {
     ) -> impl IntoElement {
         let (is_tree_view, entry_count) = match &self.view_mode {
             GitPanelViewMode::Tree(state) => (true, state.logical_indices.len()),
+            GitPanelViewMode::Flat if self.collapsed_sections.is_empty() => {
+                (false, self.entries.len())
+            }
             GitPanelViewMode::Flat => (false, self.visible_flat_entry_indices().len()),
         };
         let repo = repo.downgrade();
@@ -6386,16 +6389,17 @@ impl GitPanel {
                                 let mut items = Vec::with_capacity(range.end - range.start);
 
                                 let visible_flat_entry_indices =
-                                    matches!(this.view_mode, GitPanelViewMode::Flat)
-                                        .then(|| this.visible_flat_entry_indices());
+                                    (matches!(this.view_mode, GitPanelViewMode::Flat)
+                                        && !this.collapsed_sections.is_empty())
+                                    .then(|| this.visible_flat_entry_indices());
                                 for ix in range.into_iter().filter_map(|ix| match &this.view_mode {
                                     GitPanelViewMode::Tree(state) => {
                                         state.logical_indices.get(ix).copied()
                                     }
-                                    GitPanelViewMode::Flat => visible_flat_entry_indices
-                                        .as_ref()
-                                        .and_then(|indices| indices.get(ix))
-                                        .copied(),
+                                    GitPanelViewMode::Flat => match &visible_flat_entry_indices {
+                                        Some(indices) => indices.get(ix).copied(),
+                                        None => Some(ix),
+                                    },
                                 }) {
                                     match &this.entries.get(ix) {
                                         Some(GitListEntry::Status(entry)) => {

@@ -3475,3 +3475,30 @@ async fn test_auto_fetch(cx: &mut TestAppContext) {
         "should fetch after new interval elapses"
     );
 }
+
+#[gpui::test]
+async fn test_closing_window_with_commit_menu_releases_project(cx: &mut TestAppContext) {
+    init_test(cx);
+
+    let (project, workspace, panel, mut cx) = setup_git_panel_with_changes(
+        cx,
+        json!({".git": {}, "first": "modified\n"}),
+        &[("first", StatusCode::Modified)],
+    )
+    .await;
+
+    workspace.update_in(&mut cx, |workspace, window, cx| {
+        workspace.add_panel(panel.clone(), window, cx);
+        workspace.open_panel::<GitPanel>(window, cx);
+    });
+    // Rendering the panel builds the commit split-button menu, which must not
+    // keep the panel alive once the window closes.
+    cx.update(|window, cx| window.draw(cx).clear());
+
+    let weak_project = project.downgrade();
+    drop((project, workspace, panel));
+    cx.update(|window, _| window.remove_window());
+    cx.run_until_parked();
+
+    assert!(weak_project.upgrade().is_none());
+}
