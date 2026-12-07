@@ -107,6 +107,8 @@ could carry is Windows-only and uncompilable on a Linux host.
   `crates/project/src/lsp_command/completion_edit.rs`,
   `crates/sidebar/src/{sidebar,sidebar_tests}.rs`,
   `crates/editor/src/{editor,fold,fold_levels}.rs`)
+- `3309c5b74a` — check: follow the todo markers the file splits moved
+  (`tooling/xtask/src/tasks/check/todo_baseline.tsv`)
 
 The first two are gate maintenance: three of the hand ports left five files
 unformatted, and `cargo fmt --all -- --check` runs clean afterwards.
@@ -123,6 +125,11 @@ files were still over, so `multi_buffer.rs` filed its position newtypes out as
 as `fold_levels.rs`; `lsp_command.rs` also gained `completion_edit.rs` beside
 `signature_help.rs` for the completion-edit parsing the batch added. The
 baseline file is unchanged.
+
+`3309c5b74a` follows from that split: two `todo(lw)` comments moved into
+`dimension.rs` with the code, and `todo_baseline.tsv` records an exact count per
+file, so `multi_buffer.rs` drops from four to two and `dimension.rs` takes the
+two that moved. No marker was resolved or added.
 
 ## Per-Commit Narrative
 
