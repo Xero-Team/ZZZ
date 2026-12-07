@@ -31420,7 +31420,7 @@ async fn test_diff_hunk_controls_hide_over_cursor(cx: &mut TestAppContext) {
     assert_eq!(left.row(), DisplayRow(0));
     assert!(left.column() > 0, "controls are right-aligned");
 
-    let covered = DisplayPoint::new(DisplayRow(0), (left.column() + right.column()) / 2);
+    let covered = DisplayPoint::new(DisplayRow(0), u32::midpoint(left.column(), right.column()));
     cx.update_editor(|editor, window, cx| {
         editor.change_selections(SelectionEffects::no_scroll(), window, cx, |selections| {
             selections.select_display_ranges([covered..covered]);

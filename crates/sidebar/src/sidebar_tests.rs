@@ -1615,7 +1615,7 @@ async fn test_import_threads_action_cancels_open_thread_switcher(cx: &mut TestAp
         ("Thread A", StubAgentConnection::new()),
         ("Thread B", StubAgentConnection::new()),
     ] {
-        open_thread_with_connection(&panel, connection.clone(), cx);
+        open_thread_with_connection(&panel, connection, cx);
         send_message(&panel, cx);
         cx.run_until_parked();
         let session_id = active_session_id(&panel, cx);
