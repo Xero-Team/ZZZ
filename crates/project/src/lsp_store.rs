@@ -11443,39 +11443,38 @@ impl LspStore {
         let lsp_completion = serde_json::from_slice(&envelope.payload.lsp_completion)?;
         let server_id = LanguageServerId(envelope.payload.language_server_id as usize);
 
-        let (server_name, completion_task) = this
-            .read_with(&cx, |this, cx| {
-                let server = this
-                    .language_server_for_id(server_id)
-                    .with_context(|| format!("No language server {server_id}"))?;
-                let server_name = server.name();
+        let (server_name, completion_task) = this.read_with(&cx, |this, cx| {
+            let server = this
+                .language_server_for_id(server_id)
+                .with_context(|| format!("No language server {server_id}"))?;
+            let server_name = server.name();
 
-                let request_timeout = ProjectSettings::get_global(cx)
-                    .global_lsp_settings
-                    .get_request_timeout();
+            let request_timeout = ProjectSettings::get_global(cx)
+                .global_lsp_settings
+                .get_request_timeout();
 
-                let task = cx.background_spawn(async move {
-                    let can_resolve = server
-                        .capabilities()
-                        .completion_provider
-                        .as_ref()
-                        .and_then(|options| options.resolve_provider)
-                        .unwrap_or(false);
-                    if can_resolve {
-                        server
-                            .request::<lsp::request::ResolveCompletionItem>(
-                                lsp_completion,
-                                request_timeout,
-                            )
-                            .await
-                            .into_response()
-                            .context("resolve completion item")
-                    } else {
-                        anyhow::Ok(lsp_completion)
-                    }
-                });
-                anyhow::Ok((server_name, task))
-            })?;
+            let task = cx.background_spawn(async move {
+                let can_resolve = server
+                    .capabilities()
+                    .completion_provider
+                    .as_ref()
+                    .and_then(|options| options.resolve_provider)
+                    .unwrap_or(false);
+                if can_resolve {
+                    server
+                        .request::<lsp::request::ResolveCompletionItem>(
+                            lsp_completion,
+                            request_timeout,
+                        )
+                        .await
+                        .into_response()
+                        .context("resolve completion item")
+                } else {
+                    anyhow::Ok(lsp_completion)
+                }
+            });
+            anyhow::Ok((server_name, task))
+        })?;
         let completion = completion_task.await?;
 
         let mut documentation_is_markdown = false;

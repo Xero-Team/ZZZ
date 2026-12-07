@@ -5465,7 +5465,9 @@ mod tests {
         summary.record(out_of_range(0));
         summary.record(out_of_range(0));
         assert_eq!(
-            summary.format_message(4, &server_name, LanguageServerId(7)).as_deref(),
+            summary
+                .format_message(4, &server_name, LanguageServerId(7))
+                .as_deref(),
             Some(
                 "skipped 2/4 completions from test-server (server 7) out of expected range: \
                 replace range, start: PointUtf16 { row: 0, column: 0 }, \
