@@ -3218,13 +3218,8 @@ impl Pane {
             .flatten();
 
         let total_items = self.items.len();
-        let has_multibuffer_items = self
-            .items
-            .iter()
-            .any(|item| item.buffer_kind(cx) == ItemBufferKind::Multibuffer);
         let has_items_to_left = ix > 0;
         let has_items_to_right = ix < total_items - 1;
-        let has_clean_items = self.items.iter().any(|item| !item.is_dirty(cx));
         let is_pinned = self.is_tab_pinned(ix);
 
         let pane = cx.entity().downgrade();
@@ -3264,6 +3259,11 @@ impl Pane {
                         close_pinned: false,
                     };
                     if let Some(pane) = pane.upgrade() {
+                        let items = &pane.read(cx).items;
+                        let has_multibuffer_items = items
+                            .iter()
+                            .any(|item| item.buffer_kind(cx) == ItemBufferKind::Multibuffer);
+                        let has_clean_items = items.iter().any(|item| !item.is_dirty(cx));
                         let close = tr(cx, "workspace.pane.close", "Close");
                         let close_others = tr(cx, "workspace.pane.close_others", "Close Others");
                         let close_multibuffers = tr(
