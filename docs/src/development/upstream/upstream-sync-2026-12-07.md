@@ -317,9 +317,10 @@ Narrowest checks, run on this Linux host:
   aborted, ported as B.
 - CONFLICT `git cherry-pick -x -s 524469cb86`, `7030decbf6`, `c11a2c0207`,
   `95da826091`, `971f1868e3` and `0ad6d70f1b`; each aborted, then ported as B.
-- NOT RUN `cargo xtask clippy`, `cargo nextest run --workspace`, and the
-  macOS/Windows runtime checks: this host is Linux. `crates/gpui_windows` is
-  `#![cfg(target_os = "windows")]` and `crates/gpui_apple` is macOS-only, so
+- NOT RUN for this batch `cargo xtask clippy`, `cargo nextest run --workspace`,
+  and the macOS/Windows runtime checks. The lint gate is not host-bound — it
+  was run at the branch tip and passes there (see Verification) — while
+  `crates/gpui_windows` is `#![cfg(target_os = "windows")]` and `crates/gpui_apple` is macOS-only, so
   neither platform crate compiled during this run — which is why `4a587c2f84`
   is a rejection rather than a port.
 - NOT RUN the upstream `git_ui` regression test for 95da826091: it needs
@@ -435,6 +436,10 @@ bump (`9790dd1aee`), one replaces `chrono` in a clock that already moved to
   snapshot (`tooling/xtask/src/tasks/check/unsafe_safety_baseline.tsv`,
   `crates/gpui/api-snapshot.txt`, `crates/gpui_windows/src/{util,platform_tests}.rs`,
   `crates/gpui_apple/src/text_system_tests.rs`)
+- `2bfb945990` — style: rewrap the import block the IME split left over-wrapped
+  (`crates/gpui_windows/src/events.rs`)
+- `754aa8fa92` — test: fix two lints the sync ports introduced
+  (`crates/editor/src/editor_tests.rs`, `crates/sidebar/src/sidebar_tests.rs`)
 
 Every port carries its `Upstream:` trailer; no cherry-pick applied cleanly, so
 all twenty decisions were made against the local tree rather than by keeping
@@ -469,7 +474,7 @@ leaves `events.rs` at 1,524 lines with its ceiling row unchanged.
 lowered the counts in `window.rs`, `platform.rs` and `text_system.rs` without
 lowering their rows — and the `platform_tests.rs` and `text_system_tests.rs`
 files that arrived with no row — had left it red since the earlier batches. The
-rows now match, and six blocks that arrived undocumented carry a `// SAFETY:`
+rows now match, and seven blocks that arrived undocumented carry a `// SAFETY:`
 argument rather than a wider allowance. The `gpui-api` snapshot had gone stale
 across `Window::painted_quads`, `TestApp::opened_path`,
 `TestAppContext::opened_path`, and the `cx` parameter on
@@ -734,7 +739,9 @@ Narrowest checks, run on this Linux host:
 - PASS `cargo xtask check todos`
 - PASS `cargo xtask check` — all 31 repository checks, after `3df451397d`
   repaired the `unsafe-safety` and `gpui-api` gates that no earlier batch ran
-- PASS `cargo fmt --all -- --check`
+- PASS `cargo fmt --all -- --check` after `3221fc3492`; red from `012d87f830`
+  until `2bfb945990` rewrapped the import block that split left behind, and
+  PASS again after it
 - PASS `git diff --check`
 - FAIL then PASS `cargo test -p markdown` when it ran inside
   `cargo test -p markdown -p git_ui -p zzz_actions -p scheduler -p sidebar
@@ -766,8 +773,12 @@ gpui_windows`: the Windows target trips `multiple_unsafe_ops_per_block`
 - CONFLICT `git apply -3` for 70e11fd508 in
   `crates/gpui/src/elements/list.rs` — twelve hunks; reverted with
   `git checkout HEAD --` and rejected as C.
-- NOT RUN `cargo xtask clippy`, `cargo nextest run --workspace`, and the
-  macOS runtime checks: this host is Linux.
+- PASS `cargo xtask clippy` at the branch tip: the workspace pass, the curated
+  `future_not_send` pass, `typos`, `cargo-machete` and `buf` are clean. Its
+  first run failed on two lints the ports introduced in test code, both fixed
+  in `754aa8fa92`
+- NOT RUN `cargo nextest run --workspace` and the macOS runtime checks: this
+  host is Linux.
 - NOT RUN the upstream two-workspace import test for 0b8441ede1: the local
   agent panel has no `insert_test_terminal` helper, so the switcher-dismiss
   path is covered by the single-workspace test.

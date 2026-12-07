@@ -23,7 +23,7 @@ read only the sections the current step needs.
 Override only when the user supplies a value.
 
 ```text
-LAST_REVIEWED_UPSTREAM=ca7fc917fb20e0d292f40d0bcaeb326129972ad6
+LAST_REVIEWED_UPSTREAM=2ef6b6b415f0c2c76484b4b08fd54501533432e0
 LOCAL_BASE_BRANCH=sync/upstream-2026-12-07
 LOCAL_BASE_COMMIT=8c1ce7438f
 UPSTREAM_URL=https://github.com/zed-industries/zed.git
@@ -40,11 +40,12 @@ As of 2026-12-07, local `main` was `28fecf3526`, which did not yet contain the
 `sync/upstream-2026-12-03` branch, so the newest window,
 `docs/src/development/upstream/upstream-sync-2026-12-07.md` on
 `sync/upstream-2026-12-07`, is based on `sync/upstream-2026-12-03` at
-`8c1ce7438f`. It reviews the first twenty of the ninety commits in
-`14f6074079..ee81223d90`, through `ca7fc917fb`, and advances the reviewed
-baseline to `ca7fc917fb`, leaving seventy from `f685a8b364` to `ee81223d90`.
-The live head at query time was `283998a867`; the fetched head was
-`ee81223d90`. The preceding window is `upstream-sync-2026-12-03.md`, which
+`8c1ce7438f`. It reviews forty commits in two batches: the first twenty of
+`14f6074079..ee81223d90` through `ca7fc917fb`, then the first twenty of
+`ca7fc917fb..a0ff17c7fc` through `2ef6b6b415`, and it advances the reviewed
+baseline to `2ef6b6b415`, leaving 53 from `22b21bde6b` through `a0ff17c7fc`.
+The live head at query time was `283998a867`; the batches fetched to
+`ee81223d90` and `a0ff17c7fc`. The preceding window is `upstream-sync-2026-12-03.md`, which
 reviews `5a182ce1a0..0df3247a97`, the first twenty through `14f6074079`.
 Before that, `upstream-sync-2026-12-02.md` reviews `b9424ad2ec..1a3f9de444`,
 the first twenty of twenty-nine through `5a182ce1a0`. The window before

@@ -331,8 +331,10 @@ test_goto_definition_queries_symbol_under_selection` — 1 passed
   reverted after `cargo test --locked -p tab_switcher --lib
 test_open_in_active_pane_lists_multibuffer_and_its_files` showed the local tree
   already behaves correctly.
-- NOT RUN `cargo xtask clippy`, `cargo nextest run --workspace`, and the
-  macOS/Windows runtime checks: this host is Linux, so `gpui_apple` and
+- NOT RUN for this batch `cargo xtask clippy`, `cargo nextest run --workspace`,
+  and the macOS/Windows runtime checks. The lint gate is not host-bound; it was
+  run at the 2026-12-07 branch tip and passes there, and the two lints it
+  caught in this batch's ports are fixed in that tip. `gpui_apple` and
   `gpui_windows` were never compiled, and the pop-up border, Quick Look path,
   Windows absolute-path query and Tailscale SSH behaviour were inspected rather
   than executed.
