@@ -611,8 +611,8 @@ async fn undo_redo_available_for_writable_project(cx: &mut gpui::TestAppContext)
         .panel
         .read_with(&cx.cx, |panel, _| panel.focus_handle.clone());
 
-    cx.cx.update(|window, _cx| {
-        assert!(window.is_action_available_in(&crate::Undo, &focus_handle));
-        assert!(window.is_action_available_in(&crate::Redo, &focus_handle));
+    cx.cx.update(|window, cx| {
+        assert!(window.is_action_available_in(&crate::Undo, &focus_handle, cx));
+        assert!(window.is_action_available_in(&crate::Redo, &focus_handle, cx));
     });
 }
