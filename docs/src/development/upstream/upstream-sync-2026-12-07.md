@@ -340,40 +340,41 @@ Narrowest checks, run on this Linux host:
   2026-12-07T16:20Z
 - Remaining after this batch: 53, from `22b21bde6b` through `a0ff17c7fc`
 
-Eleven commits are ported as B and nine are rejected; none of the twenty
+Thirteen commits are ported as B and seven are rejected; none of the twenty
 applied cleanly, because every file they touch (`editor.rs`, `git_panel.rs`,
 `markdown.rs`, `window/methods.rs`, `list.rs`, `sidebar.rs`) carries a local
-rewrite. Of the rejections, three are Windows-only
-(`cbe8228fc6`, `869f7de07c`, `17f31e432f`), three name a crate or API this tree
-does not have (`445c08aa99`, `0b7235f50f`, `777e652d95`), one is a dependency
+rewrite. Of the rejections, four name a crate or API this tree does not have
+(`445c08aa99`, `0b7235f50f`, `777e652d95`, `cbe8228fc6`), one is a dependency
 bump (`9790dd1aee`), one replaces `chrono` in a clock that already moved to
 `jiff` (`7961eb5d2d`), and one rewrites a list implementation that diverges by
-1,939 lines (`70e11fd508`).
+1,939 lines (`70e11fd508`). The two Windows commits (`869f7de07c`,
+`17f31e432f`) are hand-ported and typechecked against the
+`x86_64-pc-windows-msvc` target.
 
 ## Second Batch Decisions
 
-| Upstream   | Class | Local commit | Disposition                                                                                                                                                                                                                                  |
-| ---------- | ----- | ------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| f685a8b364 | B     | 96dddecb6e   | Cuts the buffer's last, newline-less line. Payload below.                                                                                                                                                                                    |
-| 9790dd1aee | C     | --           | Bumps `taffy` to 0.16.1; `crates/gpui/Cargo.toml` pins `=0.16.0` and nothing local depends on the new surface.                                                                                                                               |
-| 6bf2ec8c2d | B     | 1cdf14e039   | Sets buffer search placeholders once. Payload below.                                                                                                                                                                                         |
-| 777e652d95 | C     | --           | Fixes a leak from accepted inline assists; the local agent UI has no inline assist and no `InlineAssist` entity.                                                                                                                             |
-| 0c0ee2bec5 | B     | 81040c833d   | Weakens the ref picker's workspace handle. Payload below.                                                                                                                                                                                    |
-| 3992a65599 | B     | eebad15abe   | Themes all Markdown styling from the preview theme. Payload below.                                                                                                                                                                           |
-| cb37971dd1 | B     | e367cd750d   | Weakens the git panel's commit-menu handle. Payload below.                                                                                                                                                                                   |
-| eb37372857 | B     | 711c138e68   | Weakens a status toast's self handle. Payload below.                                                                                                                                                                                         |
-| 0b8441ede1 | B     | 796911e70e   | Wires the import-threads action through the sidebar. Payload below.                                                                                                                                                                          |
-| 2b74b9c8a9 | B     | f176c9960c   | Reads flat git panel rows from `entries`. Payload below.                                                                                                                                                                                     |
-| e0c88ef213 | B     | f19ba0651e   | Builds the kernel picker when its menu opens. Payload below.                                                                                                                                                                                 |
-| cbe8228fc6 | C     | --           | Stops persisting the CLI open behavior on Windows; the local `crates/zzz/src/zzz/windows_only_instance.rs` has no `CliResponse::PromptOpenBehavior` to guard.                                                                                |
-| fb729041c3 | B     | 2af5228316   | Fixes the test scheduler's lock-order deadlock. Payload below.                                                                                                                                                                               |
-| 869f7de07c | C     | --           | Reorders native window teardown in `crates/gpui_windows`; `events.rs`, `platform.rs` and `window.rs` diverge by 231, 892 and 683 lines, and the crate is `#![cfg(target_os = "windows")]`, so it neither compiles nor can be exercised here. |
-| 7961eb5d2d | C     | --           | Moves `Clock::utc_now` to `SystemTime`; `crates/scheduler/src/clock.rs` already uses `jiff` (`70424a5ff4`) and `crates/gpui/src/window/a11y/debug.rs` is absent.                                                                             |
-| 70e11fd508 | C     | --           | Rewrites the variable-height list's `SumTree` usage (95 insertions, 130 deletions) over a `list.rs` that diverges by 1,939 lines.                                                                                                            |
-| 17f31e432f | C     | --           | Fixes the Windows caption-button height and restyles a `Divider` the local split button does not paint.                                                                                                                                      |
-| 445c08aa99 | C     | --           | Stores the current extension description in `crates/collab`, which is absent here.                                                                                                                                                           |
-| 0b7235f50f | C     | --           | Allows `/dev/ssh` control in `crates/sandbox/src/macos_seatbelt.rs`; `crates/sandbox` is absent here.                                                                                                                                        |
-| 2ef6b6b415 | B     | b927c18227   | Counts app-level listeners as available actions. Payload below.                                                                                                                                                                              |
+| Upstream   | Class | Local commit | Disposition                                                                                                                                                                                                                 |
+| ---------- | ----- | ------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| f685a8b364 | B     | 96dddecb6e   | Cuts the buffer's last, newline-less line. Payload below.                                                                                                                                                                   |
+| 9790dd1aee | C     | --           | Bumps `taffy` to 0.16.1; `crates/gpui/Cargo.toml` pins `=0.16.0` and nothing local depends on the new surface.                                                                                                              |
+| 6bf2ec8c2d | B     | 1cdf14e039   | Sets buffer search placeholders once. Payload below.                                                                                                                                                                        |
+| 777e652d95 | C     | --           | Fixes a leak from accepted inline assists; the local agent UI has no inline assist and no `InlineAssist` entity.                                                                                                            |
+| 0c0ee2bec5 | B     | 81040c833d   | Weakens the ref picker's workspace handle. Payload below.                                                                                                                                                                   |
+| 3992a65599 | B     | eebad15abe   | Themes all Markdown styling from the preview theme. Payload below.                                                                                                                                                          |
+| cb37971dd1 | B     | e367cd750d   | Weakens the git panel's commit-menu handle. Payload below.                                                                                                                                                                  |
+| eb37372857 | B     | 711c138e68   | Weakens a status toast's self handle. Payload below.                                                                                                                                                                        |
+| 0b8441ede1 | B     | 796911e70e   | Wires the import-threads action through the sidebar. Payload below.                                                                                                                                                         |
+| 2b74b9c8a9 | B     | f176c9960c   | Reads flat git panel rows from `entries`. Payload below.                                                                                                                                                                    |
+| e0c88ef213 | B     | f19ba0651e   | Builds the kernel picker when its menu opens. Payload below.                                                                                                                                                                |
+| cbe8228fc6 | C     | --           | Stops `zzz.exe` answering the first-run open-behavior prompt; this tree has no `CliResponse::PromptOpenBehavior`/`CliRequest::SetOpenBehavior` round-trip and resolves `OpenBehavior::Default` inside the running instance. |
+| fb729041c3 | B     | 2af5228316   | Fixes the test scheduler's lock-order deadlock. Payload below.                                                                                                                                                              |
+| 869f7de07c | B     | c7f14f391c   | GPUI owns Windows window destruction and recovery dispatch. Payload below.                                                                                                                                                  |
+| 7961eb5d2d | C     | --           | Moves `Clock::utc_now` to `SystemTime`; `crates/scheduler/src/clock.rs` already uses `jiff` (`70424a5ff4`) and `crates/gpui/src/window/a11y/debug.rs` is absent.                                                            |
+| 70e11fd508 | C     | --           | Rewrites the variable-height list's `SumTree` usage (95 insertions, 130 deletions) over a `list.rs` that diverges by 1,939 lines.                                                                                           |
+| 17f31e432f | B     | 62c1c2d08e   | Sets the Windows caption row's height outright. Payload below.                                                                                                                                                              |
+| 445c08aa99 | C     | --           | Stores the current extension description in `crates/collab`, which is absent here.                                                                                                                                          |
+| 0b7235f50f | C     | --           | Allows `/dev/ssh` control in `crates/sandbox/src/macos_seatbelt.rs`; `crates/sandbox` is absent here.                                                                                                                       |
+| 2ef6b6b415 | B     | b927c18227   | Counts app-level listeners as available actions. Payload below.                                                                                                                                                             |
 
 ## Second Batch Applied Work
 
@@ -412,6 +413,11 @@ bump (`9790dd1aee`), one replaces `chrono` in a clock that already moved to
 - `b927c18227` — sync: count app-level listeners as available actions from
   2ef6b6b415 (`crates/gpui/src/app.rs`,
   `crates/gpui/src/window/methods.rs`, `crates/project_panel/src/tests/undo.rs`)
+- `c7f14f391c` — sync: order Windows window teardown from 869f7de07c
+  (`crates/gpui_windows/src/{events,platform,window}.rs`,
+  `crates/gpui/examples/on_window_close_quit.rs`)
+- `62c1c2d08e` — sync: give the Windows caption row an explicit height from
+  17f31e432f (`crates/platform_title_bar/src/platforms/platform_windows.rs`)
 - `3221fc3492` — sync: split the files this batch pushed past their ceilings
   (`crates/gpui/src/{window,window_tests,window/action_availability}.rs`,
   `crates/gpui/src/window/methods.rs`,
@@ -423,6 +429,12 @@ bump (`9790dd1aee`), one replaces `chrono` in a clock that already moved to
   `crates/sidebar/src/{sidebar,thread_icons}.rs`,
   `crates/scheduler/src/{scheduler,test_scheduler,test_scheduler_config}.rs`,
   `crates/zzz_actions/src/{lib,lib_tests}.rs`)
+- `012d87f830` — sync: file the Windows IME handling out of events.rs
+  (`crates/gpui_windows/src/{events,ime,gpui_windows}.rs`)
+- `3df451397d` — chore: reconcile the unsafe-safety baseline and the gpui API
+  snapshot (`tooling/xtask/src/tasks/check/unsafe_safety_baseline.tsv`,
+  `crates/gpui/api-snapshot.txt`, `crates/gpui_windows/src/{util,platform_tests}.rs`,
+  `crates/gpui_apple/src/text_system_tests.rs`)
 
 Every port carries its `Upstream:` trailer; no cherry-pick applied cleanly, so
 all twenty decisions were made against the local tree rather than by keeping
@@ -445,6 +457,25 @@ icon helpers to `thread_icons.rs`, and `TestSchedulerConfig` to
 `docs/src/development/gpui-refactor-progress.md` still select their tests. The
 baseline file is unchanged.
 
+`012d87f830` is the same rule applied to the Windows port: `c7f14f391c` pushed
+`crates/gpui_windows/src/events.rs` three lines past its 1,738-line ceiling, so
+the IME handling moved to `crates/gpui_windows/src/ime.rs` — caret tracking,
+composition window placement, the composition-string parsing, and the
+`ImeContext` guard that pairs `ImmGetContext` with `ImmReleaseContext`. That
+leaves `events.rs` at 1,524 lines with its ceiling row unchanged.
+
+`3df451397d` repairs two gates this batch is the first to run. The
+`unsafe-safety` baseline is exact by design, so the test-module splits that
+lowered the counts in `window.rs`, `platform.rs` and `text_system.rs` without
+lowering their rows — and the `platform_tests.rs` and `text_system_tests.rs`
+files that arrived with no row — had left it red since the earlier batches. The
+rows now match, and six blocks that arrived undocumented carry a `// SAFETY:`
+argument rather than a wider allowance. The `gpui-api` snapshot had gone stale
+across `Window::painted_quads`, `TestApp::opened_path`,
+`TestAppContext::opened_path`, and the `cx` parameter on
+`Window::is_action_available_in`, all from ports of earlier batches; it is
+re-blessed here.
+
 ## Second Batch Narrative
 
 ### f685a8b364 — cut the last line of the buffer (B)
@@ -462,8 +493,10 @@ consolidates into `editor.rs`; the test lands in `editor_tests.rs` beside
 
 Rejected: a dependency bump with no independent local behavior. `crates/gpui`'s
 manifest pins `taffy = "=0.16.0"` directly instead of through the workspace, and
-no local layout code calls the API the bump touches. Later upstream commits that
-build on 0.16.1 (`17f31e432f`) are rejected for the same reason.
+no local layout code calls the API the bump touches. `17f31e432f` was rejected
+in the first pass only because it was written against 0.16.1; it is ported above
+because its own fix (an explicit caption-row height) holds on either version, so
+the pin is the single thing still blocking the bump.
 
 ### 6bf2ec8c2d — buffer search placeholders once (B)
 
@@ -567,11 +600,14 @@ Omitted: nothing.
 
 ### cbe8228fc6 — CLI open behavior on Windows (C)
 
-Rejected: the invariant it patches is that the persisted `PromptOpenBehavior`
-must not be overwritten when a folder is opened through `Zed.exe` on Windows.
-The local `crates/zzz/src/zzz/windows_only_instance.rs` has no
-`CliResponse::PromptOpenBehavior` and no persisted setting to guard, so there is
-nothing to make conditional.
+Rejected: the fix stops `zzz.exe` from answering the first-run
+`PromptOpenBehavior` question on the user's behalf and saving that answer to
+settings. This tree has no prompt round-trip to answer: `CliResponse` carries
+`Ping`, `Stdout`, `Stderr` and `Exit` only, `CliRequest` has no
+`SetOpenBehavior`, and `OpenBehavior::Default` is resolved inside the running
+instance against `cli_default_open_behavior` before any window opens. The
+premise, a forwarded request the CLI side has to answer, does not exist here, so
+neither the guard nor its IPC test has a target.
 
 ### fb729041c3 — test scheduler deadlock (B)
 
@@ -583,15 +619,30 @@ spawns 2,000 background tasks.
 
 Omitted: nothing.
 
-### 869f7de07c — Windows window teardown ordering (C)
+### 869f7de07c — Windows window teardown ordering (B)
 
-Rejected: the fix restructures native window destruction across
-`crates/gpui_windows/src/events.rs`, `platform.rs` and `window.rs`, which diverge
-from the upstream parents by 231, 892 and 683 lines. The crate is
-`#![cfg(target_os = "windows")]` and only builds for that target, so a hand port
-touching HWND ownership and the registry lock could not be compiled or exercised
-on this host. An unverified rewrite of a destruction order is worse than leaving
-the Windows path as it is.
+An accepted `WM_CLOSE` left native destruction to `DefWindowProcW`, which
+destroyed the HWND before GPUI removed the window, so GPUI teardown and the vsync
+thread both logged `Invalid window handle` for a handle the platform was still
+publishing.
+
+Retained: `handle_close_msg` runs the close callback itself and answers
+`Some(0)`, leaving `DestroyWindow` to `WindowsWindow::drop`. `unregister` removes
+the HWND from the platform registry synchronously ahead of that destruction and
+replaces the queued `WM_GPUI_CLOSE_ONE_WINDOW` message, which is gone along with
+`close_one_window`; the freed message id is reused for
+`WM_GPUI_FORCE_UPDATE_WINDOW`. A `destroyed` flag covers windows that Win32
+destroys with their owner, so neither `WM_DESTROY` nor the deferred drop destroys
+a handle twice. GPU recovery dispatch moved to the UI thread:
+`handle_gpu_device_lost` no longer walks the registry from the vsync thread, and
+`broadcast_recovery_message` snapshots the registry, drops the lock before
+sending, and skips destroyed handles. `WindowsWindow` became a named-field struct
+so the owner is distinct from the reference-counted callback state. The
+`on_window_close_quit` example initializes `env_logger`.
+
+Omitted: the `Drop` half that also takes a `visibility_change` callback. This
+tree reports visibility from `WM_SHOWWINDOW` by redrawing and has no such
+callback to take.
 
 ### 7961eb5d2d — scheduler clock without chrono (C)
 
@@ -609,12 +660,18 @@ three-way apply produced twelve conflict hunks, and no part of the rewrite
 isolates into a local behavior with a test behind it. `78fde14d12` was rejected
 earlier for the same reason.
 
-### 17f31e432f — Windows caption button height (C)
+### 17f31e432f — Windows caption button height (B)
 
-Rejected: half the change sets `.h(self.button_height)` on the Windows title
-bar, which cannot be compiled on this host; the other half restyles a
-`Divider::vertical()` separator in `crates/ui/src/components/button/split_button.rs`,
-where the local split button paints a plain `div()` and imports no `Divider`.
+Equal `min_h`/`max_h` on an auto-height row stopped giving its children a basis
+for percentage heights in Taffy 0.16.1, so each caption button resolved against
+nothing and the controls row collapsed. The row now sets `h(button_height)`
+outright, which holds on both Taffy versions and stays correct when the pin
+moves.
+
+Omitted: the `crates/ui/src/components/button/split_button.rs` half. Upstream
+replaces `h_full()` with `h_auto().self_stretch()` on a `Divider`; this tree's
+split button draws its separator as a `div().h(relative(0.8))`, never asked for a
+full height, and imports no `Divider`.
 
 ### 445c08aa99 — extension description (C)
 
@@ -670,11 +727,13 @@ Narrowest checks, run on this Linux host:
 - PASS `cargo check --locked -p sidebar -p workspace --tests`
 - PASS `cargo check --locked -p gpui -p markdown -p zzz_actions -p ui --tests
 --features ui/accessibility` after the splits
-- PASS `cargo xtask check file-size` with no findings after `3221fc3492`; the
-  baseline file is unchanged
+- PASS `cargo xtask check file-size` with no findings after `3221fc3492` and
+  again after `012d87f830`; the baseline file is unchanged
 - PASS `cargo xtask check module-layout`
 - PASS `cargo xtask check test-markers`
 - PASS `cargo xtask check todos`
+- PASS `cargo xtask check` — all 31 repository checks, after `3df451397d`
+  repaired the `unsafe-safety` and `gpui-api` gates that no earlier batch ran
 - PASS `cargo fmt --all -- --check`
 - PASS `git diff --check`
 - FAIL then PASS `cargo test -p markdown` when it ran inside
@@ -685,16 +744,30 @@ Narrowest checks, run on this Linux host:
   fire and the cached-sibling assertion fails. Run per crate, as below, the
   test passes; the flag combination is an artifact of the invocation, not of
   this batch.
-- CONFLICT `git apply --check` for 869f7de07c in
-  `crates/gpui_windows/src/{events,platform,window}.rs`; rejected as C rather
-  than hand-ported.
+- PASS `cargo check --locked --target x86_64-pc-windows-msvc -p gpui_windows`
+  with the crate-level `#![cfg(target_os = "windows")]` line temporarily
+  removed. Without that line Cargo builds an empty library for the target, so
+  dropping it is the only way to typecheck the modules on a Linux host; a
+  deliberately mistyped binding in `util.rs` failed the same invocation, which
+  confirms the modules really compile and the pass means something.
+- PASS `cargo check --locked -p gpui --example on_window_close_quit`
+- NOT RUN the `x86_64-pc-windows-msvc` check of `platform_title_bar`: the
+  `tree-sitter` and `tree-sitter-json` build scripts want `lib.exe`, and this
+  host has no MSVC toolchain. The rewritten call reuses the argument shape of the
+  `min_h`/`max_h` calls it replaces — all three are generated by
+  `crates/gpui_macros/src/styles.rs` from the same `BoxStylePrefix` entry, so
+  they take the same type.
+- NOT RUN cross-target `cargo clippy --target x86_64-pc-windows-msvc -p
+gpui_windows`: the Windows target trips `multiple_unsafe_ops_per_block`
+  denials in the untouched `util` crate before `gpui_windows` is reached.
+- NOT RUN any Windows runtime check: no Windows host, so the teardown ordering,
+  the destroyed-handle skip, and the caption-row height are reviewed rather than
+  exercised.
 - CONFLICT `git apply -3` for 70e11fd508 in
   `crates/gpui/src/elements/list.rs` — twelve hunks; reverted with
   `git checkout HEAD --` and rejected as C.
 - NOT RUN `cargo xtask clippy`, `cargo nextest run --workspace`, and the
-  macOS/Windows runtime checks: this host is Linux. `crates/gpui_windows` is
-  `#![cfg(target_os = "windows")]`, which is why 869f7de07c and 17f31e432f are
-  rejections rather than ports.
+  macOS runtime checks: this host is Linux.
 - NOT RUN the upstream two-workspace import test for 0b8441ede1: the local
   agent panel has no `insert_test_terminal` helper, so the switcher-dismiss
   path is covered by the single-workspace test.
