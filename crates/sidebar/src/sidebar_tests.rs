@@ -1578,6 +1578,87 @@ async fn test_background_thread_completion_triggers_notification(cx: &mut TestAp
     );
 }
 
+#[gpui::test]
+async fn test_import_threads_action_opens_import_modal_from_workspace(cx: &mut TestAppContext) {
+    let project = init_test_project_with_agent_panel("/my-project", cx).await;
+    cx.update(|cx| AgentRegistryStore::init_test_global(cx, Vec::new()));
+    let (multi_workspace, cx) =
+        cx.add_window_view(|window, cx| MultiWorkspace::test_new(project.clone(), window, cx));
+    let _sidebar = setup_sidebar(&multi_workspace, cx);
+    let workspace = multi_workspace.read_with(cx, |mw, _cx| mw.workspace().clone());
+
+    workspace.update_in(cx, |workspace, window, cx| {
+        window.focus(&workspace.active_pane().focus_handle(cx), cx);
+    });
+    cx.dispatch_action(zzz_actions::agents_sidebar::ImportThreads);
+    cx.run_until_parked();
+
+    workspace.read_with(cx, |workspace, cx| {
+        assert!(
+            workspace.active_modal::<ThreadImportModal>(cx).is_some(),
+            "ImportThreads should open the thread import modal while focus is in the workspace"
+        );
+    });
+}
+
+#[gpui::test]
+async fn test_import_threads_action_cancels_open_thread_switcher(cx: &mut TestAppContext) {
+    let project = init_test_project_with_agent_panel("/my-project", cx).await;
+    cx.update(|cx| AgentRegistryStore::init_test_global(cx, Vec::new()));
+    let (multi_workspace, cx) =
+        cx.add_window_view(|window, cx| MultiWorkspace::test_new(project.clone(), window, cx));
+    let (sidebar, panel) = setup_sidebar_with_agent_panel(&multi_workspace, cx);
+    let workspace = multi_workspace.read_with(cx, |mw, _cx| mw.workspace().clone());
+
+    // Two threads are the minimum the switcher opens for.
+    for (title, connection) in [
+        ("Thread A", StubAgentConnection::new()),
+        ("Thread B", StubAgentConnection::new()),
+    ] {
+        open_thread_with_connection(&panel, connection.clone(), cx);
+        send_message(&panel, cx);
+        cx.run_until_parked();
+        let session_id = active_session_id(&panel, cx);
+        save_thread_metadata(
+            session_id,
+            Some(title.into()),
+            utc(2024, 1, 1, 0, 0, 0),
+            None,
+            None,
+            &project,
+            cx,
+        );
+    }
+
+    focus_sidebar(&sidebar, cx);
+    sidebar.update_in(cx, |sidebar, window, cx| {
+        sidebar.on_toggle_thread_switcher(&ToggleThreadSwitcher::default(), window, cx);
+    });
+    cx.run_until_parked();
+    sidebar.read_with(cx, |sidebar, _cx| {
+        assert!(
+            sidebar.thread_switcher.is_some(),
+            "switcher should open with two threads"
+        );
+    });
+
+    cx.dispatch_action(zzz_actions::agents_sidebar::ImportThreads);
+    cx.run_until_parked();
+
+    sidebar.read_with(cx, |sidebar, _cx| {
+        assert!(
+            sidebar.thread_switcher.is_none(),
+            "the import action should dismiss the open switcher"
+        );
+    });
+    workspace.read_with(cx, |workspace, cx| {
+        assert!(
+            workspace.active_modal::<ThreadImportModal>(cx).is_some(),
+            "the import modal should open after the switcher closes"
+        );
+    });
+}
+
 fn type_in_search(sidebar: &Entity<Sidebar>, query: &str, cx: &mut gpui::VisualTestContext) {
     sidebar.update_in(cx, |sidebar, window, cx| {
         window.focus(&sidebar.filter_editor.focus_handle(cx), cx);
