@@ -1307,10 +1307,7 @@ impl CompletionsMenu {
             // Snippets do their own first-letter matching logic elsewhere.
             let is_snippet = completion.is_snippet_kind();
             let query = query_for_start(completion.match_start);
-            let query_start_lower = query
-                .chars()
-                .next()
-                .and_then(|c| c.to_lowercase().next());
+            let query_start_lower = query.chars().next().and_then(|c| c.to_lowercase().next());
             let query_start_doesnt_match_split_words = !is_snippet
                 && query_start_lower.is_some_and(|query_char| {
                     !split_words(&string_match.string).any(|word| {

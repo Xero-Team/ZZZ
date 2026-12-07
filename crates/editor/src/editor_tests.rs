@@ -31638,8 +31638,8 @@ async fn controls_overlapping_block_under_sticky_header(
     });
     let fs = FakeFs::new(cx.executor());
     let project = Project::test(fs, [path!("/").as_ref()], cx).await;
-    let (editor, cx) =
-        cx.add_window_view(|window, cx| build_editor_with_project(project, multibuffer, window, cx));
+    let (editor, cx) = cx
+        .add_window_view(|window, cx| build_editor_with_project(project, multibuffer, window, cx));
     let line_height = editor.update_in(cx, |editor, window, cx| {
         editor
             .style(cx)
@@ -31650,9 +31650,7 @@ async fn controls_overlapping_block_under_sticky_header(
 
     let block_row = editor.update_in(cx, |editor, window, cx| {
         editor.set_render_diff_hunk_controls(
-            Arc::new(|_, _, _, _, _, _, _| {
-                Some(div().w(px(50.)).h(px(10.)).into_any_element())
-            }),
+            Arc::new(|_, _, _, _, _, _, _| Some(div().w(px(50.)).h(px(10.)).into_any_element())),
             cx,
         );
         let diff = cx.new(|cx| {

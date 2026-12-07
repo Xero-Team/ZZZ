@@ -877,7 +877,11 @@ fn render_diff_hunk_controls(
                                 let focus_handle = editor.focus_handle(cx);
                                 move |_window, cx| {
                                     Tooltip::for_action_in(
-                                        tr(cx, "agent_ui.agent_diff.previous_hunk", "Previous Hunk"),
+                                        tr(
+                                            cx,
+                                            "agent_ui.agent_diff.previous_hunk",
+                                            "Previous Hunk",
+                                        ),
                                         &GoToPreviousHunk,
                                         &focus_handle,
                                         cx,
