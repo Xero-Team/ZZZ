@@ -211,9 +211,7 @@ mod tests {
         let theme = MermaidTheme::default();
         let svg = render_mermaid(source, &theme).expect("render failed");
         let svg = crate::postprocess::postprocess(&svg, &theme).expect("postprocess failed");
-        let mut options = usvg::Options::default();
-        options.fontdb_mut().load_system_fonts();
-        let tree = usvg::Tree::from_str(&svg, &options).expect("SVG parsing failed");
+        let tree = parse_with_system_fonts(&svg);
 
         assert_eq!(text_font_size(tree.root(), "User"), Some(16.0));
         assert_eq!(text_font_size(tree.root(), "+String name"), Some(16.0));
@@ -242,15 +240,26 @@ mod tests {
         let theme = MermaidTheme::default();
         let svg = render_mermaid(source, &theme).expect("render failed");
         let svg = crate::postprocess::postprocess(&svg, &theme).expect("postprocess failed");
-        let mut options = usvg::Options::default();
-        options.fontdb_mut().load_system_fonts();
-        let tree = usvg::Tree::from_str(&svg, &options).expect("SVG parsing failed");
+        let tree = parse_with_system_fonts(&svg);
 
         assert!(tree.root().has_children(), "got: {svg}");
         assert!(
             text_font_size(tree.root(), "Application").is_some(),
             "got: {svg}"
         );
+    }
+
+    /// Parses like the application does: usvg 0.51 resolves fonts through
+    /// `Resolvers` instead of `Options`, and these tests assert on the text the
+    /// tree keeps, so the system fonts have to be resolvable.
+    fn parse_with_system_fonts(svg: &str) -> usvg::Tree {
+        let fonts = usvg::FontdbResolver::system();
+        let resolvers = usvg::Resolvers {
+            font: &fonts,
+            ..Default::default()
+        };
+        usvg::Tree::from_str(svg, &usvg::Options::default(), &resolvers)
+            .expect("SVG parsing failed")
     }
 
     fn text_font_size(group: &usvg::Group, expected_text: &str) -> Option<f32> {

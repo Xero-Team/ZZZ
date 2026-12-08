@@ -2375,7 +2375,7 @@ fn get_name(string: IDWriteLocalizedStrings, locale: &HSTRING) -> Result<String>
                 &mut exists as _,
             )?
         };
-        anyhow::ensure!(exists.as_bool(), "No localised string for {locale}");
+        anyhow::ensure!(exists.as_bool(), "No localised string for {locale:?}");
     }
 
     let name_length = unsafe { string.GetStringLength(locale_name_index) }? as usize;

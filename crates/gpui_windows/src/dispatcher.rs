@@ -85,7 +85,9 @@ impl WindowsDispatcher {
                 Ok(())
             })
         };
-        ThreadPoolTimer::CreateTimer(&handler, duration.into()).log_err();
+        let ticks = i64::try_from(duration.as_nanos() / 100).unwrap_or(i64::MAX);
+        ThreadPoolTimer::CreateTimer(&handler, windows::Foundation::TimeSpan { duration: ticks })
+            .log_err();
     }
 
     #[inline(always)]

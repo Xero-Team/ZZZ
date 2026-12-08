@@ -541,7 +541,6 @@ fn engine_render(
     target: Target,
 ) -> Result<Raster> {
     let options = usvg::Options {
-        fontdb: fontdb.clone().unwrap_or_default(),
         resources_dir: svg_path.parent().map(Path::to_path_buf),
         // The references were regenerated with the resvg CLI, whose documented
         // invocation passes `--font-family 'Noto Sans'`. Leaving the default
@@ -550,7 +549,22 @@ fn engine_render(
         font_family: "Noto Sans".to_owned(),
         ..usvg::Options::default()
     };
-    let tree = usvg::Tree::from_data(svg, &options).map_err(|error| anyhow::anyhow!(error))?;
+    // usvg 0.51 takes fonts from the resolvers, so the suite's database is
+    // handed over as a resolver instead of an `Options` field. No suite fonts
+    // means an empty database, exactly like the previous default.
+    let fonts = match fontdb {
+        Some(fontdb) => usvg::FontdbResolver::new({
+            let fontdb = fontdb.clone();
+            move || (*fontdb).clone()
+        }),
+        None => usvg::FontdbResolver::default(),
+    };
+    let resolvers = usvg::Resolvers {
+        font: &fonts,
+        ..Default::default()
+    };
+    let tree =
+        usvg::Tree::from_data(svg, &options, &resolvers).map_err(|error| anyhow::anyhow!(error))?;
 
     let tree_size = tree.size();
     let size = match target {

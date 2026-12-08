@@ -1189,6 +1189,14 @@ fn windows_window_controls() -> gpui::WindowControls {
     }
 }
 
+// SAFETY: OLE delivers drop-target callbacks on the thread that registered
+// the drop target, which is the window's UI thread, so the `Rc` below is never
+// touched concurrently. `#[implement]` requires `Send + Sync` because a COM
+// interface can outlive its creating thread.
+unsafe impl Send for WindowsDragDropHandler {}
+// SAFETY: the same thread-affinity argument as the `Send` impl above.
+unsafe impl Sync for WindowsDragDropHandler {}
+
 #[implement(IDropTarget)]
 struct WindowsDragDropHandler(pub Rc<WindowsWindowInner>);
 

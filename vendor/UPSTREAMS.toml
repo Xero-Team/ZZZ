@@ -150,7 +150,10 @@ repository = "https://github.com/helmerapp/scap.git"
 source_ref = "refs/tags/v0.1.0-beta.1"
 revision = "f9a62144bf1011e29ffa6ac1f49e5e0d020ca40a"
 include = ["CHANGELOG.md", "Cargo.toml", "LICENSE", "README.md", "src"]
-patches = ["vendor/patches/scap/0001-zzz-platform-integration.patch"]
+patches = [
+  "vendor/patches/scap/0001-zzz-platform-integration.patch",
+  "vendor/patches/scap/0002-windows-capture-timespan-field.patch",
+]
 
 [[package]]
 name = "trash"
@@ -199,7 +202,7 @@ patches = [
 name = "windows-capture"
 repository = "https://github.com/NiiightmareXD/windows-capture.git"
 source_ref = "refs/heads/main"
-revision = "6ab0086703e83fde0685c07becd7ff04ab004dbb"
+revision = "36d65d2ab74ac0423ff638a74a96615295a5bec9"
 include = ["Cargo.toml", "LICENCE", "README.md", "src"]
 patches = ["vendor/patches/windows-capture/0001-prune-workspace.patch"]
 
@@ -223,7 +226,7 @@ patches = ["vendor/patches/wprcontrol/0001-zzz-local.patch"]
 name = "xim-rs"
 repository = "https://github.com/Riey/xim-rs.git"
 source_ref = "refs/heads/master"
-revision = "f8f99ab38893f61b11b7618eac43d8210e1e5a75"
+revision = "6ac6470c8f303e3681abb9ac000576f28bface0a"
 include = [
     "Cargo.toml",
     "LICENSE",

@@ -1,0 +1,13 @@
+diff --git a/src/capturer/engine/win/mod.rs b/src/capturer/engine/win/mod.rs
+index adab6aa..91c9479 100644
+--- a/src/capturer/engine/win/mod.rs
++++ b/src/capturer/engine/win/mod.rs
+@@ -69,7 +69,7 @@ impl GraphicsCaptureApiHandler for Capturer {
+         frame: &mut WCFrame,
+         _: InternalCaptureControl,
+     ) -> Result<(), Self::Error> {
+-        let elapsed = frame.timestamp()?.Duration - self.start_time.0;
++        let elapsed = frame.timestamp()?.duration - self.start_time.0;
+         let display_time = self
+             .start_time
+             .1

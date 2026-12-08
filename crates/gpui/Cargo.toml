@@ -48,7 +48,7 @@ path = "src/gpui.rs"
 [dependencies]
 anyhow.workspace = true
 accesskit = { workspace = true, optional = true }
-async-task = "4.7"
+async-task = "4.8"
 backtrace = { workspace = true, optional = true }
 bitflags = { workspace = true, optional = true }
 
@@ -78,13 +78,13 @@ raw-window-handle = "0.6"
 regex.workspace = true
 refineable.workspace = true
 scheduler.workspace = true
-resvg = { version = "0.50.0", default-features = false, features = [
+resvg = { version = "0.51.0", default-features = false, features = [
     "text",
     "system-fonts",
     "memmap-fonts",
     "raster-images"
 ] }
-usvg = { version = "0.50.0", default-features = false }
+usvg = { version = "0.51.0", default-features = false }
 skrifa.workspace = true
 util_macros.workspace = true
 schemars.workspace = true
@@ -97,7 +97,7 @@ async-channel.workspace = true
 stacksafe = { workspace = true, optional = true }
 strum.workspace = true
 sum_tree.workspace = true
-taffy = "=0.16.0"
+taffy = "=0.16.1"
 thiserror.workspace = true
 unicode-segmentation.workspace = true
 gpui_util.workspace = true
@@ -131,7 +131,7 @@ scap = { workspace = true, optional = true }
 
 
 [target.'cfg(target_os = "windows")'.dependencies]
-windows = { version = "0.62", features = ["Win32_Foundation", "Win32_System_Power"] }
+windows = { version = "0.101", features = ["Win32_Foundation", "Win32_System_Power"] }
 
 
 [dev-dependencies]

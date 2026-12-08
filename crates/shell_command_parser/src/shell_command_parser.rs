@@ -85,7 +85,7 @@ pub fn extract_terminal_command_prefix(command: &str) -> Option<TerminalCommandP
 
     let start = display_start?;
     let end = display_end?;
-    let display = slice_by_char_indices(command, start, end)?.to_owned();
+    let display = command.get(start..end)?.to_owned();
 
     Some(TerminalCommandPrefix {
         normalized: normalized_tokens.join(" "),
@@ -132,29 +132,11 @@ fn first_simple_command(program: &ast::Program) -> Option<&ast::SimpleCommand> {
 
 fn update_display_bounds(start: &mut Option<usize>, end: &mut Option<usize>, word: &ast::Word) {
     if let Some(location) = word.location() {
-        let word_start = location.start.index;
-        let word_end = location.end.index;
+        let word_start = location.start.byte_offset;
+        let word_end = location.end.byte_offset;
         *start = Some(start.map_or(word_start, |current| current.min(word_start)));
         *end = Some(end.map_or(word_end, |current| current.max(word_end)));
     }
-}
-
-fn slice_by_char_indices(text: &str, start_char: usize, end_char: usize) -> Option<&str> {
-    if start_char > end_char {
-        return None;
-    }
-
-    let mut offsets = text
-        .char_indices()
-        .map(|(byte_index, _)| byte_index)
-        .chain(std::iter::once(text.len()));
-    let start_byte = offsets.nth(start_char)?;
-    let end_byte = if end_char == start_char {
-        start_byte
-    } else {
-        offsets.nth(end_char - start_char - 1)?
-    };
-    text.get(start_byte..end_byte)
 }
 
 enum NormalizedAssignment {
@@ -253,10 +235,6 @@ fn command_validation(command: &ast::Command) -> TerminalProgramValidation {
         ast::Command::Function(function_definition) => {
             function_body_validation(&function_definition.body)
         }
-        ast::Command::ExtendedTest(test_expr, redirect_list) => combine_validations(
-            std::iter::once(extended_test_expr_validation(test_expr))
-                .chain(redirect_list.iter().map(redirect_list_validation)),
-        ),
     }
 }
 
@@ -423,6 +401,9 @@ fn compound_command_validation(
         ast::CompoundCommand::ArithmeticForClause(_) => TerminalProgramValidation::Unsafe,
         ast::CompoundCommand::Arithmetic(_) => TerminalProgramValidation::Unsafe,
         ast::CompoundCommand::Coprocess(_) => TerminalProgramValidation::Unsafe,
+        ast::CompoundCommand::ExtendedTest(extended_test) => {
+            extended_test_expr_validation(extended_test)
+        }
     }
 }
 
@@ -559,14 +540,6 @@ fn extract_commands_from_command(command: &ast::Command, commands: &mut Vec<Stri
         }
         ast::Command::Function(func_def) => {
             extract_commands_from_function_body(&func_def.body, commands)?;
-        }
-        ast::Command::ExtendedTest(test_expr, redirect_list) => {
-            extract_commands_from_extended_test_expr(test_expr, commands)?;
-            if let Some(redirect_list) = redirect_list {
-                for redirect in &redirect_list.0 {
-                    extract_commands_from_io_redirect(redirect, commands)?;
-                }
-            }
         }
     }
     Some(())
@@ -1059,6 +1032,11 @@ fn extract_commands_from_compound_command(
         ast::CompoundCommand::Coprocess(coprocess) => {
             let body_start = commands.len();
             extract_commands_from_command(&coprocess.body, commands)?;
+            Some(body_start)
+        }
+        ast::CompoundCommand::ExtendedTest(extended_test) => {
+            let body_start = commands.len();
+            extract_commands_from_extended_test_expr(extended_test, commands)?;
             Some(body_start)
         }
     }

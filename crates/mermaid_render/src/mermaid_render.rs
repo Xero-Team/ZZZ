@@ -198,16 +198,19 @@ mod tests {
         let svg = render_to_svg(&source, &MermaidTheme::default())
             .expect("mermaid diagram should render to SVG");
 
-        let mut db = usvg::fontdb::Database::new();
-        db.load_font_data(IBM_PLEX_REGULAR.to_vec());
-        db.load_font_data(IBM_PLEX_SEMIBOLD.to_vec());
-        db.set_sans_serif_family("IBM Plex Sans");
-        let options = usvg::Options {
-            fontdb: std::sync::Arc::new(db),
+        let fonts = usvg::FontdbResolver::new(|| {
+            let mut db = usvg::fontdb::Database::new();
+            db.load_font_data(IBM_PLEX_REGULAR.to_vec());
+            db.load_font_data(IBM_PLEX_SEMIBOLD.to_vec());
+            db.set_sans_serif_family("IBM Plex Sans");
+            db
+        });
+        let resolvers = usvg::Resolvers {
+            font: &fonts,
             ..Default::default()
         };
 
-        usvg::Tree::from_data(svg.as_bytes(), &options)
+        usvg::Tree::from_data(svg.as_bytes(), &usvg::Options::default(), &resolvers)
             .expect("rasterizing mermaid text should not panic");
     }
 

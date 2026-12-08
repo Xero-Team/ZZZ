@@ -1122,7 +1122,7 @@ fn render_svg_glyph(
             height: line_height,
         },
     )?;
-    let tree = usvg::Tree::from_data(&document, &usvg::Options::default())
+    let tree = usvg::Tree::from_data(&document, &usvg::Options::default(), &Default::default())
         .context("failed to parse OpenType-SVG glyph document")?;
     let scale = pixel_size / f32::from(metrics.units_per_em);
     let width = (advance_width * scale).ceil() as u32;

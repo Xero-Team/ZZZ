@@ -133,6 +133,14 @@ enum GestureKind {
     Pinch,
 }
 
+// SAFETY: Direct Manipulation invokes these callbacks on the thread that
+// created the viewport, which is the window's UI thread, so the `Rc`/`Cell`
+// state below is never touched concurrently. `#[implement]` requires
+// `Send + Sync` because a COM interface can outlive its creating thread.
+unsafe impl Send for DirectManipulationEventHandler {}
+// SAFETY: the same thread-affinity argument as the `Send` impl above.
+unsafe impl Sync for DirectManipulationEventHandler {}
+
 #[windows_core::implement(IDirectManipulationViewportEventHandler)]
 struct DirectManipulationEventHandler {
     window: HWND,
