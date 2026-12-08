@@ -874,25 +874,28 @@ render 根」。
 
 ## 验证（接线） {#modal-focus-trap-wiring-verify}
 
-| 命令                                                                                     | 结果                                      |
-| ---------------------------------------------------------------------------------------- | ----------------------------------------- |
-| `cargo test -p ui --test focus_trap`                                                     | `PASS`——`5 passed`（含新增的根节点用例）  |
-| `cargo test -p ui`                                                                       | `PASS`——`79 + 5 + 2 + 41 passed`          |
-| `cargo test -p agent_ui -p keymap_editor -p recent_projects -p database_ui`              | `PASS`——`326 / 47 / 39 / 33 passed`       |
-| `cargo test -p gpui --lib --features accessibility`                                      | `PASS`——`340 passed, 1 ignored`           |
-| `cargo test -p ui --features accessibility`                                              | `PASS`——`82 + 5 + 5 + 2 + 41 passed`      |
-| `cargo fmt -p agent_ui -p keymap_editor -p recent_projects -p database_ui -p ui --check` | `PASS`                                    |
-| `cargo xtask check all`                                                                  | `PASS`——`all 31 repository checks passed` |
-| `cargo clippy --all-targets`（本次触碰的五个 crate）                                     | `PASS`——仅 `gpui_linux` 一条既有告警      |
-| `cargo xtask clippy`（工作区）                                                           | `NOT RUN`——见下                           |
+| 命令                                                                                     | 结果                                     |
+| ---------------------------------------------------------------------------------------- | ---------------------------------------- |
+| `cargo test -p ui --test focus_trap`                                                     | `PASS`——`5 passed`（含新增的根节点用例） |
+| `cargo test -p ui`                                                                       | `PASS`——`79 + 5 + 2 + 41 passed`         |
+| `cargo test -p agent_ui -p keymap_editor -p recent_projects -p database_ui`              | `PASS`——`326 / 47 / 39 / 33 passed`      |
+| `cargo test -p gpui --lib --features accessibility`                                      | `PASS`——`340 passed, 1 ignored`          |
+| `cargo test -p ui --features accessibility`                                              | `PASS`——`82 + 5 + 5 + 2 + 41 passed`     |
+| `cargo fmt -p agent_ui -p keymap_editor -p recent_projects -p database_ui -p ui --check` | `PASS`                                   |
+| `cargo xtask check all`                                                                  | `PASS`（接线提交时）——目前见下           |
+| `cargo clippy --all-targets`（本次触碰的五个 crate）                                     | `PASS`——仅 `gpui_linux` 一条既有告警     |
+| `cargo xtask clippy`（工作区）                                                           | `PASS`                                   |
 
-工作区级 `cargo xtask clippy` **没有跑通**，原因不在本次改动：执行时工作树里的
-`crates/settings_ui`（`components.rs`、`input_field.rs`、`settings_ui.rs` 与未跟踪的
-`list_field.rs`、`map_field.rs`、`renderers.rs`）正被另一处改动修改，`cargo check
--p settings_ui` 与 clippy 都在那里失败（先后观察到 `ElementId` 转换、`Switch` 未导
-入、`renderers.rs` 的 `redundant_clone`、`settings_ui_tests.rs` 的一处类型不匹配）。
-那些文件没进本次提交，也没有被本次改动触碰；`settings_ui` 落定后需要重跑一次工作区
-clippy，才能把这行改回 `PASS`。
+工作区级 `cargo xtask clippy` 在接线提交时没有跑通，原因是同一棵工作树里的
+`crates/settings_ui` 正被另一处改动修改、编译不过；那些文件不属于本次工作。该改动后来
+以 `d470808191` 落地、工作树变干净后复跑，clippy 只剩本次自己引入的一条
+`useless conversion to the same type: gpui::AnyWindowHandle`（`editor_tests.rs` 里新建
+测试的 `let window: AnyWindowHandle = (*host).into()`），改成 `*host` 后通过。
+
+`cargo xtask check all` 当前仍是红的，但三处失败全部指向 `d470808191` 带进来的
+`crates/settings_ui/src/renderers.rs`：一个 unfinished-work 标记、834 行超过 800 行的
+默认上限、以及一处没有 `// reason:` 的 panic 调用。本次接线的文件没有被任何一项门禁
+点名（`check file-size` 与 `check todos` 对两个 `*_tests.rs` 无输出）。
 
 证据在 `.tmp/gpui-kit-adoption/focus-trap-wiring/`。**未做**的是这七个真实视图的端到端
 Tab 走查。已覆盖的是 `ui::Modal` 层面的陷阱语义与「根节点 / body」的差别，加上逐点位

@@ -47533,7 +47533,7 @@ async fn test_focus_trap_root_contains_a_focused_editor(cx: &mut TestAppContext)
         let editor = cx.new(|cx| Editor::single_line(window, cx));
         TrapHost { focus, editor }
     });
-    let window: gpui::AnyWindowHandle = (*host).into();
+    let window: gpui::AnyWindowHandle = *host;
 
     let (container, editor_handle) = host
         .update(cx, |host, _, cx| {
