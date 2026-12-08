@@ -3,6 +3,7 @@
 mod components;
 mod page_data;
 pub mod pages;
+mod renderers;
 
 use anyhow::{Context as _, Result};
 use editor::{Editor, EditorEvent};
@@ -453,26 +454,7 @@ fn init_renderers(cx: &mut App) {
                     settings_window,
                     item,
                     settings_file,
-                    Button::new(
-                        "open-in-settings-file",
-                        app_i18n::tr(
-                            cx,
-                            "settings_ui.common.button.edit_in_settings_json",
-                            "Edit in settings.json",
-                        ),
-                    )
-                        .style(ButtonStyle::Outlined)
-                        .size(ButtonSize::Medium)
-                        .tab_index(0_isize)
-                        .tooltip(Tooltip::text(app_i18n::tr(
-                            cx,
-                            "settings_ui.common.button.edit_in_settings_json",
-                            "Edit in settings.json",
-                        )))
-                        .on_click(cx.listener(|this, _, window, cx| {
-                            this.open_current_settings_file(window, cx);
-                        }))
-                        .into_any_element(),
+                    renderers::edit_in_settings_json_button(cx),
                     sub_field,
                     cx,
                 )
@@ -595,6 +577,33 @@ fn init_renderers(cx: &mut App) {
         .add_basic_renderer::<settings::AudioInputDeviceName>(render_input_audio_device_dropdown)
         .add_basic_renderer::<settings::AudioOutputDeviceName>(render_output_audio_device_dropdown)
         .add_basic_renderer::<settings::TerminalBell>(render_dropdown)
+        // Field types that need a control built for them, rather than a stock one.
+        .add_basic_renderer::<settings::LineNumberScale>(render_dropdown)
+        .add_basic_renderer::<settings::StatusBarPosition>(render_dropdown)
+        .add_basic_renderer::<settings::ToolCallDisplay>(render_dropdown)
+        .add_basic_renderer::<char>(renderers::render_char)
+        .add_basic_renderer::<Vec<String>>(renderers::render_list)
+        .add_basic_renderer::<settings::ExtendingVec<String>>(renderers::render_list)
+        .add_basic_renderer::<settings::SplicingVec>(renderers::render_list)
+        .add_basic_renderer::<Vec<usize>>(renderers::render_list)
+        .add_basic_renderer::<Vec<settings::FontFamilyName>>(renderers::render_list)
+        .add_basic_renderer::<settings::FormatterList>(renderers::render_list)
+        .add_basic_renderer::<collections::HashMap<String, String>>(renderers::render_map)
+        .add_basic_renderer::<collections::HashMap<String, Arc<str>>>(renderers::render_map)
+        .add_basic_renderer::<collections::HashMap<String, bool>>(renderers::render_map)
+        .add_basic_renderer::<collections::HashMap<String, serde_json::Value>>(renderers::render_map)
+        .add_basic_renderer::<collections::HashMap<Arc<str>, settings::ExtendingSet<String>>>(
+            renderers::render_map,
+        )
+        .add_basic_renderer::<collections::HashSet<String>>(renderers::render_map)
+        .add_basic_renderer::<settings::FontFeaturesContent>(renderers::render_map)
+        .add_basic_renderer::<settings::TerminalLineHeight>(renderers::render_terminal_line_height)
+        .add_basic_renderer::<settings::ProjectPanelTitleTooltipDelay>(
+            renderers::render_tooltip_delay,
+        )
+        .add_basic_renderer::<settings::VenvSettings>(renderers::render_venv_settings)
+        // The settings-profile row's value is the settings file itself.
+        .add_renderer::<SettingsContent>(renderers::render_whole_settings_content)
         // please semicolon stay on next line
         ;
 }
@@ -1021,20 +1030,31 @@ impl SettingsPageItem {
                             cx,
                         )
                     }),
-                    Err(warning) => render_settings_item(
-                        settings_window,
-                        setting_item,
-                        file.clone(),
-                        Button::new("error-warning", warning)
-                            .style(ButtonStyle::Outlined)
-                            .size(ButtonSize::Medium)
-                            .start_icon(Icon::new(IconName::Debug).color(Color::Error))
-                            .tab_index(0_isize)
-                            .tooltip(Tooltip::text(setting_item.field.type_name()))
-                            .into_any_element(),
-                        sub_field,
-                        cx,
-                    ),
+                    Err(warning) => {
+                        let control = if cfg!(debug_assertions) {
+                            Button::new("error-warning", warning)
+                                .style(ButtonStyle::Outlined)
+                                .size(ButtonSize::Medium)
+                                .start_icon(Icon::new(IconName::Debug).color(Color::Error))
+                                .tab_index(0_isize)
+                                .tooltip(Tooltip::text(setting_item.field.type_name()))
+                                .into_any_element()
+                        } else {
+                            // A field type without a renderer is a development gap, not
+                            // something a release build should surface; point at the file
+                            // the row can still be edited in instead.
+                            renderers::edit_in_settings_json_button(cx)
+                        };
+
+                        render_settings_item(
+                            settings_window,
+                            setting_item,
+                            file.clone(),
+                            control,
+                            sub_field,
+                            cx,
+                        )
+                    }
                 };
 
                 let field = if padding {

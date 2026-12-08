@@ -8250,7 +8250,7 @@ fn language_settings_field_mut<T>(
     write(language_content, value);
 }
 
-fn language_settings_data() -> Box<[SettingsPageItem]> {
+pub(crate) fn language_settings_data() -> Box<[SettingsPageItem]> {
     // Rows that switch on a variant discriminant (`DynamicItem`) stay literal: their pick/write
     // closures match on every variant, which `setting_item!` cannot express.
     fn indentation_section() -> [SettingsPageItem; 5] {
@@ -9439,7 +9439,7 @@ fn language_settings_data() -> Box<[SettingsPageItem]> {
 
 /// LanguageSettings items that should be included in the "Languages & Tools" page
 /// not the "Editor" page
-fn non_editor_language_settings_data() -> Box<[SettingsPageItem]> {
+pub(crate) fn non_editor_language_settings_data() -> Box<[SettingsPageItem]> {
     fn lsp_section() -> [SettingsPageItem; 9] {
         [
             section_header!("settings_ui.page_data.section.lsp", "LSP"),

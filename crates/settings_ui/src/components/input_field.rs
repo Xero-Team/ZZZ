@@ -41,8 +41,24 @@ impl SettingsInputField {
         }
     }
 
+    pub fn with_id(mut self, id: impl Into<ElementId>) -> Self {
+        self.id = Some(id.into());
+        self
+    }
+
     pub fn with_initial_text(mut self, initial_text: String) -> Self {
         self.initial_text = Some(initial_text);
+        self
+    }
+
+    /// Clears the editor after a confirm from the enter key.
+    ///
+    /// This is meant for fields that append a value to a collection rather than
+    /// editing one in place, so the next entry can be typed right away. It also
+    /// opts the field out of confirming on blur, so leaving the field empty does
+    /// not append an empty value.
+    pub fn clear_on_confirm(mut self, clear_on_confirm: bool) -> Self {
+        self.clear_on_confirm = clear_on_confirm;
         self
     }
 

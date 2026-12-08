@@ -1325,3 +1325,73 @@ fn settings_content_keeps_a_visible_viewport(cx: &mut TestAppContext) {
     draw_settings_page(&view, px(400.), px(1.), cx);
     assert!(list_state.bounds_for_item(3).unwrap().size.height > last_item.size.height);
 }
+
+/// Every row the settings pages render needs a renderer for its field type,
+/// otherwise the row shows a warning instead of a control.
+///
+/// Walking the page data instead of drawing the window reports the field's type
+/// name when a renderer is missing, rather than leaving it to a screenshot to
+/// notice. Language rows are built lazily for their sub-pages, so their data is
+/// collected separately.
+#[gpui::test]
+async fn test_every_setting_field_has_a_renderer(cx: &mut gpui::TestAppContext) {
+    cx.update(|cx| {
+        register_settings(cx);
+        let app_state = AppState::test(cx);
+        AppState::set_global(app_state, cx);
+        init_renderers(cx);
+
+        let mut fields = Vec::new();
+        for page in page_data::settings_data(cx) {
+            collect_setting_fields(&page.items, &mut fields);
+        }
+        collect_setting_fields(&page_data::language_settings_data(), &mut fields);
+        collect_setting_fields(&page_data::non_editor_language_settings_data(), &mut fields);
+
+        let renderer = cx.default_global::<SettingFieldRenderer>().clone();
+        let renderers = renderer.renderers.borrow();
+
+        let missing = fields
+            .iter()
+            .filter(|(type_id, _)| !renderers.contains_key(type_id))
+            .map(|(_, type_name)| *type_name)
+            .collect::<Vec<_>>();
+
+        assert!(
+            fields.len() > 350,
+            "expected to walk every settings row, found only {}",
+            fields.len()
+        );
+        assert!(
+            missing.is_empty(),
+            "no field renderer registered for: {missing:?}"
+        );
+    });
+}
+
+fn push_setting_field(field: &dyn AnySettingField, fields: &mut Vec<(TypeId, &'static str)>) {
+    // Qualified on purpose: `Box<dyn AnySettingField>` is itself `Any`, and its
+    // inherent `type_id` would report the box's type instead of the field's.
+    fields.push((AnySettingField::type_id(field), field.type_name()));
+}
+
+fn collect_setting_fields(items: &[SettingsPageItem], fields: &mut Vec<(TypeId, &'static str)>) {
+    for item in items {
+        match item {
+            SettingsPageItem::SettingItem(setting_item) => {
+                push_setting_field(setting_item.field.as_ref(), fields)
+            }
+            SettingsPageItem::DynamicItem(dynamic_item) => {
+                push_setting_field(dynamic_item.discriminant.field.as_ref(), fields);
+                for variant in &dynamic_item.fields {
+                    for setting_item in variant {
+                        push_setting_field(setting_item.field.as_ref(), fields);
+                    }
+                }
+            }
+            SettingsPageItem::SectionHeader(_)
+            | SettingsPageItem::SubPageLink(_)
+            | SettingsPageItem::ActionLink(_) => {}
+        }
+    }
+}

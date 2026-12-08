@@ -15870,6 +15870,7 @@ dependencies = [
  "agent_settings",
  "anyhow",
  "audio",
+ "collections",
  "cpal",
  "editor",
  "feature_flags",
