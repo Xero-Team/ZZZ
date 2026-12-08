@@ -30,14 +30,15 @@ description: Phase-by-phase execution evidence for adopting gpui-kit behaviour m
 
 ## 阶段记录 {#phases}
 
-| 阶段         | 状态       | 关键命令                                                                             | 结果                                                                             | 证据                             |
-| ------------ | ---------- | ------------------------------------------------------------------------------------ | -------------------------------------------------------------------------------- | -------------------------------- |
-| 0 冻结基线   | `COMPLETE` | §2 证据复跑、`cargo test -p gpui --lib`、`cargo test -p ui --features accessibility` | §2 全部可复现；`316 passed` / `82+5+41 passed`，无既有失败                       | `.tmp/gpui-kit-adoption/phase0/` |
-| 1.1 吸收上游 | `COMPLETE` | `git log -S reduce_motion`、`cargo xtask check gpui-api --bless`                     | 上游 `d06ebb7c03` 按 B 移植；`318 passed`；快照 +2 条                            | `.tmp/gpui-kit-adoption/phase1/` |
-| 1.2 平台读取 | `COMPLETE` | 五个后端实现、`check gpui-api --bless`、`check file-size`、`cargo xtask clippy`      | 平台值写入既有 `set_reduce_motion`；`320 passed`；快照 +5 条；Windows 目标真编译 | `.tmp/gpui-kit-adoption/phase1/` |
-| 2 实时区域   | `COMPLETE` | `aria_live` 写入端、toast/对话框各一处、`check gpui-api --bless`                     | 快照 +1 条；live 与 label 同节点断言；三个 locale 门禁回归通过                   | `.tmp/gpui-kit-adoption/phase2/` |
-| 3 焦点陷阱   | `COMPLETE` | `Div::focus_trap`、节点标记 + 上溯、`check gpui-api --bless`、`check file-size`      | `328 passed` / `79+4+2+41 passed`；快照 +3 条；三处体积超限已拆分并降基线        | `.tmp/gpui-kit-adoption/phase3/` |
-| 4 度量与移交 | `COMPLETE` | `check all` 首次暴露的四处基线欠账、两份内核文档、四平台 runbook、账本补行           | `3 passed`（motion）；`check all` / `clippy` / Prettier 全绿；账本 `1014` 行     | `.tmp/gpui-kit-adoption/phase4/` |
+| 阶段          | 状态       | 关键命令                                                                             | 结果                                                                                          | 证据                                        |
+| ------------- | ---------- | ------------------------------------------------------------------------------------ | --------------------------------------------------------------------------------------------- | ------------------------------------------- |
+| 0 冻结基线    | `COMPLETE` | §2 证据复跑、`cargo test -p gpui --lib`、`cargo test -p ui --features accessibility` | §2 全部可复现；`316 passed` / `82+5+41 passed`，无既有失败                                    | `.tmp/gpui-kit-adoption/phase0/`            |
+| 1.1 吸收上游  | `COMPLETE` | `git log -S reduce_motion`、`cargo xtask check gpui-api --bless`                     | 上游 `d06ebb7c03` 按 B 移植；`318 passed`；快照 +2 条                                         | `.tmp/gpui-kit-adoption/phase1/`            |
+| 1.2 平台读取  | `COMPLETE` | 五个后端实现、`check gpui-api --bless`、`check file-size`、`cargo xtask clippy`      | 平台值写入既有 `set_reduce_motion`；`320 passed`；快照 +5 条；Windows 目标真编译              | `.tmp/gpui-kit-adoption/phase1/`            |
+| 2 实时区域    | `COMPLETE` | `aria_live` 写入端、toast/对话框各一处、`check gpui-api --bless`                     | 快照 +1 条；live 与 label 同节点断言；三个 locale 门禁回归通过                                | `.tmp/gpui-kit-adoption/phase2/`            |
+| 3 焦点陷阱    | `COMPLETE` | `Div::focus_trap`、节点标记 + 上溯、`check gpui-api --bless`、`check file-size`      | `328 passed` / `79+4+2+41 passed`；快照 +3 条；三处体积超限已拆分并降基线                     | `.tmp/gpui-kit-adoption/phase3/`            |
+| 4 度量与移交  | `COMPLETE` | `check all` 首次暴露的四处基线欠账、两份内核文档、四平台 runbook、账本补行           | `3 passed`（motion）；`check all` / `clippy` / Prettier 全绿；账本 `1014` 行                  | `.tmp/gpui-kit-adoption/phase4/`            |
+| 后续 陷阱接线 | `COMPLETE` | 七个 `Modal::new` 接 `.focus_trap`、三处补容器句柄、`check file-size`                | `340 passed` / `82+5+5+2+41 passed`；`check all` 31 项；工作区 `clippy` 待 `settings_ui` 修好 | `.tmp/gpui-kit-adoption/focus-trap-wiring/` |
 
 ## 阶段 0：冻结基线与空缺证明 {#phase-0}
 
@@ -878,9 +879,18 @@ render 根」。
 | `cargo test -p ui --test focus_trap`                                                     | `PASS`——`5 passed`（含新增的根节点用例）  |
 | `cargo test -p ui`                                                                       | `PASS`——`79 + 5 + 2 + 41 passed`          |
 | `cargo test -p agent_ui -p keymap_editor -p recent_projects -p database_ui`              | `PASS`——`326 / 47 / 39 / 33 passed`       |
+| `cargo test -p gpui --lib --features accessibility`                                      | `PASS`——`340 passed, 1 ignored`           |
+| `cargo test -p ui --features accessibility`                                              | `PASS`——`82 + 5 + 5 + 2 + 41 passed`      |
 | `cargo fmt -p agent_ui -p keymap_editor -p recent_projects -p database_ui -p ui --check` | `PASS`                                    |
 | `cargo xtask check all`                                                                  | `PASS`——`all 31 repository checks passed` |
-| `cargo xtask clippy`                                                                     | `PASS`                                    |
+| `cargo clippy --all-targets`（本次触碰的五个 crate）                                     | `PASS`——仅 `gpui_linux` 一条既有告警      |
+| `cargo xtask clippy`（工作区）                                                           | `NOT RUN`——见下                           |
+
+工作区级 `cargo xtask clippy` **没有跑通**，原因不在本次改动：执行时工作树里的
+`crates/settings_ui`（`components.rs`、`input_field.rs` 与未跟踪的 `list_field.rs`、
+`map_field.rs`、`renderers.rs`）正在被另一处改动修改且编译不过（`ElementId` 转换、
+`Switch` 未导入等 18 个错误）。那些文件没进本次提交，也没有被本次改动触碰；
+`settings_ui` 修好后需要重跑一次工作区 clippy 才能把这行改回 `PASS`。
 
 证据在 `.tmp/gpui-kit-adoption/focus-trap-wiring/`。**未做**的是这七个真实视图的端到端
 Tab 走查：它们都需要完整工作区夹具，仓库里没有现成的（`database_ui` 没有 tests
