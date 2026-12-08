@@ -225,6 +225,26 @@ fn open(
 }
 
 #[test]
+fn the_active_trap_is_the_one_that_holds_focus() {
+    let (mut cx, window, handles, _actions) = open(Shape::ThreeStops);
+
+    focus_and_draw(&mut cx, window, &handles.items[1]);
+    let inside = cx
+        .update_window(window, |_, window, cx| window.active_focus_trap(cx))
+        .unwrap();
+    assert_eq!(inside, Some(handles.container.clone()));
+
+    focus_and_draw(&mut cx, window, &handles.outside);
+    let outside = cx
+        .update_window(window, |_, window, cx| window.active_focus_trap(cx))
+        .unwrap();
+    assert_eq!(
+        outside, None,
+        "focus outside every trap should report no active trap",
+    );
+}
+
+#[test]
 fn the_trap_container_contains_its_stops() {
     let (mut cx, window, handles, _actions) = open(Shape::ThreeStops);
 

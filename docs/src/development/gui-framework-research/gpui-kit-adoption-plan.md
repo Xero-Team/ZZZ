@@ -570,15 +570,16 @@ elicitation.rs:1982`、`debugger_ui/src/new_process_modal.rs:999`、
 
 ## 14. 执行状态 {#execution-status}
 
-| 阶段 | 状态       | 结果                                                                                                                  |
-| ---- | ---------- | --------------------------------------------------------------------------------------------------------------------- |
-| 0    | `COMPLETE` | §2 证据全部复现；基线 `316 passed` / `82+5+41 passed`                                                                 |
-| 1.1  | `COMPLETE` | 上游 `d06ebb7c03` 按 B 移植（gpui 三处）；`8b1497db` 维持 `C`；svg 无本地调用点                                       |
-| 1.2  | `COMPLETE` | 五个后端实现平台读取，值写入既有 `set_reduce_motion`；`320 passed`；快照 +5 条                                        |
-| 2    | `COMPLETE` | `aria_live` 属性 + 写入端；toast `Polite`、对话框 `Assertive`；快照 +1 条                                             |
-| 3    | `COMPLETE` | `Div::focus_trap` + 节点标记上溯；8 条内核用例 + 4 条 `ui` 用例；快照 +3 条；`perf-test` 因本机 hyperfine 2.0 未跑    |
-| 4    | `COMPLETE` | 两份内核文档 + 四平台 runbook；差异清单与 7 处 `Modal::new` 清单；账本补 `d06ebb7c03`；`check all` 修掉四处基线欠账   |
-| 后续 | `COMPLETE` | 七处 `Modal::new` 全部接上容器级 `focus_trap`，三处补容器句柄；`check file-size` 逼出三次拆分并下调基线；`340 passed` |
+| 阶段      | 状态       | 结果                                                                                                                                                                      |
+| --------- | ---------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 0         | `COMPLETE` | §2 证据全部复现；基线 `316 passed` / `82+5+41 passed`                                                                                                                     |
+| 1.1       | `COMPLETE` | 上游 `d06ebb7c03` 按 B 移植（gpui 三处）；`8b1497db` 维持 `C`；svg 无本地调用点                                                                                           |
+| 1.2       | `COMPLETE` | 五个后端实现平台读取，值写入既有 `set_reduce_motion`；`320 passed`；快照 +5 条                                                                                            |
+| 2         | `COMPLETE` | `aria_live` 属性 + 写入端；toast `Polite`、对话框 `Assertive`；快照 +1 条                                                                                                 |
+| 3         | `COMPLETE` | `Div::focus_trap` + 节点标记上溯；8 条内核用例 + 4 条 `ui` 用例；快照 +3 条；`perf-test` 因本机 hyperfine 2.0 未跑                                                        |
+| 4         | `COMPLETE` | 两份内核文档 + 四平台 runbook；差异清单与 7 处 `Modal::new` 清单；账本补 `d06ebb7c03`；`check all` 修掉四处基线欠账                                                       |
+| 后续      | `COMPLETE` | 七处 `Modal::new` 全部接上容器级 `focus_trap`，三处补容器句柄；`check file-size` 逼出三次拆分并下调基线；`340 passed`                                                     |
+| 后续·走查 | `COMPLETE` | `Window::active_focus_trap`（test-support 门控，快照 +1 条）+ `RemoteServerProjects` 端到端 Tab 走查（Tab/Shift-Tab 各 8 次）；其余六处仍手工；`332 passed` / `40 passed` |
 
 执行开始后，本表与 `gpui-kit-adoption-progress.md` 同步更新；每条记录附
 命令、结果、证据路径与提交 SHA。

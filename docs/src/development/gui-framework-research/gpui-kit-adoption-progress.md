@@ -625,12 +625,12 @@ prepaint，因而走 `DispatchTree::reuse_subtree` → `move_node`。`move_node`
 
 ### NOT RUN {#phase-3-not-run}
 
-| 项                           | 原因                                                                                                                                                 | runbook                                                                                                                                  |
-| ---------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------- |
-| `cargo perf-test -p gpui`    | 本机 `hyperfine 2.0.0` 删掉了 `--time-unit`，`tooling/perf` 的 `hyp_profile` 因此拿不到结果（三条 `style::tests::*` 都是 `errored while profiling`） | 装回 `hyperfine 1.x` 后复跑 `cargo perf-test -p gpui`；期望「无可测变化」——上溯只在 Tab 判定的那次按键里发生，不在热路径                 |
-| macOS / Windows 焦点行为     | 无 Apple/Windows 主机                                                                                                                                | 在 macOS 打开任一接了 `focus_trap` 的模态，按住 Tab 走一圈，期望焦点在模态内回卷且不逃出；Windows 同样。验证者：持有对应主机的维护者     |
-| 真实窗口里的键盘走查         | `TestAppContext` 只驱动模拟窗口                                                                                                                      | 跑 `cargo run`，打开 `security-modal`，Tab/Shift-Tab 各走一圈；再打开一个**没**传句柄的 `Modal`，确认焦点能离开（证明新 API 是可选增量） |
-| `editor::Tab` 的实际叠加效应 | 内核用例用 `TrapTestAction` 模拟，不是真编辑器                                                                                                       | 在接了陷阱且内嵌编辑器的浮层里按 Tab，期望插入缩进、焦点不动；这条同时验证 `key_event_had_binding` 在真实 keymap 下被正确置位            |
+| 项                           | 原因                                                                                                                                                 | runbook                                                                                                                                                                                                |
+| ---------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `cargo perf-test -p gpui`    | 本机 `hyperfine 2.0.0` 删掉了 `--time-unit`，`tooling/perf` 的 `hyp_profile` 因此拿不到结果（三条 `style::tests::*` 都是 `errored while profiling`） | 装回 `hyperfine 1.x` 后复跑 `cargo perf-test -p gpui`；期望「无可测变化」——上溯只在 Tab 判定的那次按键里发生，不在热路径                                                                               |
+| macOS / Windows 焦点行为     | 无 Apple/Windows 主机                                                                                                                                | 在 macOS 打开任一接了 `focus_trap` 的模态，按住 Tab 走一圈，期望焦点在模态内回卷且不逃出；Windows 同样。验证者：持有对应主机的维护者                                                                   |
+| 真实窗口里的键盘走查         | `ModalLayer` 托管的 `RemoteServerProjects` 已用 `TestAppContext` 走查过（见「接线验证」里的走查一节），其余六处仍只有模拟窗口经验                    | 跑 `cargo run`，打开 `security-modal`，Tab/Shift-Tab 各走一圈；对任一接了陷阱的模态同样走一圈，期望焦点在模态内回卷且不逃出；再打开一个**没**传句柄的 `Modal`，确认焦点能离开（证明新 API 是可选增量） |
+| `editor::Tab` 的实际叠加效应 | 内核用例用 `TrapTestAction` 模拟，不是真编辑器                                                                                                       | 在接了陷阱且内嵌编辑器的浮层里按 Tab，期望插入缩进、焦点不动；这条同时验证 `key_event_had_binding` 在真实 keymap 下被正确置位                                                                          |
 
 ### 回退 {#phase-3-rollback}
 
@@ -874,17 +874,20 @@ render 根」。
 
 ## 验证（接线） {#modal-focus-trap-wiring-verify}
 
-| 命令                                                                                     | 结果                                     |
-| ---------------------------------------------------------------------------------------- | ---------------------------------------- |
-| `cargo test -p ui --test focus_trap`                                                     | `PASS`——`5 passed`（含新增的根节点用例） |
-| `cargo test -p ui`                                                                       | `PASS`——`79 + 5 + 2 + 41 passed`         |
-| `cargo test -p agent_ui -p keymap_editor -p recent_projects -p database_ui`              | `PASS`——`326 / 47 / 39 / 33 passed`      |
-| `cargo test -p gpui --lib --features accessibility`                                      | `PASS`——`340 passed, 1 ignored`          |
-| `cargo test -p ui --features accessibility`                                              | `PASS`——`82 + 5 + 5 + 2 + 41 passed`     |
-| `cargo fmt -p agent_ui -p keymap_editor -p recent_projects -p database_ui -p ui --check` | `PASS`                                   |
-| `cargo xtask check all`                                                                  | `PASS`（接线提交时）——目前见下           |
-| `cargo clippy --all-targets`（本次触碰的五个 crate）                                     | `PASS`——仅 `gpui_linux` 一条既有告警     |
-| `cargo xtask clippy`（工作区）                                                           | `PASS`                                   |
+| 命令                                                                                     | 结果                                                |
+| ---------------------------------------------------------------------------------------- | --------------------------------------------------- |
+| `cargo test -p ui --test focus_trap`                                                     | `PASS`——`5 passed`（含新增的根节点用例）            |
+| `cargo test -p ui`                                                                       | `PASS`——`79 + 5 + 2 + 41 passed`                    |
+| `cargo test -p agent_ui -p keymap_editor -p recent_projects -p database_ui`              | `PASS`——`326 / 47 / 39 / 33 passed`                 |
+| `cargo test -p gpui --lib --features accessibility`                                      | `PASS`——`340 passed, 1 ignored`                     |
+| `cargo test -p ui --features accessibility`                                              | `PASS`——`82 + 5 + 5 + 2 + 41 passed`                |
+| `cargo fmt -p agent_ui -p keymap_editor -p recent_projects -p database_ui -p ui --check` | `PASS`                                              |
+| `cargo xtask check all`                                                                  | `PASS`（接线提交时）——目前见下                      |
+| `cargo clippy --all-targets`（本次触碰的五个 crate）                                     | `PASS`——仅 `gpui_linux` 一条既有告警                |
+| `cargo xtask clippy`（工作区）                                                           | `PASS`                                              |
+| `cargo test -p gpui --lib`                                                               | `PASS`——`332 passed`                                |
+| `cargo test -p recent_projects --lib`                                                    | `PASS`——`40 passed`（含走查用例）                   |
+| `cargo xtask check gpui-api`                                                             | `PASS`——新增的 `active_focus_trap` 一行已 `--bless` |
 
 工作区级 `cargo xtask clippy` 在接线提交时没有跑通，原因是同一棵工作树里的
 `crates/settings_ui` 正被另一处改动修改、编译不过；那些文件不属于本次工作。该改动后来
@@ -897,18 +900,15 @@ render 根」。
 默认上限、以及一处没有 `// reason:` 的 panic 调用。本次接线的文件没有被任何一项门禁
 点名（`check file-size` 与 `check todos` 对两个 `*_tests.rs` 无输出）。
 
-证据在 `.tmp/gpui-kit-adoption/focus-trap-wiring/`。**未做**的是这七个真实视图的端到端
-Tab 走查。已覆盖的是 `ui::Modal` 层面的陷阱语义与「根节点 / body」的差别，加上逐点位
-的结构核对；真实窗口的走查仍列在阶段 3 的 `NOT RUN` 项里。
+证据在 `.tmp/gpui-kit-adoption/focus-trap-wiring/`。七个点位里已经有一处有了端到端走查
+（见下），其余六处仍只有逐点位的结构核对。
 
-试过把其中一处自动化，没有成功，但排除面已经收窄。`crates/recent_projects`
-里已有可用的夹具（`MultiWorkspace::test_new` + `workspace.toggle_modal` + `debug_bounds`，
-`test_remote_projects_modal_renders_server_list` 就是这么写的），把
-`RemoteServerProjects` 经 `ModalLayer` 打开、聚焦它自己的 `focus_handle()`、再画两帧之后，
-`window.focused(cx)` 确实是那个内部编辑器（`is_focused` 为真），但容器句柄的
-`contains_focused` 返回假。
+### 走查：`RemoteServerProjects` {#modal-focus-trap-walkthrough}
 
-「陷阱根节点包含焦点」这条语义在四种结构上都成立，本次各补了一条断言：
+`FocusHandle::contains_focused` 在这个视图上给过假的答案：经 `ModalLayer` 打开之后
+`window.focused(cx)` 确实是它内部的过滤器编辑器（`is_focused` 为真），但容器句柄的
+`contains_focused` 返回假。先补了四条断言，把「陷阱根节点包含焦点」这条语义在四种
+结构上分别钉住，全部通过：
 
 | 结构                                                                   | 用例                                                                                 | 结果 |
 | ---------------------------------------------------------------------- | ------------------------------------------------------------------------------------ | ---- |
@@ -917,9 +917,38 @@ Tab 走查。已覆盖的是 `ui::Modal` 层面的陷阱语义与「根节点 / 
 | 仿 `ModalLayer` 托管（`absolute` 层 + `track_focus` 容器 + `occlude`） | `focus_trap_tests::a_trap_root_hosted_in_a_modal_layer_contains_its_stops`（`gpui`） | 通过 |
 | 焦点落在 `Editor` 里                                                   | `editor_tests::test_focus_trap_root_contains_a_focused_editor`（`editor`）           | 通过 |
 
-所以差异不在「容器句柄能否成为祖先」这个通用机制上，也不在编辑器注册焦点节点的
-方式上，而在 `RemoteServerProjects` 自己的渲染或打开流程里的某一处。要走查这条路，
-下一步应在这四种之外找差异；写好的走查用例已撤销，没有留下半成品。
+四种都成立，说明问题不在「容器句柄能否成为祖先」这个通用机制上，也不在编辑器注册焦点
+节点的方式上。`contains_focused` 为什么偏偏在这个视图上返回假，本次没有定位到。
+
+走查不需要回答那个问题：`dispatch_tree.active_focus_trap` 存的正是「焦点所在的最内层
+陷阱」，于是为它加了一个测试可见的只读出口——`Window::active_focus_trap(cx) ->
+Option<FocusHandle>`（`crates/gpui/src/window/methods/focus.rs`，门控在
+`#[cfg(any(test, feature = "test-support"))]`；`crates/gpui/api-snapshot.txt` 因此多一行，
+已按流程 `--bless`）。内核侧配了 `focus_trap_tests::the_active_trap_is_the_one_that_holds_focus`：
+焦点落在三个停靠点之一时报该陷阱，移出陷阱后报 `None`。
+
+走查用例是 `crates/recent_projects/src/remote_servers/focus_trap_tests.rs` 的
+`tab_and_shift_tab_leave_the_modal_as_the_active_trap`。它用仓库里现成的夹具
+（`MultiWorkspace::test_new` + `workspace.toggle_modal`）把一个真的 `RemoteServerProjects`
+经 `ModalLayer` 打开，先断言开局的活动陷阱就是它自己的容器，然后 Tab 与 Shift-Tab 各按
+8 次，每次按键前后都断言活动陷阱仍是该容器。
+
+两条让它不至于空过的检查：
+
+- 反向对照：把 `.focus_trap(&self.focus_handle)` 去掉后，用例在开局那条断言上失败，
+  说明它抓得住「没接陷阱」。
+- 这个模态在默认模式下只有一个 Tab 停靠点（过滤器编辑器），按住 Tab 会回卷到它自己；
+  所以用例不假设焦点会移动，改为断言焦点从不落在陷阱根节点上——否则「焦点停在容器
+  自己身上」会被误读成「陷阱生效」。
+
+其余六处（`KeybindingEditorModal`、`ConfigureContextServerModal`、
+`ConfigureContextServerToolsModal`、`ConnectionDialog`、thread import、disconnected
+overlay）没有同样的走查：有的要先造出各自的依赖实体，有的要先有 keymap 状态。查询接口
+与用例形状都已现成，缺的是每个视图各自的开场步骤。
+
+`remote_servers.rs` 因为多了一行模块声明顶过了 3885 行天花板，所以把内联的
+`create_host_tests` 移到 `remote_servers/create_host_tests.rs`（183 行），生产文件降到
+3709 行，`file_size_baseline.tsv` 的对应行同步下调到 3709。
 
 ### 回退（接线） {#modal-focus-trap-wiring-rollback}
 
@@ -928,12 +957,20 @@ Tab 走查。已覆盖的是 `ui::Modal` 层面的陷阱语义与「根节点 / 
 `file_size_baseline.tsv` / `silent_discards_baseline.tsv` /
 `panicking_calls_baseline.tsv` 里对应的行。
 
+走查那部分单独回退：删掉 `Window::active_focus_trap`（`crates/gpui/src/window/methods/focus.rs`）
+与 `focus_trap_tests::the_active_trap_is_the_one_that_holds_focus`，跑一次
+`cargo xtask check gpui-api --bless` 把快照复原成少一行；再删
+`crates/recent_projects/src/remote_servers/focus_trap_tests.rs` 及其 `mod` 声明，把
+`create_host_tests.rs` 并回 `remote_servers.rs`、基线行恢复成 3885。生产代码不受影响。
+
 ## Next actions {#next}
 
 计划的四个阶段与后续的七个 `Modal::new` 接线都已完成。剩余的都是只能在真机上做的
 项，写在 runbook 里等有对应主机的维护者执行：macOS / Windows / Web 的减弱动效走查，
 以及阶段 3 与本次接线的键盘走查（真实窗口的 Tab 回路、`editor::Tab` 与陷阱的叠加、
-七个模态的焦点进入与归还）。
+七个模态里仍有六处的焦点进入与归还）。`RemoteServerProjects` 那一处已由
+`crates/recent_projects/src/remote_servers/focus_trap_tests.rs` 自动走查，其余六处用同一
+问法（`Window::active_focus_trap`）补上各自的开场步骤即可。
 
 ## Suggested .rules additions {#rules}
 

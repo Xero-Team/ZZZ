@@ -44,4 +44,25 @@ impl Window {
     pub fn focus_prev(&mut self, cx: &mut App) {
         InteractionOwner::focus_prev(self, cx);
     }
+
+    /// The innermost focus trap that contains the focused element, if any.
+    ///
+    /// Answers "is focus still inside this trap?" directly, which
+    /// [`FocusHandle::contains_focused`] cannot do for every view: that one
+    /// compares the focused node against the handle's node in the dispatch
+    /// tree, so the answer also depends on where the trap root landed in the
+    /// render.
+    ///
+    /// Test-only: production code moves focus and lets the trap constrain it
+    /// rather than asking afterwards.
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn active_focus_trap(&self, cx: &App) -> Option<FocusHandle> {
+        let focused = self.focused(cx)?;
+        let trap = self
+            .interaction
+            .rendered_frame
+            .dispatch_tree
+            .active_focus_trap(focused.id)?;
+        FocusHandle::for_id(trap, &cx.focus_handles)
+    }
 }

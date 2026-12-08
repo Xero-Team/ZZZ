@@ -258,7 +258,7 @@ crates/proto/src/proto.rs	1095
 crates/proto/src/vfs_conversion.rs	1465
 crates/recent_projects/src/recent_projects.rs	3421
 crates/recent_projects/src/remote_connections.rs	1315
-crates/recent_projects/src/remote_servers.rs	3885
+crates/recent_projects/src/remote_servers.rs	3709
 crates/remote_connection/src/remote_connection.rs	856
 crates/remote_server/src/headless_project.rs	1715
 crates/remote_server/src/server.rs	1527

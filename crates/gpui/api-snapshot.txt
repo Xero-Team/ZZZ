@@ -2440,6 +2440,7 @@ WhiteSpace enum Normal,Nowrap
 Window struct 
 Window::accessibility_snapshot_for_test method & self , -> Option < crate :: accessibility :: SemanticSnapshot >
 Window::activate_window method & self
+Window::active_focus_trap method & self , cx : & App -> Option < FocusHandle >
 Window::appearance method & self -> WindowAppearance
 Window::available_actions method & self , cx : & App -> Vec < Box < dyn Action > >
 Window::bindings_for_action method & self , action : & dyn Action -> Vec < KeyBinding >
