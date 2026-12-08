@@ -7,11 +7,11 @@
 //! cannot tell a channel send whose receiver is allowed to be gone from a
 //! discarded file operation.
 //!
-//! The gate covers the `gpui*` crates, which own those platform-facing calls.
-//! `.rules` exempts test code, so `#[cfg(test)]` modules, `tests/` and
-//! `examples/` are out of scope; a discard elsewhere passes when the line
-//! itself, or the comment block directly above the statement it belongs to,
-//! carries `// reason: ...`. A statement that already reports the error through
+//! The gate covers every first-party source tree — `crates/`, `tooling/` and
+//! `extensions/`. `.rules` exempts test code, so `#[cfg(test)]` modules,
+//! `tests/` and `examples/` are out of scope; a discard elsewhere passes when
+//! the line itself, or the comment block directly above the statement it
+//! belongs to, carries `// reason: ...`. A statement that already reports the error through
 //! `.log_err()`, `.inspect_err(...)` or `log::error!` is not silent. Sites that
 //! predate the rule are grandfathered in `silent_discards_baseline.tsv` as one
 //! `path<TAB>count` row; the baseline is shrink-only and exact, so justifying a
@@ -30,13 +30,6 @@ const BASELINE: &str = include_str!("silent_discards_baseline.tsv");
 
 const BASELINE_PATH: &str = "tooling/xtask/src/tasks/check/silent_discards_baseline.tsv";
 
-/// The crates whose discarded errors reach a user-visible operation.
-const CRATE_PREFIX: &str = "crates/gpui";
-
-/// Vendored sources are not workspace code, `target/` is build output, and
-/// `.rules` exempts test code and the example programs it ships with.
-const EXCLUDED_FRAGMENTS: &[&str] = &["/vendor/", "/target/", "/examples/", "/tests/"];
-
 pub fn check() -> Result<()> {
     check_at(&super::Repo::discover()?)
 }
@@ -49,12 +42,7 @@ pub fn check_at(repo: &super::Repo) -> Result<()> {
 
     for path in repo.tracked("*.rs")? {
         let relative = path.to_string_lossy().replace('\\', "/");
-        if !relative.starts_with(CRATE_PREFIX)
-            || EXCLUDED_FRAGMENTS
-                .iter()
-                .any(|fragment| relative.contains(fragment))
-            || super::test_code::is_test_code(&relative)
-        {
+        if !super::source_scope::is_checked_source(&relative) {
             continue;
         }
         let source = repo

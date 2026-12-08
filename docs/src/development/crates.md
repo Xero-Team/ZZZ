@@ -62,7 +62,9 @@ Write the trap, not the map: what goes wrong, and what to do instead.
 
 A rule a command can check does not belong in a crate-level `.rules` file.
 The failed command already says what went wrong, and a prose copy goes stale.
-Three rules about `gpui` and its platform crates work this way:
+Three rules work this way. The first two cover every first-party source tree —
+`crates/`, `tooling/`, and `extensions/`; the third covers the `gpui` public
+surface only:
 
 | Rule                                                                | Check                               |
 | ------------------------------------------------------------------- | ----------------------------------- |

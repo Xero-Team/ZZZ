@@ -6,8 +6,8 @@
 //! only thing catching them, and the repository has hundreds of pre-existing
 //! sites, so a reviewer cannot tell a new `unwrap()` from the surrounding noise.
 //!
-//! The gate covers the `gpui*` crates and counts `unwrap()`, `expect(`, and the
-//! panicking macros. Assertions are not counted: `assert!` and `debug_assert!`
+//! The gate covers every first-party source tree — `crates/`, `tooling/` and
+//! `extensions/` — and counts `unwrap()`, `expect(`, and the panicking macros. Assertions are not counted: `assert!` and `debug_assert!`
 //! are how the code states an invariant it is entitled to rely on. Neither are
 //! tests: `#[cfg(test)]` modules, `tests/` and `examples/` are exempt, because a
 //! failing test is supposed to panic.
@@ -25,13 +25,6 @@ use anyhow::{Context as _, Result, bail};
 const BASELINE: &str = include_str!("panicking_calls_baseline.tsv");
 
 const BASELINE_PATH: &str = "tooling/xtask/src/tasks/check/panicking_calls_baseline.tsv";
-
-/// The crates whose panics a user can reach.
-const CRATE_PREFIX: &str = "crates/gpui";
-
-/// Vendored sources are not workspace code, `target/` is build output, and
-/// `.rules` exempts test code and example programs.
-const EXCLUDED_FRAGMENTS: &[&str] = &["/vendor/", "/target/", "/examples/", "/tests/"];
 
 /// The constructs that panic, and the name each is reported under.
 const CONSTRUCTS: &[(&str, &str)] = &[
@@ -54,12 +47,7 @@ pub fn check_at(repo: &super::Repo) -> Result<()> {
 
     for path in repo.tracked("*.rs")? {
         let relative = path.to_string_lossy().replace('\\', "/");
-        if !relative.starts_with(CRATE_PREFIX)
-            || EXCLUDED_FRAGMENTS
-                .iter()
-                .any(|fragment| relative.contains(fragment))
-            || super::test_code::is_test_code(&relative)
-        {
+        if !super::source_scope::is_checked_source(&relative) {
             continue;
         }
         let source = repo

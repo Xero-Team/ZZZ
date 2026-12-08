@@ -47,6 +47,7 @@ mod repo;
 mod scroll_handlers;
 mod shaders;
 mod silent_discards;
+mod source_scope;
 mod test_code;
 mod test_markers;
 mod unsafe_safety;
