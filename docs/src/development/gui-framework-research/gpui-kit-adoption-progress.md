@@ -887,16 +887,26 @@ render 根」。
 | `cargo xtask clippy`（工作区）                                                           | `NOT RUN`——见下                           |
 
 工作区级 `cargo xtask clippy` **没有跑通**，原因不在本次改动：执行时工作树里的
-`crates/settings_ui`（`components.rs`、`input_field.rs` 与未跟踪的 `list_field.rs`、
-`map_field.rs`、`renderers.rs`）正在被另一处改动修改且编译不过（`ElementId` 转换、
-`Switch` 未导入等 18 个错误）。那些文件没进本次提交，也没有被本次改动触碰；
-`settings_ui` 修好后需要重跑一次工作区 clippy 才能把这行改回 `PASS`。
+`crates/settings_ui`（`components.rs`、`input_field.rs`、`settings_ui.rs` 与未跟踪的
+`list_field.rs`、`map_field.rs`、`renderers.rs`）正被另一处改动修改，`cargo check
+-p settings_ui` 与 clippy 都在那里失败（先后观察到 `ElementId` 转换、`Switch` 未导
+入、`renderers.rs` 的 `redundant_clone`、`settings_ui_tests.rs` 的一处类型不匹配）。
+那些文件没进本次提交，也没有被本次改动触碰；`settings_ui` 落定后需要重跑一次工作区
+clippy，才能把这行改回 `PASS`。
 
 证据在 `.tmp/gpui-kit-adoption/focus-trap-wiring/`。**未做**的是这七个真实视图的端到端
-Tab 走查：它们都需要完整工作区夹具，仓库里没有现成的（`database_ui` 没有 tests
-目录，`remote_servers.rs` 只有过滤与建主机两个单元测试模块）。已覆盖的是 `ui::Modal`
-层面的陷阱语义与「根节点 / body」的差别，加上逐点位的结构核对；真实窗口的走查仍列在
-阶段 3 的 `NOT RUN` 项里。
+Tab 走查。已覆盖的是 `ui::Modal` 层面的陷阱语义与「根节点 / body」的差别，加上逐点位
+的结构核对；真实窗口的走查仍列在阶段 3 的 `NOT RUN` 项里。
+
+试过把其中一处自动化，没有成功：`crates/recent_projects` 里已有可用的夹具
+（`MultiWorkspace::test_new` + `workspace.toggle_modal` + `debug_bounds`，
+`test_remote_projects_modal_renders_server_list` 就是这么写的），把
+`RemoteServerProjects` 经 `ModalLayer` 打开、聚焦它自己的 `focus_handle()`、再画两帧之后，
+`window.focused(cx)` 确实是那个内部编辑器（`is_focused` 为真），但容器句柄的
+`contains_focused` 返回假——只靠 `Div::focus_trap` 标记的容器在渲染帧的 dispatch 树里
+不是那个节点的祖先，所以「焦点仍在模态内」这句没法用 `contains_focused` 写成断言。
+那条用例写完又撤了，没有留下半成品；要自动化这一项，得先找到能查询「当前焦点在哪个
+陷阱子树内」的只读接口。
 
 ### 回退（接线） {#modal-focus-trap-wiring-rollback}
 
