@@ -237,7 +237,16 @@ fn suspend_all_other_threads() {
         let thread_ptr = unsafe { threads.add(i as usize) };
         let t = unsafe { *thread_ptr };
         if t != current && t != panic_thread {
-            unsafe { mach2::thread_act::thread_suspend(t) };
+            // `thread_suspend2`, the replacement the deprecation points at, is
+            // absent from the macOS 15 and earlier SDKs, so it cannot be used
+            // under this build's 10.15.7 deployment floor.
+            #[expect(
+                deprecated,
+                reason = "`thread_suspend2` needs an SDK newer than the 10.15.7 deployment floor"
+            )]
+            unsafe {
+                mach2::thread_act::thread_suspend(t)
+            };
         }
     }
 }
