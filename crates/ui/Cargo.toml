@@ -45,6 +45,10 @@ name = "accessibility"
 path = "tests/accessibility.rs"
 required-features = ["accessibility"]
 
+[[test]]
+name = "reduce_motion"
+path = "tests/reduce_motion.rs"
+
 [package.metadata.cargo-machete]
 ignored = ["log"]
 

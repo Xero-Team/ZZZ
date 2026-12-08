@@ -33,7 +33,7 @@ description: Phase-by-phase execution evidence for adopting gpui-kit behaviour m
 | 阶段         | 状态       | 关键命令                                                                             | 结果                                                       | 证据                             |
 | ------------ | ---------- | ------------------------------------------------------------------------------------ | ---------------------------------------------------------- | -------------------------------- |
 | 0 冻结基线   | `COMPLETE` | §2 证据复跑、`cargo test -p gpui --lib`、`cargo test -p ui --features accessibility` | §2 全部可复现；`316 passed` / `82+5+41 passed`，无既有失败 | `.tmp/gpui-kit-adoption/phase0/` |
-| 1.1 吸收上游 | `PENDING`  | —                                                                                    | —                                                          | —                                |
+| 1.1 吸收上游 | `COMPLETE` | `git log -S reduce_motion`、`cargo xtask check gpui-api --bless`                     | 上游 `d06ebb7c03` 按 B 移植；`318 passed`；快照 +2 条      | `.tmp/gpui-kit-adoption/phase1/` |
 | 1.2 平台读取 | `PENDING`  | —                                                                                    | —                                                          | —                                |
 | 2 实时区域   | `PENDING`  | —                                                                                    | —                                                          | —                                |
 | 3 焦点陷阱   | `PENDING`  | —                                                                                    | —                                                          | —                                |
@@ -126,7 +126,111 @@ gpui-pre 是阶段 1.1 定位上游提交的对照面；它只是 `absorbing-ups
 `.tmp/gpui-kit-adoption/`（不 tracked）与三份文档，没有改动任何代码，回退即
 撤销本阶段的提交。
 
-## 平台欠账 `NOT RUN` {#platform-not-run}
+## 阶段 1.1：吸收上游减弱动效 {#phase-1-1}
+
+### 上游定位 {#phase-1-1-locate}
+
+按 `absorbing-upstream` 执行，不使用印象里的 SHA。上游是
+`https://github.com/zed-industries/zed.git`，查询时 live head 为
+`6f7e232ea02dc46923c552e28fabb6b896bba0ad`。
+
+本克隆是 shallow（graft 在 `d1db0e7288`，2026-11-28），直接跑
+`git log -S reduce_motion` 只会返回 graft 提交，先
+`git fetch --deepen=6000` 把 `crates/gpui/src/app.rs` 的历史扩展到 2026-02-12，
+再用 `git log -S reduce_motion FETCH_HEAD -- crates/gpui` 取全量命中，共三个：
+
+| 上游提交     | 日期       | 主题                                                         | 与 `reduce_motion` 的关系                                            |
+| ------------ | ---------- | ------------------------------------------------------------ | -------------------------------------------------------------------- |
+| `d06ebb7c03` | 2026-07-14 | Disable all spinners in Zed (#60614)                         | **引入**：`App` 字段与访问器、`AnimationElement` 短路、动画 img 闸门 |
+| `8b1497dbd2` | 2026-08-17 | gpui: Add spring animations; examples (#62778)               | 弹簧动画内部读同一 flag；该提交在账本已判 `C`                        |
+| `aff99ecc32` | 2026-11-13 | gpui: Animate SVG transformations without re-rendering views | 给新引入的定时 SVG 变换加闸门                                        |
+
+引入点用文件历史二分核对过：`crates/gpui/src/app.rs` 的 92 个提交里，
+`74798c68d5`（2026-07-08）不含该字符串，紧跟的 `d06ebb7c03` 含，中间没有别的
+提交。
+
+原始输出：`.tmp/gpui-kit-adoption/phase1/upstream-location.log`。
+
+### 分类与取舍 {#phase-1-1-classes}
+
+| 上游提交     | 分类 | 处理                                                                                                               |
+| ------------ | ---- | ------------------------------------------------------------------------------------------------------------------ |
+| `d06ebb7c03` | `B`  | 移植三个 gpui hunk；设置项、`ui/scrollbar`、`workspace/notifications`、`zed` 接线一律省略                          |
+| `8b1497dbd2` | `C`  | 维持 `docs/src/development/upstream-rejected.tsv:560` 的既有判定，本地无弹簧，不做任何改动                         |
+| `aff99ecc32` | `C`  | 本地 `Svg` 没有 `TimedTransformation`/`is_animated`，闸门没有调用点；图标动画走 `with_animation`，已被内核短路覆盖 |
+
+`d06ebb7c03` 为什么是 `B` 而不是 `A`：ZZZ 的 `crates/gpui/src/elements/animation.rs`
+是 354 行的本地形状（无 `max_fps`、无 `steps`、无弹簧），上游同文件此时已是
+1185 行；直接 `cherry-pick` 会把被拒的弹簧与未采纳的 steps 一并带进来。冲突点
+恰好是计划 §7 预告的那处——本地 `animation.rs:179` 的
+`is_software_rendering()` 短路与 `synced` 相位计算。
+
+**保留**：
+
+- `App::reduce_motion` / `App::set_reduce_motion`（后者变更时 `refresh_windows()`）。
+- `AnimationElement::request_layout` 的短路：置位后 one-shot 取 `1.0`、repeat 取
+  `0.0`，取链尾动画的 index，并且不请求下一帧。软件渲染短路原样留在 else 分支。
+- 动画 `img` 的两处闸门：帧推进与 `request_animation_frame`。
+- `Window::request_animation_frame` 的文档补充：装饰性动画应走
+  `with_animation`，直接调用时先看 `App::reduce_motion()`。
+- 内核测试两条：`test_repeating_animation_schedules_animation_frames`、
+  `test_reduce_motion_renders_single_static_frame`（上游同名断言的后继）。
+
+**省略**（每条都有本地理由，不是"看起来不相关"）：
+
+- `assets/settings/default.json`、`settings_content`、`settings_ui`、
+  `settings/src/vscode_import`、`workspace/notifications`、`zed/zed.rs`：这套是
+  "用户在 settings.json 里选 `reduce_motion"` 的写入面。计划 §7 1.2 明确只补
+  "从平台读进已有 flag"，不建第二条写入 API，所以整段写入面不进 ZZZ。
+- `crates/ui/src/components/scrollbar.rs`：上游给滚动条加了独立的
+  `reduce_motion` 判断。本地滚动条不经过该路径，且计划把 `ui` 的过渡留给
+  内核短路统一处理。
+- `crates/gpui/src/window.rs` 的 `simulate_next_frame`：那是一个
+  `test-support` 公开方法。ZZZ 已有 `TestWindow::simulate_frame_request`
+  （`platform/test/window.rs:178`），不需要新增第二套测试帧驱动 API，因此内核
+  测试改用后者；`require_presentation: true` 是必需的，测试窗口自报 inactive，
+  普通请求会被节流推迟。
+- `Svg` 闸门（`aff99ecc32` 的一部分）：本地 `crates/gpui/src/elements/svg.rs`
+  278 行，没有定时变换，没有 `is_animated`，没有 sprite 动画，闸门无处可挂。
+
+**文件体积**：`app.rs` 原本会涨到 2466 行越过 2453 的基线，按 AGENTS 的要求
+拆文件而不是抬基线——两个访问器放进新文件 `crates/gpui/src/app/motion.rs`
+（`mod motion;` 挂在 `app.rs` 的模块表里），`app.rs` 因此是 2452 行。
+`img.rs` 的闸门改成先算 `should_animate`，保持在 1021 行的基线上。
+
+### 已知的本地前史 {#phase-1-1-history}
+
+这不是本地从未有过的能力。同步账本记着 ZZZ 早先**删除过**该 API：
+`upstream-sync-2026-08-27.md:975` 写"`cargo check` failed because ZZZ removed
+`reduce_motion` and `telemetry` fields"，`upstream-sync-2026-09-06.md:65` 写
+"`reduce_motion` gating was omitted because ZZZ removed that API"。所以阶段 1.1
+是**重新吸收一条此前被删掉的公开 flag**，阶段 1.2 才给它第一个真实调用方。
+这条要进同步报告的 divergence 清单。
+
+（本克隆的 `git log -S -- <path>` 在 ZZZ 自己的历史上不可用：带 pathspec 时
+返回空、不带时正常，疑似 partial-clone 与 shallow 组合的简化问题。上文的删除
+判断因此以同步账本的文字记录为证据，而不是用 pickaxe 反推。）
+
+### 验证 {#phase-1-1-verification}
+
+| 检查                                        | 结果                                                                |
+| ------------------------------------------- | ------------------------------------------------------------------- |
+| `cargo test -p gpui --lib`                  | `PASS`——`318 passed; 0 failed`（基线 316 + 2 条新测试）             |
+| `cargo test -p ui`                          | `PASS`——`79 + 2 + 41 passed`，含新测试目标 `reduce_motion`          |
+| `cargo test -p ui --features accessibility` | `PASS`——`82 + 5 + 2 + 41 passed`                                    |
+| `cargo xtask check gpui-api --bless`        | 只新增 `App::reduce_motion`、`App::set_reduce_motion` 两条，2831 条 |
+| `cargo xtask check file-size`               | `PASS`（`app.rs` 2452/2453、`img.rs` 1021/1021）                    |
+| `cargo xtask clippy`                        | `PASS`                                                              |
+| `script/prettier`                           | `PASS`                                                              |
+
+`gpui_macos`、`gpui_windows` 不涉及本阶段改动（没有后端代码），因此本阶段没有
+新的 `NOT RUN` 平台项。
+
+### 回退 {#phase-1-1-rollback}
+
+撤销本阶段提交即恢复；`gpui-api` 快照随 `--bless` 回退两条。`ui` 的两条新测试
+与被测代码同在一个提交里，一起撤销。上游三条提交没有在本地落地任何
+`cherry-pick`，所以不涉及吸收账本的撤销。
 
 阶段 0 不涉及平台读取，暂无条目。阶段 1.2 起逐项登记，并沿用上一轮账本的
 runbook 字段（观察步骤、期望、由谁在哪台机器验证）。

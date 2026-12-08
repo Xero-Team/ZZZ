@@ -58,6 +58,12 @@ impl Animation {
 }
 
 /// An extension trait for adding the animation wrapper to both Elements and Components
+///
+/// Animations rendered through this trait automatically respect
+/// [`App::reduce_motion`](crate::App::reduce_motion): when it is set,
+/// the element is rendered in a static state (the end state for oneshot
+/// animations, the start state for repeating ones) and no animation frames are
+/// scheduled.
 pub trait AnimationExt {
     /// Render this component or element with an animation
     fn with_animation(
@@ -169,48 +175,63 @@ impl<E: IntoElement + 'static> Element for AnimationElement<E> {
                     let mut element = element.into_any_element();
                     return ((element.request_layout(window, cx), element), state);
                 }
-                let animation_ix = state
-                    .animation_ix
-                    .min(self.animations.len().saturating_sub(1));
-                state.animation_ix = animation_ix;
-                let animation = &self.animations[animation_ix];
-                // One-shot transitions are decoration: they cost frames on a CPU adapter
-                // without telling the user anything the finished state does not.
-                let duration = if animation.oneshot && cx.is_software_rendering() {
-                    Duration::ZERO
+                let (animation_ix, delta, done) = if cx.reduce_motion() {
+                    // The user asked the system to reduce motion, so the chain
+                    // settles immediately: a one-shot animation renders its end
+                    // state, a repeating one its start state, and neither
+                    // requests another frame.
+                    let animation_ix = self.animations.len() - 1;
+                    let delta = if self.animations[animation_ix].oneshot {
+                        1.0
+                    } else {
+                        0.0
+                    };
+                    (animation_ix, delta, true)
                 } else {
-                    animation.duration
-                };
+                    let animation_ix = state
+                        .animation_ix
+                        .min(self.animations.len().saturating_sub(1));
+                    state.animation_ix = animation_ix;
+                    let animation = &self.animations[animation_ix];
+                    // One-shot transitions are decoration: they cost frames on a CPU adapter
+                    // without telling the user anything the finished state does not.
+                    let duration = if animation.oneshot && cx.is_software_rendering() {
+                        Duration::ZERO
+                    } else {
+                        animation.duration
+                    };
 
-                let elapsed = if self.animations[animation_ix].synced && !duration.is_zero() {
-                    let elapsed = cx.background_executor().now() - cx.synced_animation_epoch;
-                    Duration::from_nanos((elapsed.as_nanos() % duration.as_nanos()) as u64)
-                } else {
-                    cx.background_executor().now() - state.start
-                };
-                let mut delta = if duration.is_zero() {
-                    2.0
-                } else {
-                    elapsed.as_secs_f32() / duration.as_secs_f32()
-                };
+                    let elapsed = if self.animations[animation_ix].synced && !duration.is_zero() {
+                        let elapsed = cx.background_executor().now() - cx.synced_animation_epoch;
+                        Duration::from_nanos((elapsed.as_nanos() % duration.as_nanos()) as u64)
+                    } else {
+                        cx.background_executor().now() - state.start
+                    };
+                    let mut delta = if duration.is_zero() {
+                        2.0
+                    } else {
+                        elapsed.as_secs_f32() / duration.as_secs_f32()
+                    };
 
-                let mut done = false;
-                if delta > 1.0 {
-                    if self.animations[animation_ix].oneshot {
-                        if animation_ix >= self.animations.len() - 1 {
+                    let mut done = false;
+                    if delta > 1.0 {
+                        if self.animations[animation_ix].oneshot {
+                            if animation_ix >= self.animations.len() - 1 {
+                                done = true;
+                            } else {
+                                state.start = cx.background_executor().now();
+                                state.animation_ix += 1;
+                            }
+                            delta = 1.0;
+                        } else if duration.is_zero() {
+                            delta = 1.0;
                             done = true;
                         } else {
-                            state.start = cx.background_executor().now();
-                            state.animation_ix += 1;
+                            delta %= 1.0;
                         }
-                        delta = 1.0;
-                    } else if duration.is_zero() {
-                        delta = 1.0;
-                        done = true;
-                    } else {
-                        delta %= 1.0;
                     }
-                }
+                    (animation_ix, delta, done)
+                };
                 let eased = (self.animations[animation_ix].easing)(delta);
                 let delta = if eased.is_finite() {
                     eased.clamp(0., 1.)
@@ -319,10 +340,63 @@ mod easing {
 
 #[cfg(test)]
 mod tests {
-    use crate::InteractiveElement;
-    use crate::div;
+    use std::cell::RefCell;
+
+    use crate::{
+        Context, InteractiveElement, Render, RequestFrameOptions, TestAppContext, Window,
+        WindowHandle, div, prelude::*,
+    };
 
     use super::*;
+
+    struct AnimationTestView {
+        rendered_deltas: Rc<RefCell<Vec<f32>>>,
+    }
+
+    impl Render for AnimationTestView {
+        fn render(&mut self, _window: &mut Window, _cx: &mut Context<Self>) -> impl IntoElement {
+            let rendered_deltas = self.rendered_deltas.clone();
+            div().size_full().child(div().with_animation(
+                "repeating-animation",
+                Animation::new(Duration::from_secs(1)).repeat(),
+                move |this, delta| {
+                    rendered_deltas.borrow_mut().push(delta);
+                    this
+                },
+            ))
+        }
+    }
+
+    fn open_test_window(
+        cx: &mut TestAppContext,
+    ) -> (Rc<RefCell<Vec<f32>>>, WindowHandle<AnimationTestView>) {
+        let rendered_deltas = Rc::new(RefCell::new(Vec::new()));
+        let window = cx.add_window({
+            let rendered_deltas = rendered_deltas.clone();
+            move |_, _| AnimationTestView { rendered_deltas }
+        });
+        cx.run_until_parked();
+        (rendered_deltas, window)
+    }
+
+    /// Delivers one frame the way the platform loop does: pending next-frame
+    /// callbacks run, then the window draws if anything marked it dirty.
+    ///
+    /// `require_presentation` is set because a test window reports itself
+    /// inactive, and an ordinary request inside the inactive interval is
+    /// deferred instead of served.
+    fn simulate_next_frame(window: &WindowHandle<AnimationTestView>, cx: &mut TestAppContext) {
+        let test_window = cx.test_window((*window).into());
+        test_window.simulate_frame_request(RequestFrameOptions {
+            require_presentation: true,
+            force_render: false,
+        });
+        cx.run_until_parked();
+    }
+
+    fn frame_wake_count(window: &WindowHandle<AnimationTestView>, cx: &TestAppContext) -> usize {
+        cx.test_window((*window).into()).frame_wake_count()
+    }
 
     // Before parent-animation-element, using .with_animation
     // would not allow chaining .parent after. This is just a
@@ -332,6 +406,36 @@ mod tests {
         let animation = Animation::new(Duration::from_secs(1)).repeat_synced();
         assert!(!animation.oneshot);
         assert!(animation.synced);
+    }
+
+    #[gpui::test]
+    fn test_repeating_animation_schedules_animation_frames(cx: &mut TestAppContext) {
+        let (rendered_deltas, window) = open_test_window(cx);
+
+        assert_eq!(rendered_deltas.borrow().len(), 1);
+
+        for expected_frames in 2..=3 {
+            simulate_next_frame(&window, cx);
+            assert_eq!(rendered_deltas.borrow().len(), expected_frames);
+        }
+    }
+
+    #[gpui::test]
+    fn test_reduce_motion_renders_single_static_frame(cx: &mut TestAppContext) {
+        cx.update(|cx| cx.set_reduce_motion(true));
+        let (rendered_deltas, window) = open_test_window(cx);
+
+        assert_eq!(*rendered_deltas.borrow(), vec![0.0]);
+
+        let wake_count = frame_wake_count(&window, cx);
+        simulate_next_frame(&window, cx);
+
+        assert_eq!(*rendered_deltas.borrow(), vec![0.0]);
+        assert_eq!(
+            frame_wake_count(&window, cx),
+            wake_count,
+            "a reduced-motion animation must not request another frame"
+        );
     }
 
     #[test]

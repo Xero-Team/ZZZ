@@ -269,6 +269,7 @@ App::read_credentials method & self , url : & str -> Task < Result < Option < (S
 App::read_from_clipboard method & self -> Option < ClipboardItem >
 App::read_from_find_pasteboard method & self -> Option < ClipboardItem >
 App::read_from_primary method & self -> Option < ClipboardItem >
+App::reduce_motion method & self -> bool
 App::ref_counts_drop_handle method & self -> impl Sized + use < >
 App::refresh_windows method & mut self
 App::register_inspector_element method <T : 'static , R : crate :: IntoElement , F> where F : 'static + FnMut (crate :: InspectorElementId , & T , & mut Window , & mut App) -> R , & mut self , factory : impl 'static + Fn (& mut Window , & mut App) -> F ,
@@ -289,6 +290,7 @@ App::set_inspector_renderer method & mut self , f : crate :: InspectorRenderer
 App::set_menus method & self , menus : impl IntoIterator < Item = Menu >
 App::set_prompt_builder method & mut self , renderer : impl Fn (PromptLevel , & str , Option < & str > , & [PromptButton] , PromptHandle , & mut Window , & mut App ,) -> RenderablePromptHandle + 'static ,
 App::set_quit_mode method & mut self , mode : QuitMode
+App::set_reduce_motion method & mut self , reduce_motion : bool
 App::set_restart_arguments method & mut self , arguments : Vec < OsString >
 App::set_restart_path method & mut self , path : PathBuf
 App::set_text_rendering_mode method & mut self , mode : TextRenderingMode

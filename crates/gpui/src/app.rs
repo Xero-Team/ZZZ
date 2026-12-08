@@ -64,6 +64,7 @@ mod context;
 mod entity_map;
 #[cfg(any(test, feature = "test-support"))]
 mod headless_app_context;
+mod motion;
 #[cfg(any(test, feature = "test-support"))]
 mod test_app;
 #[cfg(any(test, feature = "test-support"))]
@@ -161,6 +162,7 @@ pub struct App {
     pub(crate) window_update_stack: Vec<WindowUpdateEntry>,
     pub(crate) mode: GpuiMode,
     pub(crate) cursor_hide_mode: CursorHideMode,
+    pub(crate) reduce_motion: bool,
     pub(crate) synced_animation_epoch: Instant,
     pending_updates: usize,
     quit_mode: QuitMode,
@@ -259,6 +261,7 @@ impl App {
                 quit_mode: QuitMode::default(),
                 quitting: false,
                 cursor_hide_mode: CursorHideMode::default(),
+                reduce_motion: false,
                 synced_animation_epoch,
 
                 #[cfg(any(test, feature = "test-support", debug_assertions))]

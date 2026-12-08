@@ -570,14 +570,14 @@ elicitation.rs:1982`、`debugger_ui/src/new_process_modal.rs:999`、
 
 ## 14. 执行状态 {#execution-status}
 
-| 阶段 | 状态          | 结果                                                  |
-| ---- | ------------- | ----------------------------------------------------- |
-| 0    | `COMPLETE`    | §2 证据全部复现；基线 `316 passed` / `82+5+41 passed` |
-| 1.1  | `NOT STARTED` | —                                                     |
-| 1.2  | `NOT STARTED` | —                                                     |
-| 2    | `NOT STARTED` | —                                                     |
-| 3    | `NOT STARTED` | —                                                     |
-| 4    | `NOT STARTED` | —                                                     |
+| 阶段 | 状态          | 结果                                                                            |
+| ---- | ------------- | ------------------------------------------------------------------------------- |
+| 0    | `COMPLETE`    | §2 证据全部复现；基线 `316 passed` / `82+5+41 passed`                           |
+| 1.1  | `COMPLETE`    | 上游 `d06ebb7c03` 按 B 移植（gpui 三处）；`8b1497db` 维持 `C`；svg 无本地调用点 |
+| 1.2  | `NOT STARTED` | —                                                                               |
+| 2    | `NOT STARTED` | —                                                                               |
+| 3    | `NOT STARTED` | —                                                                               |
+| 4    | `NOT STARTED` | —                                                                               |
 
 执行开始后，本表与 `gpui-kit-adoption-progress.md` 同步更新；每条记录附
 命令、结果、证据路径与提交 SHA。
