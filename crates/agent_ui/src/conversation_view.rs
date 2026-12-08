@@ -51,7 +51,9 @@ use crate::message_editor::SessionCapabilities;
 use crate::{default_thread_title, resolve_agent_image};
 use lru::LruCache;
 use rope::Point;
-use settings::{NotifyWhenAgentWaiting, Settings as _, SettingsStore, ThinkingBlockDisplay};
+use settings::{
+    NotifyWhenAgentWaiting, Settings as _, SettingsStore, ThinkingBlockDisplay, ToolCallDisplay,
+};
 use std::num::NonZeroUsize;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -114,6 +116,9 @@ const TOKEN_THRESHOLD: u64 = 250;
 pub(crate) mod elicitation;
 mod thread_search_bar;
 mod thread_view;
+
+#[cfg(test)]
+mod tool_call_display_tests;
 pub use thread_view::*;
 
 pub struct QueuedMessage {
@@ -3396,7 +3401,9 @@ impl ConversationView {
     pub fn expand_tool_call(&mut self, tool_call_id: acp::ToolCallId, cx: &mut Context<Self>) {
         if let Some(active) = self.active_thread() {
             active.update(cx, |active, _cx| {
-                active.expanded_tool_calls.insert(tool_call_id);
+                active
+                    .tool_call_display_overrides
+                    .insert(tool_call_id, true);
             });
             cx.notify();
         }
@@ -5454,7 +5461,7 @@ pub(crate) mod tests {
         );
     }
 
-    async fn setup_conversation_view(
+    pub(crate) async fn setup_conversation_view(
         agent: impl AgentServer + 'static,
         cx: &mut TestAppContext,
     ) -> (Entity<ConversationView>, &mut VisualTestContext) {
@@ -6102,7 +6109,7 @@ pub(crate) mod tests {
         });
     }
 
-    fn active_thread(
+    pub(crate) fn active_thread(
         conversation_view: &Entity<ConversationView>,
         cx: &TestAppContext,
     ) -> Entity<ThreadView> {
@@ -6115,7 +6122,7 @@ pub(crate) mod tests {
         })
     }
 
-    fn message_editor(
+    pub(crate) fn message_editor(
         conversation_view: &Entity<ConversationView>,
         cx: &TestAppContext,
     ) -> Entity<MessageEditor> {
@@ -7466,73 +7473,6 @@ pub(crate) mod tests {
         });
     }
 
-    /// ACP servers such as opencode report a shell command's output as text
-    /// content instead of creating a terminal, so the card itself is the only
-    /// place that output can appear.
-    #[gpui::test]
-    async fn test_execute_tool_call_text_output_is_visible_by_default(cx: &mut TestAppContext) {
-        init_test(cx);
-
-        let shell_tool_call_id = acp::ToolCallId::new("shell-1");
-        let shell_tool_call = acp::ToolCall::new(shell_tool_call_id.clone(), "Run `ls`")
-            .kind(acp::ToolKind::Execute)
-            .status(acp::ToolCallStatus::Completed)
-            .content(vec!["file.txt".into()]);
-        let read_tool_call_id = acp::ToolCallId::new("read-1");
-        let read_tool_call = acp::ToolCall::new(read_tool_call_id.clone(), "Read `src/main.rs`")
-            .kind(acp::ToolKind::Read)
-            .status(acp::ToolCallStatus::Completed)
-            .content(vec!["fn main() {}".into()]);
-
-        let connection = StubAgentConnection::new();
-        connection.set_next_prompt_updates(vec![
-            acp::SessionUpdate::ToolCall(shell_tool_call),
-            acp::SessionUpdate::ToolCall(read_tool_call),
-        ]);
-
-        let (conversation_view, cx) =
-            setup_conversation_view(StubAgentServer::new(connection), cx).await;
-
-        let message_editor = message_editor(&conversation_view, cx);
-        message_editor.update_in(cx, |editor, window, cx| {
-            editor.set_text("List the files", window, cx);
-        });
-
-        active_thread(&conversation_view, cx)
-            .update_in(cx, |view, window, cx| view.send(window, cx));
-        cx.run_until_parked();
-
-        active_thread(&conversation_view, cx).read_with(cx, |view, cx| {
-            let thread = view.thread.read(cx);
-            let tool_calls = thread
-                .entries()
-                .iter()
-                .filter_map(|entry| match entry {
-                    AgentThreadEntry::ToolCall(tool_call) => Some(tool_call),
-                    _ => None,
-                })
-                .collect::<Vec<_>>();
-
-            let shell_tool_call = tool_calls
-                .iter()
-                .find(|tool_call| tool_call.id == shell_tool_call_id)
-                .expect("expected the execute tool call");
-            assert!(
-                view.is_tool_call_output_visible(shell_tool_call),
-                "the text output of an execute tool call should be expanded"
-            );
-
-            let read_tool_call = tool_calls
-                .iter()
-                .find(|tool_call| tool_call.id == read_tool_call_id)
-                .expect("expected the read tool call");
-            assert!(
-                !view.is_tool_call_output_visible(read_tool_call),
-                "a non-execute tool call keeps its output collapsed by default"
-            );
-        });
-    }
-
     /// A failed tool call carries the error output, so it expands on its own.
     #[gpui::test]
     async fn test_failed_tool_call_output_is_visible_by_default(cx: &mut TestAppContext) {
@@ -7573,7 +7513,7 @@ pub(crate) mod tests {
                 })
                 .expect("expected the failed tool call");
             assert!(
-                view.is_tool_call_output_visible(tool_call),
+                view.is_tool_call_output_visible(tool_call, cx),
                 "a failed tool call should show its output"
             );
         });

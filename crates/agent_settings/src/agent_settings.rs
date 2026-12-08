@@ -12,7 +12,7 @@ use serde::{Deserialize, Serialize};
 use settings::{
     DockPosition, DockSide, NotifyWhenAgentWaiting, PlaySoundWhenAgentDone, RegisterSetting,
     Settings, SettingsContent, SettingsStore, SidebarDockPosition, SidebarSide,
-    ThinkingBlockDisplay, ToolPermissionMode, update_settings_file,
+    ThinkingBlockDisplay, ToolCallDisplay, ToolPermissionMode, update_settings_file,
     update_settings_file_with_completion,
 };
 
@@ -144,8 +144,8 @@ pub struct AgentSettings {
     pub notify_when_agent_waiting: NotifyWhenAgentWaiting,
     pub play_sound_when_agent_done: PlaySoundWhenAgentDone,
     pub single_file_review: bool,
-    pub expand_edit_card: bool,
-    pub expand_terminal_card: bool,
+    pub edit_card_display: ToolCallDisplay,
+    pub tool_call_display: ToolCallDisplay,
     pub terminal_init_command: Option<String>,
     pub thinking_display: ThinkingBlockDisplay,
     pub cancel_generation_on_terminal_stop: bool,
@@ -391,12 +391,12 @@ impl Settings for AgentSettings {
             single_file_review: agent
                 .single_file_review
                 .expect("invariant: settings defaults provide single_file_review"),
-            expand_edit_card: agent
-                .expand_edit_card
-                .expect("invariant: settings defaults provide expand_edit_card"),
-            expand_terminal_card: agent
-                .expand_terminal_card
-                .expect("invariant: settings defaults provide expand_terminal_card"),
+            edit_card_display: agent
+                .edit_card_display
+                .expect("invariant: settings defaults provide edit_card_display"),
+            tool_call_display: agent
+                .tool_call_display
+                .expect("invariant: settings defaults provide tool_call_display"),
             terminal_init_command: agent
                 .terminal_init_command
                 .filter(|command| !command.trim().is_empty()),

@@ -27,9 +27,9 @@ crates/agent_ui/src/agent_ui.rs	1041
 crates/agent_ui/src/completion_provider.rs	2924
 crates/agent_ui/src/config_options.rs	1866
 crates/agent_ui/src/conversation_view/elicitation.rs	2511
-crates/agent_ui/src/conversation_view.rs	9470
+crates/agent_ui/src/conversation_view.rs	9410
 crates/agent_ui/src/conversation_view/thread_search_bar.rs	958
-crates/agent_ui/src/conversation_view/thread_view.rs	10500
+crates/agent_ui/src/conversation_view/thread_view.rs	7537
 crates/agent_ui/src/mention_set.rs	1531
 crates/agent_ui/src/message_editor.rs	5336
 crates/agent_ui/src/model_selector.rs	1006

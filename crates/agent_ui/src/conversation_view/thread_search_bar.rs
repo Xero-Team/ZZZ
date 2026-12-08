@@ -925,7 +925,7 @@ fn collect_markdowns(
         }
         AgentThreadEntry::ToolCall(tool_call) => {
             out.push(tool_call.label.clone());
-            if thread_view.is_tool_call_output_visible(tool_call) {
+            if thread_view.is_tool_call_output_visible(tool_call, cx) {
                 out.extend(
                     tool_call
                         .content

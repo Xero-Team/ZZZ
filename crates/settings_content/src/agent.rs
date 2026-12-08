@@ -9,67 +9,9 @@ use crate::ExtendingVec;
 
 use crate::DockPosition;
 
-/// Where to position the threads sidebar.
-#[derive(
-    Clone,
-    Copy,
-    Debug,
-    Default,
-    PartialEq,
-    Eq,
-    Serialize,
-    Deserialize,
-    JsonSchema,
-    MergeFrom,
-    strum::VariantArray,
-    strum::VariantNames,
-)]
-#[serde(rename_all = "snake_case")]
-pub enum SidebarDockPosition {
-    /// Always show the sidebar on the left side.
-    #[default]
-    Left,
-    /// Always show the sidebar on the right side.
-    Right,
-}
+mod display;
 
-#[derive(Copy, Clone, Debug, Default, PartialEq, Eq)]
-pub enum SidebarSide {
-    #[default]
-    Left,
-    Right,
-}
-
-/// How thinking blocks should be displayed by default in the agent panel.
-#[derive(
-    Clone,
-    Copy,
-    Debug,
-    Default,
-    PartialEq,
-    Eq,
-    Serialize,
-    Deserialize,
-    JsonSchema,
-    MergeFrom,
-    strum::VariantArray,
-    strum::VariantNames,
-)]
-#[serde(rename_all = "snake_case")]
-pub enum ThinkingBlockDisplay {
-    /// Thinking blocks fully expand during streaming, then auto-collapse
-    /// when the model finishes thinking. Users can re-expand after collapse.
-    #[default]
-    Auto,
-    /// Thinking blocks auto-expand with a height constraint during streaming,
-    /// then remain in their constrained state when complete. Users can click
-    /// to fully expand or collapse.
-    Preview,
-    /// Thinking blocks are always fully expanded by default (no height constraint).
-    AlwaysExpanded,
-    /// Thinking blocks are always collapsed by default.
-    AlwaysCollapsed,
-}
+pub use display::{SidebarDockPosition, SidebarSide, ThinkingBlockDisplay, ToolCallDisplay};
 
 #[with_fallible_options]
 #[derive(Clone, PartialEq, Serialize, Deserialize, JsonSchema, MergeFrom, Debug, Default)]
@@ -139,14 +81,21 @@ pub struct AgentSettingsContent {
     ///
     /// Default: false
     pub single_file_review: Option<bool>,
-    /// Whether to have edit cards in the agent panel expanded, showing a preview of the full diff.
+    /// How edit cards are displayed by default in the agent panel.
     ///
-    /// Default: true
-    pub expand_edit_card: Option<bool>,
-    /// Whether to have terminal cards in the agent panel expanded, showing the whole command output.
+    /// `auto` folds a finished edit away, `always_expanded` keeps the diff
+    /// visible, and `always_collapsed` leaves it folded until clicked.
     ///
-    /// Default: true
-    pub expand_terminal_card: Option<bool>,
+    /// Default: always_expanded
+    pub edit_card_display: Option<ToolCallDisplay>,
+    /// How tool calls other than edits are displayed by default in the agent
+    /// panel.
+    ///
+    /// `auto` folds a finished call away, `always_expanded` keeps its output
+    /// visible, and `always_collapsed` leaves it folded until clicked.
+    ///
+    /// Default: auto
+    pub tool_call_display: Option<ToolCallDisplay>,
     /// Command to automatically run when ZZZ creates a terminal thread shell in the agent panel.
     /// The command is sent to the shell as if typed, so it is interpreted by your configured
     /// shell (including on Windows and remote/WSL projects). An empty string disables this behavior.

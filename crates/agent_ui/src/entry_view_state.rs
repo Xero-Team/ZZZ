@@ -2,7 +2,6 @@ use std::ops::Range;
 
 use acp_thread::{AcpThread, AgentThreadEntry};
 use agent::ThreadStore;
-use agent_client_protocol::v1::schema as acp;
 use collections::HashMap;
 use editor::{Editor, EditorEvent, EditorMode, MinimapVisibility, SizingBehavior};
 use gpui::{
@@ -127,14 +126,8 @@ impl EntryViewState {
                 }
             }
             AgentThreadEntry::ToolCall(tool_call) => {
-                let id = tool_call.id.clone();
                 let terminals = tool_call.terminals().cloned().collect::<Vec<_>>();
                 let diffs = tool_call.diffs().cloned().collect::<Vec<_>>();
-                let reports_text_output = terminals.is_empty()
-                    && matches!(tool_call.kind, acp::ToolKind::Execute)
-                    && !tool_call.content.is_empty();
-                let reports_failure =
-                    matches!(tool_call.status, acp_thread::ToolCallStatus::Failed);
 
                 let views = if let Some(Entry::ToolCall(tool_call)) = self.entries.get_mut(index) {
                     &mut tool_call.content
@@ -144,8 +137,6 @@ impl EntryViewState {
                         Entry::ToolCall(ToolCallEntry {
                             content: HashMap::default(),
                             focus_handle: cx.focus_handle(),
-                            announced_text_output: false,
-                            announced_failure: false,
                         }),
                     );
                     let Some(Entry::ToolCall(tool_call)) = self.entries.get_mut(index) else {
@@ -154,34 +145,19 @@ impl EntryViewState {
                     &mut tool_call.content
                 };
 
-                let is_tool_call_completed =
-                    matches!(tool_call.status, acp_thread::ToolCallStatus::Completed);
-
                 for terminal in terminals {
-                    match views.entry(terminal.entity_id()) {
-                        collections::hash_map::Entry::Vacant(entry) => {
-                            let element = create_terminal(
-                                self.workspace.clone(),
-                                self.project.clone(),
-                                terminal,
-                                window,
-                                cx,
-                            )
-                            .into_any();
-                            cx.emit(EntryViewEvent {
-                                entry_index: index,
-                                view_event: ViewEvent::NewTerminal(id.clone()),
-                            });
-                            entry.insert(element);
-                        }
-                        collections::hash_map::Entry::Occupied(_entry) => {
-                            if is_tool_call_completed && terminal.read(cx).output().is_none() {
-                                cx.emit(EntryViewEvent {
-                                    entry_index: index,
-                                    view_event: ViewEvent::TerminalMovedToBackground(id.clone()),
-                                });
-                            }
-                        }
+                    if let collections::hash_map::Entry::Vacant(entry) =
+                        views.entry(terminal.entity_id())
+                    {
+                        let element = create_terminal(
+                            self.workspace.clone(),
+                            self.project.clone(),
+                            terminal,
+                            window,
+                            cx,
+                        )
+                        .into_any();
+                        entry.insert(element);
                     }
                 }
 
@@ -219,36 +195,7 @@ impl EntryViewState {
                             }
                         })
                         .detach();
-                        cx.emit(EntryViewEvent {
-                            entry_index: index,
-                            view_event: ViewEvent::NewDiff(id.clone()),
-                        });
                         editor.into_any()
-                    });
-                }
-
-                let (announce_text_output, announce_failure) = if let Some(Entry::ToolCall(entry)) =
-                    self.entries.get_mut(index)
-                {
-                    let announce_text_output = reports_text_output && !entry.announced_text_output;
-                    let announce_failure = reports_failure && !entry.announced_failure;
-                    entry.announced_text_output |= announce_text_output;
-                    entry.announced_failure |= announce_failure;
-                    (announce_text_output, announce_failure)
-                } else {
-                    (false, false)
-                };
-
-                if announce_text_output {
-                    cx.emit(EntryViewEvent {
-                        entry_index: index,
-                        view_event: ViewEvent::NewToolCallTextOutput(id.clone()),
-                    });
-                }
-                if announce_failure {
-                    cx.emit(EntryViewEvent {
-                        entry_index: index,
-                        view_event: ViewEvent::ToolCallFailed(id),
                     });
                 }
             }
@@ -334,14 +281,6 @@ pub struct EntryViewEvent {
 }
 
 pub enum ViewEvent {
-    NewDiff(acp::ToolCallId),
-    NewTerminal(acp::ToolCallId),
-    /// An execute tool call reported output as text content instead of a
-    /// terminal. Emitted once, when that content first arrives.
-    NewToolCallTextOutput(acp::ToolCallId),
-    /// A tool call failed. Emitted once, the first time its failure is seen.
-    ToolCallFailed(acp::ToolCallId),
-    TerminalMovedToBackground(acp::ToolCallId),
     MessageEditorEvent(Entity<MessageEditor>, MessageEditorEvent),
     OpenDiffLocation {
         path: String,
@@ -374,14 +313,6 @@ impl AssistantMessageEntry {
 pub struct ToolCallEntry {
     content: HashMap<EntityId, AnyEntity>,
     focus_handle: FocusHandle,
-    /// Whether `ViewEvent::NewToolCallTextOutput` was already emitted. Text
-    /// output arrives over several updates, and re-emitting would reopen a card
-    /// the user collapsed.
-    announced_text_output: bool,
-    /// Whether `ViewEvent::ToolCallFailed` was already emitted. A failure
-    /// arrives as a status update and stays failed, so this keeps a later
-    /// update from reopening a card the user collapsed.
-    announced_failure: bool,
 }
 
 #[derive(Debug)]

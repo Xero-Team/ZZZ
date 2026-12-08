@@ -1316,14 +1316,20 @@
     //
     // Default: never
     "play_sound_when_agent_done": "never",
-    // Whether to have edit cards in the agent panel expanded, showing a preview of the full diff.
+    // How edit cards are displayed by default in the agent panel.
     //
-    // Default: true
-    "expand_edit_card": true,
-    // Whether to have terminal cards in the agent panel expanded, showing the whole command output.
+    // `auto` folds a finished edit away, `always_expanded` keeps the diff visible,
+    // and `always_collapsed` leaves it folded until clicked.
     //
-    // Default: true
-    "expand_terminal_card": true,
+    // Default: always_expanded
+    "edit_card_display": "always_expanded",
+    // How tool calls other than edits are displayed by default in the agent panel.
+    //
+    // `auto` folds a finished call away, `always_expanded` keeps its output visible,
+    // and `always_collapsed` leaves it folded until clicked.
+    //
+    // Default: auto
+    "tool_call_display": "auto",
     // How thinking blocks should be displayed by default in the agent panel.
     //
     // Default: auto

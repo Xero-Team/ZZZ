@@ -863,7 +863,7 @@ mod tests {
     use crate::tools::TerminalTool;
     use agent_settings::{AgentProfileId, CompiledRegex, InvalidRegexPattern, ToolRules};
     use gpui::px;
-    use settings::{DockPosition, NotifyWhenAgentWaiting, PlaySoundWhenAgentDone};
+    use settings::{DockPosition, NotifyWhenAgentWaiting, PlaySoundWhenAgentDone, ToolCallDisplay};
     use std::sync::Arc;
 
     fn test_agent_settings(tool_permissions: ToolPermissions) -> AgentSettings {
@@ -880,8 +880,8 @@ mod tests {
             notify_when_agent_waiting: NotifyWhenAgentWaiting::default(),
             play_sound_when_agent_done: PlaySoundWhenAgentDone::default(),
             single_file_review: false,
-            expand_edit_card: true,
-            expand_terminal_card: true,
+            edit_card_display: ToolCallDisplay::AlwaysExpanded,
+            tool_call_display: ToolCallDisplay::Auto,
             terminal_init_command: None,
             cancel_generation_on_terminal_stop: true,
             use_modifier_to_send: true,
