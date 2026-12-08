@@ -18,7 +18,7 @@ crates/agent_settings/src/agent_settings.rs	1286
 crates/agent/src/db.rs	899
 crates/agent/src/tool_permissions.rs	2764
 crates/agent/src/tool_protocol.rs	1228
-crates/agent_ui/src/agent_configuration/configure_context_server_modal.rs	1761
+crates/agent_ui/src/agent_configuration/configure_context_server_modal.rs	1253
 crates/agent_ui/src/agent_configuration/manage_profiles_modal.rs	899
 crates/agent_ui/src/agent_configuration.rs	1288
 crates/agent_ui/src/agent_diff.rs	2352
@@ -187,7 +187,8 @@ crates/grammars/src/grammars.rs	2050
 crates/idea_import/src/idea_import.rs	1448
 crates/image_viewer/src/image_viewer.rs	1197
 crates/inspector_ui/src/div_inspector.rs	841
-crates/keymap_editor/src/keymap_editor.rs	4663
+crates/keymap_editor/src/keybinding_editor_modal.rs	877
+crates/keymap_editor/src/keymap_editor.rs	3797
 crates/keymap_editor/src/ui_components/keystroke_input.rs	1634
 crates/language_model_core/src/tool_schema.rs	1240
 crates/language/src/buffer.rs	6196
@@ -257,7 +258,7 @@ crates/proto/src/proto.rs	1095
 crates/proto/src/vfs_conversion.rs	1465
 crates/recent_projects/src/recent_projects.rs	3421
 crates/recent_projects/src/remote_connections.rs	1315
-crates/recent_projects/src/remote_servers.rs	3952
+crates/recent_projects/src/remote_servers.rs	3885
 crates/remote_connection/src/remote_connection.rs	856
 crates/remote_server/src/headless_project.rs	1715
 crates/remote_server/src/server.rs	1527

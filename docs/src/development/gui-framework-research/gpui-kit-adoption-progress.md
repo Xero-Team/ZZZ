@@ -735,18 +735,18 @@ divergence 小节，历史记法是 `gpui-refactor-progress.md` 里的 `Upstream
 只有 `ui::Modal` 的点位需要这个 builder，其余自定义模态视图自己管焦点，不在本
 计划范围：
 
-| 位置                                                                                  | 组件                               | 现成容器句柄                                          | 建议                                         |
-| ------------------------------------------------------------------------------------- | ---------------------------------- | ----------------------------------------------------- | -------------------------------------------- |
-| `crates/agent_ui/src/agent_configuration/configure_context_server_modal.rs:1519`      | `ConfigureContextServerModal`      | 无——`focus_handle()`（`:1036`）取的是编辑器句柄       | 先在 `new` 里 `cx.focus_handle()` 建容器句柄 |
-| `crates/agent_ui/src/agent_configuration/configure_context_server_tools_modal.rs:164` | `ConfigureContextServerToolsModal` | 有——字段 `:14`，已 `.track_focus`（`:162`）           | 直接 `.focus_trap(&self.focus_handle)`       |
-| `crates/agent_ui/src/thread_import.rs:410`                                            | `ThreadImportModal`                | 有——字段 `:92`，已 `.track_focus`（`:400`）           | 直接接                                       |
-| `crates/database_ui/src/connection_dialog.rs:654`                                     | `ConnectionDialog`                 | 无——`focus_handle()`（`:499`）取 `name_editor` 的句柄 | 先建容器句柄                                 |
-| `crates/keymap_editor/src/keymap_editor.rs:3207`                                      | `KeymapEditor`                     | 有——字段 `:435`，已 `.track_focus`（`:2032`）         | 直接接                                       |
-| `crates/recent_projects/src/disconnected_overlay.rs:207`                              | `DisconnectedOverlay`              | 有——字段 `:21`，已 `.track_focus`（`:200`）           | 直接接                                       |
-| `crates/recent_projects/src/remote_servers.rs:3480`                                   | `RemoteServerProjects`             | 有——字段 `:66`                                        | 直接接                                       |
+| 位置                                                                                  | 组件                               | 现成容器句柄                                                                                        | 建议                                         |
+| ------------------------------------------------------------------------------------- | ---------------------------------- | --------------------------------------------------------------------------------------------------- | -------------------------------------------- |
+| `crates/agent_ui/src/agent_configuration/configure_context_server_modal.rs:1519`      | `ConfigureContextServerModal`      | 无——`focus_handle()`（`:1036`）取的是编辑器句柄                                                     | 先在 `new` 里 `cx.focus_handle()` 建容器句柄 |
+| `crates/agent_ui/src/agent_configuration/configure_context_server_tools_modal.rs:164` | `ConfigureContextServerToolsModal` | 有——字段 `:14`，已 `.track_focus`（`:162`）                                                         | 直接 `.focus_trap(&self.focus_handle)`       |
+| `crates/agent_ui/src/thread_import.rs:410`                                            | `ThreadImportModal`                | 有——字段 `:92`，已 `.track_focus`（`:400`）                                                         | 直接接                                       |
+| `crates/database_ui/src/connection_dialog.rs:654`                                     | `ConnectionDialog`                 | 无——`focus_handle()`（`:499`）取 `name_editor` 的句柄                                               | 先建容器句柄                                 |
+| `crates/keymap_editor/src/keymap_editor.rs:3207`                                      | `KeybindingEditorModal`            | 无——`focus_handle()` 取 `action_editor` / `keybind_editor` 的句柄；`:435` 与 `:2032` 属于另一个视图 | 先建容器句柄                                 |
+| `crates/recent_projects/src/disconnected_overlay.rs:207`                              | `DisconnectedOverlay`              | 有——字段 `:21`，已 `.track_focus`（`:200`）                                                         | 直接接                                       |
+| `crates/recent_projects/src/remote_servers.rs:3480`                                   | `RemoteServerProjects`             | 有——字段 `:66`                                                                                      | 直接接                                       |
 
 本阶段只补清单，不改这 7 处的焦点行为：接线等于替调用方决定「打开即聚焦、关闭即
-归还」，那是持有打开状态的视图的状态机。五个已有容器句柄的点位可以直接接，两个没有
+归还」，那是持有打开状态的视图的状态机。四个已有容器句柄的点位可以直接接，三个没有
 的点位必须先有容器句柄——它们现在的 `focus_handle()` 返回的是子编辑器的句柄，拿来
 当陷阱容器会让陷阱跟着当前编辑器漂移。
 
@@ -818,12 +818,89 @@ docs 改动无关。按"修代码、不放松门禁"处理：
 - 门禁欠账：`// SAFETY:` / `// reason:` / `reason = "..."` 都是注释，回退即还原那三行
   基线数字，并把链式 `expect` 写回一行。
 
+## 后续：七个 `Modal::new` 点位的焦点陷阱接线 {#modal-focus-trap-wiring}
+
+阶段 4 只补清单；这一段把清单落成代码，七个点位全部接上。
+
+接线一律落在**视图自己的 render 根节点**，没有用 `ui::Modal::focus_trap`：后者只标
+记模态的 body 容器（`crates/ui/src/components/modal.rs:94`），会把 header 和 footer
+里的 Tab 停靠点留在陷阱外。新增用例
+`trapping_the_render_root_keeps_the_modal_header_reachable`
+（`crates/ui/tests/focus_trap.rs:306`）把这个差别钉住：同一条 Tab 序列下，body 陷阱
+在最后一个 body 停靠点上绕回第一个，根节点陷阱则走到 header 的停靠点。为此
+`Modal::focus_trap` 的文档补了一句「只覆盖 body，footer 有停靠点的视图请陷阱自己的
+render 根」。
+
+| 组件                               | 容器句柄                                         | 接线位置                                                  |
+| ---------------------------------- | ------------------------------------------------ | --------------------------------------------------------- |
+| `ConfigureContextServerToolsModal` | 既有字段（`:14`）                                | 根 `div()` 的 `.track_focus` 换成 `.focus_trap`（`:162`） |
+| `ThreadImportModal`                | 既有字段（`:92`）                                | 根 `v_flex()` 同上（`:395`，放在 `.id(...)` 之前）        |
+| `DisconnectedOverlay`              | 既有字段（`:21`）                                | 根 `div()` 同上（`:200`）                                 |
+| `RemoteServerProjects`             | 既有字段（`:66`）                                | 根 `div()` 新增（`:3618`）；`Mode` 各分支都在这个根下     |
+| `KeybindingEditorModal`            | 新字段（`keybinding_editor_modal.rs:24`）        | 根 `v_flex()`（`:652`）                                   |
+| `ConfigureContextServerModal`      | 新字段（`configure_context_server_modal.rs:69`） | 根 `div()`（`:996`）                                      |
+| `ConnectionDialog`                 | 新字段（`connection_dialog.rs:49`）              | 根 `div()`（`:653`）                                      |
+
+三个新字段都用 `cx.focus_handle()`（构造处各有一次），因为这三个视图的
+`Focusable::focus_handle()` 返回的是内部编辑器的句柄：拿它当陷阱容器，`contains`
+就只认那个编辑器的子树，陷阱会跟着当前焦点漂移。打开与关闭时的焦点进入/归还仍由
+`ModalLayer::show_modal` 和视图自己负责，本次没有改动。
+
+### 清单的一处更正 {#modal-focus-trap-wiring-correction}
+
+阶段 4 的清单把 `keymap_editor.rs:3207` 记成「`KeymapEditor`，已有字段 `:435`、
+`.track_focus` 在 `:2032`」。实测那是 `KeymapEditor` 这个表格视图的句柄与渲染根，
+不是 `KeybindingEditorModal` 的——后者没有任何容器句柄，`:3207` 的 `Modal` 是嵌在它
+的无 `track_focus` 的根 `v_flex()` 里。所以缺容器句柄的是**三个**组件而不是两个，
+上表与阶段 4 的清单都已按实测改正。
+
+### 被 `check file-size` 逼出来的三次拆分 {#modal-focus-trap-wiring-splits}
+
+接线本身在三个文件里各多出几行，三个文件的基线正好卡在原长度上，因此按仓库规则
+拆文件、并把基线随之下调（`file_size_baseline.tsv`）：
+
+| 文件                                                    | 改动前 → 后 | 新模块                                                          | 内容                                                         |
+| ------------------------------------------------------- | ----------- | --------------------------------------------------------------- | ------------------------------------------------------------ |
+| `crates/keymap_editor/src/keymap_editor.rs`             | 4663 → 3797 | `keybinding_editor_modal.rs`（877）                             | `KeybindingEditorModal` 与 `KeybindingEditorModalFocusState` |
+| `crates/agent_ui/.../configure_context_server_modal.rs` | 1761 → 1253 | `configure_context_server_modal/configuration_source.rs`（527） | `ConfigurationSource` / `ConfigurationTarget` 与四条输入解析 |
+| `crates/recent_projects/src/remote_servers.rs`          | 3952 → 3885 | `remote_servers/ssh_config_watch.rs`（76）                      | SSH 配置文件的监视循环                                       |
+
+三个新模块都是 `use super::*;` 的子模块，父模块的私有项对子模块可见，因此只需要给
+父模块要用的项加 `pub(super)`，没有改变任何对外路径。搬移把两个门禁的按文件计数也
+搬动了，`silent_discards_baseline.tsv`（`keymap_editor.rs` 4 → 2，新增 `2`）与
+`panicking_calls_baseline.tsv`（7 → 3，新增 `4`）各按实测下调/新增一行，都不是上调
+额度。
+
+## 验证（接线） {#modal-focus-trap-wiring-verify}
+
+| 命令                                                                                     | 结果                                      |
+| ---------------------------------------------------------------------------------------- | ----------------------------------------- |
+| `cargo test -p ui --test focus_trap`                                                     | `PASS`——`5 passed`（含新增的根节点用例）  |
+| `cargo test -p ui`                                                                       | `PASS`——`79 + 5 + 2 + 41 passed`          |
+| `cargo test -p agent_ui -p keymap_editor -p recent_projects -p database_ui`              | `PASS`——`326 / 47 / 39 / 33 passed`       |
+| `cargo fmt -p agent_ui -p keymap_editor -p recent_projects -p database_ui -p ui --check` | `PASS`                                    |
+| `cargo xtask check all`                                                                  | `PASS`——`all 31 repository checks passed` |
+| `cargo xtask clippy`                                                                     | `PASS`                                    |
+
+证据在 `.tmp/gpui-kit-adoption/focus-trap-wiring/`。**未做**的是这七个真实视图的端到端
+Tab 走查：它们都需要完整工作区夹具，仓库里没有现成的（`database_ui` 没有 tests
+目录，`remote_servers.rs` 只有过滤与建主机两个单元测试模块）。已覆盖的是 `ui::Modal`
+层面的陷阱语义与「根节点 / body」的差别，加上逐点位的结构核对；真实窗口的走查仍列在
+阶段 3 的 `NOT RUN` 项里。
+
+### 回退（接线） {#modal-focus-trap-wiring-rollback}
+
+把七处 `.focus_trap(...)` 换回原样（三处换回 `.track_focus`，四处删掉），删掉三个
+新字段与其初始化，`modal.rs` 的文档句一并删掉；三次拆分则按文件还原，并恢复
+`file_size_baseline.tsv` / `silent_discards_baseline.tsv` /
+`panicking_calls_baseline.tsv` 里对应的行。
+
 ## Next actions {#next}
 
-本计划到此结束。剩余的真机项都在 runbook 里，等有对应主机的维护者执行：macOS /
-Windows / Web 的减弱动效走查，以及阶段 3 的两条键盘走查（真实窗口的 Tab 回路、
-`editor::Tab` 与陷阱的叠加）。要把 `Modal` 的 7 个调用点接上句柄，先按
-「其余 `Modal::new` 调用点的句柄清单」给两个缺句柄的组件补容器句柄。
+计划的四个阶段与后续的七个 `Modal::new` 接线都已完成。剩余的都是只能在真机上做的
+项，写在 runbook 里等有对应主机的维护者执行：macOS / Windows / Web 的减弱动效走查，
+以及阶段 3 与本次接线的键盘走查（真实窗口的 Tab 回路、`editor::Tab` 与陷阱的叠加、
+七个模态的焦点进入与归还）。
 
 ## Suggested .rules additions {#rules}
 

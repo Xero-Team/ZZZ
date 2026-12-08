@@ -54,7 +54,8 @@ crates/gpui_web/src/platform.rs	3
 crates/gpui_web/src/window.rs	6
 crates/gpui_windows/src/dialog.rs	4
 crates/gpui_windows/src/window.rs	2
-crates/keymap_editor/src/keymap_editor.rs	4
+crates/keymap_editor/src/keybinding_editor_modal.rs	2
+crates/keymap_editor/src/keymap_editor.rs	2
 crates/language/src/buffer.rs	6
 crates/language/src/language_registry.rs	4
 crates/language/src/language_settings.rs	2

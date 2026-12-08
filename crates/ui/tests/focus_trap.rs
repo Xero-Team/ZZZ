@@ -8,7 +8,7 @@ use gpui::{
     IntoElement, KeyDownEvent, Keystroke, ParentElement as _, Render, Styled as _, TestAppContext,
     Window, div, px,
 };
-use ui::{AlertModal, Modal};
+use ui::{AlertModal, Modal, ModalHeader};
 
 struct TrapModalView {
     alert: bool,
@@ -230,4 +230,88 @@ fn entering_and_leaving_the_trap_is_the_callers_job() {
     focus_and_draw(&mut cx, window, &view.modal_focus);
     press_tab(&mut cx, window, false);
     assert_focused(&mut cx, window, &view.first);
+}
+
+/// The shape real views use: the trap sits on the view's render root, so the
+/// tab stops in the modal header and footer stay inside it. `Modal::focus_trap`
+/// alone marks only the body container, leaving the header's stops unreachable.
+struct WrappedModalView {
+    focus: FocusHandle,
+    header: FocusHandle,
+    first: FocusHandle,
+    second: FocusHandle,
+}
+
+impl Render for WrappedModalView {
+    fn render(&mut self, _window: &mut Window, _cx: &mut Context<Self>) -> impl IntoElement {
+        let header_stop = div()
+            .track_focus(&self.header)
+            .id("wrapped-header")
+            .size(px(20.))
+            .into_any_element();
+        let first = div()
+            .track_focus(&self.first)
+            .id("wrapped-first")
+            .size(px(20.))
+            .into_any_element();
+        let second = div()
+            .track_focus(&self.second)
+            .id("wrapped-second")
+            .size(px(20.))
+            .into_any_element();
+
+        div()
+            .focus_trap(&self.focus)
+            .child(
+                Modal::new("wrapped-modal", None)
+                    .header(ModalHeader::new().child(header_stop))
+                    .child(first)
+                    .child(second),
+            )
+            .into_any_element()
+    }
+}
+
+fn open_wrapped() -> (TestAppContext, AnyWindowHandle, WrappedModalView) {
+    let mut cx = TestAppContext::single();
+    init(&mut cx);
+    let focus = cx.update(|cx| cx.focus_handle().tab_stop(false));
+    let header = cx.update(|cx| cx.focus_handle().tab_stop(true));
+    let first = cx.update(|cx| cx.focus_handle().tab_stop(true));
+    let second = cx.update(|cx| cx.focus_handle().tab_stop(true));
+    let window: AnyWindowHandle = cx
+        .add_window({
+            let focus = focus.clone();
+            let header = header.clone();
+            let first = first.clone();
+            let second = second.clone();
+            move |_, _| WrappedModalView {
+                focus,
+                header,
+                first,
+                second,
+            }
+        })
+        .into();
+    let view = WrappedModalView {
+        focus,
+        header,
+        first,
+        second,
+    };
+    (cx, window, view)
+}
+
+#[test]
+fn trapping_the_render_root_keeps_the_modal_header_reachable() {
+    let (mut cx, window, view) = open_wrapped();
+
+    focus_and_draw(&mut cx, window, &view.first);
+    press_tab(&mut cx, window, false);
+    assert_focused(&mut cx, window, &view.second);
+    press_tab(&mut cx, window, false);
+    assert!(
+        is_focused(&mut cx, window, &view.header),
+        "a trap on the render root should reach the header stop, which a body-only trap skips"
+    );
 }

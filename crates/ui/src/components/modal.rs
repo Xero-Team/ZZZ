@@ -39,6 +39,10 @@ impl Modal {
     /// modal is open creates it once (with `cx.focus_handle()`) instead of
     /// calling this from inside `render`. Entering and restoring focus stay with
     /// that view as well.
+    ///
+    /// The trap covers the body only. A view whose header or footer holds tab
+    /// stops should trap its own render root with `gpui::Div::focus_trap`
+    /// instead, so those stops stay reachable.
     pub fn focus_trap(mut self, focus_handle: &FocusHandle) -> Self {
         self.focus_trap = Some(focus_handle.clone());
         self

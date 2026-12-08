@@ -392,12 +392,12 @@ impl Render for ThreadImportModal {
             .collect::<Vec<_>>();
 
         v_flex()
+            .focus_trap(&self.focus_handle)
             .id("thread-import-modal")
             .key_context("ThreadImportModal")
             .w(rems(34.))
             .elevation_3(cx)
             .overflow_hidden()
-            .track_focus(&self.focus_handle)
             .on_action(cx.listener(Self::cancel))
             .on_action(cx.listener(Self::confirm))
             .on_action(cx.listener(Self::select_next))

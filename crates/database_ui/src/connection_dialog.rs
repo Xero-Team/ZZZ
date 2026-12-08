@@ -45,6 +45,8 @@ pub struct ConnectionDialog {
     message: Option<(SharedString, MessageKind)>,
     busy: bool,
     task: Option<Task<()>>,
+    /// Trap container; `focus_handle()` returns the name editor.
+    focus_handle: FocusHandle,
 }
 
 /// Localized, classified error text. The driver's diagnostic is appended, but
@@ -161,6 +163,7 @@ impl ConnectionDialog {
             message: None,
             busy: false,
             task: None,
+            focus_handle: cx.focus_handle(),
         }
     }
 
@@ -647,6 +650,7 @@ impl Render for ConnectionDialog {
             .elevation_3(cx)
             .occlude()
             .w(rems(34.))
+            .focus_trap(&self.focus_handle)
             .key_context("DatabaseConnectionDialog")
             .on_action(cx.listener(Self::cancel))
             .on_action(cx.listener(Self::confirm))

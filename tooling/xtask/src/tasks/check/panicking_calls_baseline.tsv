@@ -186,7 +186,8 @@ crates/image_viewer/src/image_viewer_settings.rs	2
 crates/inspector_ui/build.rs	1
 crates/journal/src/journal.rs	3
 crates/json_schema_store/src/json_schema_store.rs	11
-crates/keymap_editor/src/keymap_editor.rs	7
+crates/keymap_editor/src/keybinding_editor_modal.rs	4
+crates/keymap_editor/src/keymap_editor.rs	3
 crates/language/src/buffer.rs	6
 crates/language/src/language.rs	4
 crates/language/src/language_registry.rs	2

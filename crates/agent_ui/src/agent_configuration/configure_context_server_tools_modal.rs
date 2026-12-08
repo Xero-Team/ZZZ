@@ -159,7 +159,7 @@ impl Render for ConfigureContextServerToolsModal {
             .elevation_3(cx)
             .w(rems(34.))
             .on_action(cx.listener(Self::cancel))
-            .track_focus(&self.focus_handle)
+            .focus_trap(&self.focus_handle)
             .child(
                 Modal::new("configure-context-server-tools", None::<ScrollHandle>)
                     .header(
