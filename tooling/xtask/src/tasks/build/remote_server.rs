@@ -601,7 +601,7 @@ fn build_one(
     crate::tasks::bundle::util::create_dir(&work)?;
     crate::tasks::bundle::util::rustup_add_target(triple)?;
 
-    invalidate_corrupt_aws_lc_sys(&work, triple);
+    invalidate_corrupt_aws_lc_sys(&work, triple)?;
 
     let zig = uses_zig(target);
     let mut rustflags = std::env::var("ZZZ_REMOTE_SERVER_RUSTFLAGS").unwrap_or_default();
@@ -1146,11 +1146,11 @@ fn musl_cc(triple: &str) -> Option<PathBuf> {
     })
 }
 
-fn invalidate_corrupt_aws_lc_sys(target_dir: &Path, triple: &str) {
+fn invalidate_corrupt_aws_lc_sys(target_dir: &Path, triple: &str) -> Result<()> {
     let profile_dir = target_dir.join(triple).join("release");
     let build_dir = profile_dir.join("build");
     let Ok(entries) = fs::read_dir(&build_dir) else {
-        return;
+        return Ok(());
     };
     let mut corrupt = false;
     for entry in entries.flatten() {
@@ -1170,11 +1170,12 @@ fn invalidate_corrupt_aws_lc_sys(target_dir: &Path, triple: &str) {
                 && object_missing_named_symbols(&object.path())
         }) {
             corrupt = true;
-            let _ = fs::remove_dir_all(entry.path());
+            fs::remove_dir_all(entry.path())
+                .with_context(|| format!("failed to remove corrupt {}", entry.path().display()))?;
         }
     }
     if !corrupt {
-        return;
+        return Ok(());
     }
     eprintln!("remote-server: removed corrupt aws-lc-sys objects for {triple}");
     for dir_name in [".fingerprint", "deps"] {
@@ -1186,14 +1187,16 @@ fn invalidate_corrupt_aws_lc_sys(target_dir: &Path, triple: &str) {
             let name = name.to_string_lossy();
             if name.starts_with("aws-lc-sys-") || name.starts_with("libaws_lc") {
                 let path = entry.path();
-                let _ = if path.is_dir() {
+                let removed = if path.is_dir() {
                     fs::remove_dir_all(&path)
                 } else {
                     fs::remove_file(&path)
                 };
+                removed.with_context(|| format!("failed to remove corrupt {}", path.display()))?;
             }
         }
     }
+    Ok(())
 }
 
 fn object_missing_named_symbols(path: &Path) -> bool {

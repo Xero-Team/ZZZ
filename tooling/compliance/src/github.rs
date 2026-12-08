@@ -468,6 +468,9 @@ mod octo_client {
 
     impl OctocrabClient {
         pub async fn new(app_id: u64, app_private_key: &str, org: &str) -> Result<Self> {
+            // reason: a provider is already installed when this fails, and any
+            // installed provider signs the GitHub App JWT, so the error carries
+            // no recovery option.
             let _ = rustls::crypto::aws_lc_rs::default_provider().install_default();
 
             let octocrab = Octocrab::builder()

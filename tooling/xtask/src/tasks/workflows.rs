@@ -160,10 +160,12 @@ impl WorkflowFile {
             format!("Failed to create directory: {}", workflow_folder.display())
         })?;
 
-        let workflow_name = workflow
-            .name
-            .as_ref()
-            .expect("Workflow must have a name at this point");
+        let workflow_name = workflow.name.as_ref().with_context(|| {
+            format!(
+                "workflow generated into {} must set a name",
+                workflow_folder.display()
+            )
+        })?;
         let filename = format!(
             "{}.yml",
             workflow_name.rsplit("::").next().unwrap_or(workflow_name)
