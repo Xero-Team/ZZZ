@@ -25,11 +25,11 @@
 //! ```
 
 use crate::{
-    AnyWindowHandle, App, AppCell, AppContext, AsyncApp, BackgroundExecutor, BorrowAppContext,
-    Bounds, ClipboardItem, Context, Entity, ForegroundExecutor, Global, InputEvent, Keystroke,
-    MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, Pixels, Platform,
-    PlatformTextSystem, Point, Render, Size, Task, TestDispatcher, TestPlatform, TextSystem,
-    Window, WindowBounds, WindowHandle, WindowOptions, app::GpuiMode,
+    AccessibilitySettings, AnyWindowHandle, App, AppCell, AppContext, AsyncApp, BackgroundExecutor,
+    BorrowAppContext, Bounds, ClipboardItem, Context, Entity, ForegroundExecutor, Global,
+    InputEvent, Keystroke, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, Pixels,
+    Platform, PlatformTextSystem, Point, Render, Size, Task, TestDispatcher, TestPlatform,
+    TextSystem, Window, WindowBounds, WindowHandle, WindowOptions, app::GpuiMode,
 };
 use std::{future::Future, rc::Rc, sync::Arc, time::Duration};
 
@@ -53,12 +53,17 @@ impl TestApp {
 
     /// Create a new test application with a specific random seed.
     pub fn with_seed(seed: u64) -> Self {
-        Self::build(seed, None, Arc::new(()))
+        Self::build(seed, None, Arc::new(()), AccessibilitySettings::default())
     }
 
     /// Create a new test application with a custom text system for real font shaping.
     pub fn with_text_system(text_system: Arc<dyn PlatformTextSystem>) -> Self {
-        Self::build(0, Some(text_system), Arc::new(()))
+        Self::build(
+            0,
+            Some(text_system),
+            Arc::new(()),
+            AccessibilitySettings::default(),
+        )
     }
 
     /// Create a new test application with a custom text system and asset source.
@@ -66,13 +71,25 @@ impl TestApp {
         text_system: Arc<dyn PlatformTextSystem>,
         asset_source: Arc<dyn crate::AssetSource>,
     ) -> Self {
-        Self::build(0, Some(text_system), asset_source)
+        Self::build(
+            0,
+            Some(text_system),
+            asset_source,
+            AccessibilitySettings::default(),
+        )
+    }
+
+    /// Create a new test application under the accessibility preferences a
+    /// backend would report at startup.
+    pub fn with_accessibility_settings(accessibility_settings: AccessibilitySettings) -> Self {
+        Self::build(0, None, Arc::new(()), accessibility_settings)
     }
 
     fn build(
         seed: u64,
         platform_text_system: Option<Arc<dyn PlatformTextSystem>>,
         asset_source: Arc<dyn crate::AssetSource>,
+        accessibility_settings: AccessibilitySettings,
     ) -> Self {
         let dispatcher = TestDispatcher::new(seed);
         let arc_dispatcher = Arc::new(dispatcher);
@@ -91,6 +108,7 @@ impl TestApp {
             platform_text_system.unwrap_or_else(|| platform.text_system.clone()),
         ));
 
+        platform.set_accessibility_settings(accessibility_settings);
         let app = App::new_app(platform.clone(), asset_source, http_client);
         app.borrow_mut().mode = GpuiMode::test();
 
@@ -118,6 +136,12 @@ impl TestApp {
     pub fn read<R>(&self, f: impl FnOnce(&App) -> R) -> R {
         let app = self.app.borrow();
         f(&app)
+    }
+
+    /// The fake platform this app is running on.
+    #[cfg(test)]
+    pub(crate) fn platform(&self) -> &TestPlatform {
+        &self.platform
     }
 
     /// Create a new entity in the app.

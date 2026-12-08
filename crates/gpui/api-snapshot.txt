@@ -79,11 +79,16 @@ AbsoluteLength::is_zero method & self -> bool
 AbsoluteLength::to_pixels method self , rem_size : Pixels -> Pixels
 AbsoluteLength::to_rems method self , rem_size : Pixels -> Rems
 AccessibilityBridge trait 
+AccessibilityBridge use accessibility::AccessibilityBridge
 AccessibilityBridge::initialize_accessibility trait-method & mut self , _callbacks : AccessibilityCallbacks -> Result < () >
 AccessibilityBridge::update_accessibility trait-method & mut self , update : AccessibilityUpdate -> Result < () >
 AccessibilityBridge::update_accessibility_window_bounds trait-method & mut self -> Result < () >
 AccessibilityCallbacks struct activation,action,deactivation
+AccessibilityCallbacks use accessibility::AccessibilityCallbacks
+AccessibilitySettings struct reduce_motion
+AccessibilitySettings use accessibility::AccessibilitySettings
 AccessibilityUpdate struct 
+AccessibilityUpdate use accessibility::AccessibilityUpdate
 AccessibilityUpdate::from_semantic_snapshot method snapshot : crate :: accessibility :: SemanticSnapshot -> Self
 AccessibilityUpdate::into_semantic_snapshot method self -> Option < crate :: accessibility :: SemanticSnapshot >
 AccessibilityUpdate::is_empty method & self -> bool
@@ -182,6 +187,7 @@ AnyWindowHandle::read method <T , C , R> where C : AppContext , T : 'static , se
 AnyWindowHandle::update method <C , R> where C : AppContext , self , cx : & mut C , update : impl FnOnce (AnyView , & mut Window , & mut App) -> R , -> Result < R >
 AnyWindowHandle::window_id method & self -> WindowId
 App struct 
+App::accessibility_settings method & self -> AccessibilitySettings
 App::action_deprecation_messages method & self -> & HashMap < & 'static str , & 'static str >
 App::action_documentation method & self -> & HashMap < & 'static str , & 'static str >
 App::action_schema_by_name method & self , name : & str , generator : & mut schemars :: SchemaGenerator , -> Option < Option < schemars :: Schema > >
@@ -1429,6 +1435,7 @@ Pixels::signum method & self -> f32
 Pixels::to_f64 method self -> f64
 Pixels::to_i32 method self -> i32
 Platform trait 
+Platform::accessibility_settings trait-method & self -> AccessibilitySettings
 Platform::active_window trait-method & self -> Option < AnyWindowHandle >
 Platform::add_recent_document trait-method & self , _path : & Path
 Platform::app_path trait-method & self -> Result < PathBuf >
@@ -1446,6 +1453,7 @@ Platform::is_cursor_visible trait-method & self -> bool
 Platform::is_screen_capture_supported trait-method & self -> bool
 Platform::keyboard_layout trait-method & self -> Box < dyn PlatformKeyboardLayout >
 Platform::keyboard_mapper trait-method & self -> Rc < dyn PlatformKeyboardMapper >
+Platform::on_accessibility_settings_changed trait-method & self , _callback : Box < dyn FnMut () >
 Platform::on_app_lifecycle trait-method & self , _callback : Box < dyn FnMut (AppLifecyclePhase) >
 Platform::on_app_menu_action trait-method & self , callback : Box < dyn FnMut (& dyn Action) >
 Platform::on_displays_changed trait-method & self , _callback : Box < dyn FnMut () >
@@ -1498,7 +1506,7 @@ PlatformAtlas::finish_frame trait-method & self , frame : AtlasFrame , usage : &
 PlatformAtlas::get_or_insert_with trait-method <'a>  & self , key : AtlasKey , build : & mut dyn FnMut () -> Result < Option < (Size < DevicePixels > , Cow < 'a , [u8] >) > > , -> Result < Option < AtlasTile > >
 PlatformAtlas::remove trait-method & self , key : & AtlasKey
 PlatformAtlas::snapshot trait-method & self -> AtlasSnapshot
-PlatformCapabilities struct text_input,ime_candidate_position,accessibility,headless_renderer,frame_callbacks,system_bell,native_prompt,clipboard,window_services
+PlatformCapabilities struct text_input,ime_candidate_position,accessibility,accessibility_settings,headless_renderer,frame_callbacks,system_bell,native_prompt,clipboard,window_services
 PlatformDispatcher trait 
 PlatformDispatcher::as_test trait-method & self -> Option < & TestDispatcher >
 PlatformDispatcher::as_threaded trait-method & self -> Option < & ThreadedDispatcher >
@@ -2075,6 +2083,7 @@ TestApp::update method <R>  & mut self , f : impl FnOnce (& mut App) -> R -> R
 TestApp::update_entity method <T : 'static , R>  & mut self , entity : & Entity < T > , f : impl FnOnce (& mut T , & mut Context < T >) -> R , -> R
 TestApp::update_global method <G : Global , R>  & mut self , f : impl FnOnce (& mut G , & mut App) -> R -> R
 TestApp::windows method & self -> Vec < AnyWindowHandle >
+TestApp::with_accessibility_settings method accessibility_settings : AccessibilitySettings -> Self
 TestApp::with_seed method seed : u64 -> Self
 TestApp::with_text_system method text_system : Arc < dyn PlatformTextSystem > -> Self
 TestApp::with_text_system_and_assets method text_system : Arc < dyn PlatformTextSystem > , asset_source : Arc < dyn crate :: AssetSource > , -> Self

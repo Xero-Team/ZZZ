@@ -1,3 +1,4 @@
+use crate::capabilities::{macos_capabilities, macos_window_controls};
 use crate::{
     BoolExt, DisplayLinkFrames, MacDisplay, NSRange, NSStringExt,
     TISCopyCurrentKeyboardInputSource, TISGetInputSourceProperty,
@@ -2201,34 +2202,6 @@ impl PlatformWindow for MacWindow {
     }
 }
 
-fn macos_capabilities() -> gpui::PlatformCapabilities {
-    let mut capabilities = gpui::PlatformCapabilities::default();
-    capabilities.text_input = true;
-    capabilities.ime_candidate_position = true;
-    capabilities.accessibility = cfg!(feature = "accessibility");
-    capabilities.headless_renderer = cfg!(any(test, feature = "test-support"));
-    capabilities.frame_callbacks = true;
-    capabilities.system_bell = true;
-    capabilities.native_prompt = true;
-    capabilities.clipboard = gpui::ClipboardCapabilities::READ_WRITE;
-    capabilities.window_services = gpui::WindowServiceCapabilities {
-        document_metadata: true,
-        character_palette: true,
-        simple_fullscreen: true,
-        system_tabs: true,
-        titlebar_actions: true,
-        ..Default::default()
-    };
-    capabilities
-}
-
-fn macos_window_controls() -> gpui::WindowControls {
-    gpui::WindowControls {
-        resize_window: false,
-        ..gpui::WindowControls::default()
-    }
-}
-
 impl rwh::HasWindowHandle for MacWindow {
     fn window_handle(&self) -> Result<rwh::WindowHandle<'_>, rwh::HandleError> {
         // SAFETY: The AppKitWindowHandle is a wrapper around a pointer to an NSView
@@ -3745,6 +3718,7 @@ mod tests {
             gpui::ClipboardCapabilities::READ_WRITE
         );
         assert_eq!(capabilities.accessibility, cfg!(feature = "accessibility"));
+        assert!(capabilities.accessibility_settings);
         assert!(macos_window_controls().attention);
         assert!(macos_window_controls().move_window);
         assert!(!macos_window_controls().resize_window);

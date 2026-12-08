@@ -1,7 +1,12 @@
+mod accessibility;
 mod app_menu;
 mod keyboard;
 mod keystroke;
 mod platform_info;
+
+#[cfg(feature = "accessibility")]
+pub use accessibility::AccessibilityCallbacks;
+pub use accessibility::{AccessibilityBridge, AccessibilitySettings, AccessibilityUpdate};
 
 #[cfg(all(any(target_os = "linux", target_os = "freebsd"), feature = "wayland"))]
 #[expect(missing_docs)]
@@ -343,6 +348,24 @@ pub trait Platform: AppLifecycle + 'static {
 
     /// Overrides the appearance of the application's windows when supported.
     fn set_window_appearance(&self, _appearance: Option<WindowAppearance>) {}
+
+    /// Returns the operating system's accessibility preferences that affect
+    /// motion.
+    ///
+    /// Backends that cannot read them leave
+    /// [`PlatformCapabilities::accessibility_settings`] unset and report the
+    /// default value here.
+    fn accessibility_settings(&self) -> AccessibilitySettings {
+        AccessibilitySettings::default()
+    }
+
+    /// Registers a callback to be run when the operating system's accessibility
+    /// preferences change.
+    ///
+    /// The settings themselves are read through
+    /// [`Self::accessibility_settings`], the same way [`Self::window_appearance`]
+    /// works; the callback only says that a re-read is due.
+    fn on_accessibility_settings_changed(&self, _callback: Box<dyn FnMut()>) {}
 
     /// Returns the window button layout configuration when supported.
     fn button_layout(&self) -> Option<WindowButtonLayout> {
@@ -702,6 +725,9 @@ pub struct PlatformCapabilities {
     pub ime_candidate_position: bool,
     /// Whether a native accessibility bridge is connected.
     pub accessibility: bool,
+    /// Whether the backend can report the operating system's accessibility
+    /// preferences, such as "reduce motion".
+    pub accessibility_settings: bool,
     /// Whether a real headless renderer is available.
     pub headless_renderer: bool,
     /// Whether frame callbacks can be requested from the platform event loop.
@@ -722,6 +748,7 @@ impl Default for PlatformCapabilities {
             text_input: false,
             ime_candidate_position: false,
             accessibility: false,
+            accessibility_settings: false,
             headless_renderer: false,
             frame_callbacks: false,
             system_bell: false,
@@ -730,59 +757,6 @@ impl Default for PlatformCapabilities {
             window_services: WindowServiceCapabilities::default(),
         }
     }
-}
-
-/// Backend-neutral accessibility payload submitted with a completed frame.
-#[derive(Clone, Debug, Default)]
-pub struct AccessibilityUpdate {
-    #[cfg(feature = "accessibility")]
-    semantic_snapshot: Option<crate::accessibility::SemanticSnapshot>,
-}
-
-impl AccessibilityUpdate {
-    /// Wraps a complete semantic snapshot for submission to a native adapter.
-    #[cfg(feature = "accessibility")]
-    pub fn from_semantic_snapshot(snapshot: crate::accessibility::SemanticSnapshot) -> Self {
-        Self {
-            semantic_snapshot: Some(snapshot),
-        }
-    }
-
-    /// Returns whether this frame contains no semantic update.
-    pub fn is_empty(&self) -> bool {
-        #[cfg(feature = "accessibility")]
-        {
-            self.semantic_snapshot.is_none()
-        }
-
-        #[cfg(not(feature = "accessibility"))]
-        {
-            true
-        }
-    }
-
-    /// Returns the semantic snapshot when accessibility support is compiled in.
-    #[cfg(feature = "accessibility")]
-    pub fn semantic_snapshot(&self) -> Option<&crate::accessibility::SemanticSnapshot> {
-        self.semantic_snapshot.as_ref()
-    }
-
-    /// Consumes the update and returns its complete semantic snapshot.
-    #[cfg(feature = "accessibility")]
-    pub fn into_semantic_snapshot(self) -> Option<crate::accessibility::SemanticSnapshot> {
-        self.semantic_snapshot
-    }
-}
-
-/// Callbacks used by a native accessibility adapter.
-#[cfg(feature = "accessibility")]
-pub struct AccessibilityCallbacks {
-    /// Requests an initial complete tree when assistive technology activates.
-    pub activation: Box<dyn Fn() -> Option<accesskit::TreeUpdate> + Send + 'static>,
-    /// Routes a native accessibility action back to the foreground window.
-    pub action: Box<dyn Fn(accesskit::ActionRequest) + Send + 'static>,
-    /// Notifies GPUI when assistive technology deactivates.
-    pub deactivation: Box<dyn Fn() + Send + 'static>,
 }
 
 impl Default for WindowControls {
@@ -1124,27 +1098,6 @@ pub trait SystemServices {
         answers: &[PromptButton],
     ) -> Option<oneshot::Receiver<usize>>;
     fn play_system_bell(&self) {}
-}
-
-/// Native accessibility adapter for completed semantic frame updates.
-#[expect(missing_docs)]
-pub trait AccessibilityBridge {
-    #[cfg(feature = "accessibility")]
-    fn initialize_accessibility(&mut self, _callbacks: AccessibilityCallbacks) -> Result<()> {
-        anyhow::bail!("accessibility adapter is unsupported by this platform window")
-    }
-
-    fn update_accessibility(&mut self, update: AccessibilityUpdate) -> Result<()> {
-        if update.is_empty() {
-            Ok(())
-        } else {
-            anyhow::bail!("accessibility adapter is unsupported by this platform window")
-        }
-    }
-
-    fn update_accessibility_window_bounds(&mut self) -> Result<()> {
-        anyhow::bail!("accessibility window bounds are unsupported by this platform window")
-    }
 }
 
 /// Render target owned by a platform window backend.
@@ -3206,6 +3159,7 @@ mod tests {
         assert!(!capabilities.text_input);
         assert!(!capabilities.ime_candidate_position);
         assert!(!capabilities.accessibility);
+        assert!(!capabilities.accessibility_settings);
         assert!(!capabilities.headless_renderer);
         assert!(!capabilities.frame_callbacks);
         assert!(!capabilities.system_bell);

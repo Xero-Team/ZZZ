@@ -12,10 +12,13 @@
 //! Rendering, text layout, frame pacing, and task dispatch live in
 //! `gpui_apple`; this crate adds windows, events, input, and the pasteboard.
 
+mod accessibility_settings;
+mod capabilities;
 mod display;
 mod events;
 mod keyboard;
 mod pasteboard;
+mod platform_support;
 
 #[cfg(feature = "screen-capture")]
 mod screen_capture;

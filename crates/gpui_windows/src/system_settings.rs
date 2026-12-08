@@ -5,9 +5,31 @@ use std::{
 
 use ::util::ResultExt;
 use windows::Win32::UI::WindowsAndMessaging::{
-    SPI_GETWHEELSCROLLCHARS, SPI_GETWHEELSCROLLLINES, SYSTEM_PARAMETERS_INFO_ACTION,
-    SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS, SystemParametersInfoW,
+    SPI_GETCLIENTAREAANIMATION, SPI_GETWHEELSCROLLCHARS, SPI_GETWHEELSCROLLLINES,
+    SYSTEM_PARAMETERS_INFO_ACTION, SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS, SystemParametersInfoW,
 };
+
+/// Whether Windows is allowed to animate client-area effects.
+///
+/// The inverse is what "Animation effects" being switched off means: the value
+/// defaults to enabled when the query fails, because a missing answer must not
+/// silently turn every animation into a jump.
+pub(crate) fn client_area_animation_enabled() -> bool {
+    let mut enabled = windows::core::BOOL::default();
+    let result = unsafe {
+        SystemParametersInfoW(
+            SPI_GETCLIENTAREAANIMATION,
+            0,
+            Some((&mut enabled) as *mut _ as *mut c_void),
+            SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS::default(),
+        )
+    };
+
+    match result.log_err() {
+        Some(()) => enabled.as_bool(),
+        None => true,
+    }
+}
 
 /// Windows settings pulled from SystemParametersInfo
 /// https://learn.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-systemparametersinfow

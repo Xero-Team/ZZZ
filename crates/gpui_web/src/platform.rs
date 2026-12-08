@@ -6,10 +6,10 @@ use crate::window::WebWindow;
 use anyhow::Result;
 use futures::channel::oneshot;
 use gpui::{
-    Action, AnyWindowHandle, BackgroundExecutor, ClipboardItem, CursorStyle, DummyKeyboardMapper,
-    ForegroundExecutor, Keymap, Menu, MenuItem, PathPromptOptions, Platform, PlatformDisplay,
-    PlatformKeyboardLayout, PlatformKeyboardMapper, PlatformTextSystem, PlatformWindow, Task,
-    ThermalState, WindowAppearance, WindowParams,
+    AccessibilitySettings, Action, AnyWindowHandle, BackgroundExecutor, ClipboardItem, CursorStyle,
+    DummyKeyboardMapper, ForegroundExecutor, Keymap, Menu, MenuItem, PathPromptOptions, Platform,
+    PlatformDisplay, PlatformKeyboardLayout, PlatformKeyboardMapper, PlatformTextSystem,
+    PlatformWindow, Task, ThermalState, WindowAppearance, WindowParams,
 };
 use gpui_wgpu::WgpuContext;
 use std::{
@@ -44,6 +44,10 @@ pub struct WebPlatform {
     cursor_visible: Rc<Cell<bool>>,
     last_cursor_css: Rc<Cell<&'static str>>,
     _cursor_restore_listeners: Vec<EventListenerHandle>,
+    /// Kept alive so the media-query listener stays registered; dropping the
+    /// closure would leave the DOM holding a freed function.
+    accessibility_settings_listener:
+        RefCell<Option<Closure<dyn FnMut(web_sys::MediaQueryListEvent)>>>,
 }
 
 #[derive(Default)]
@@ -102,6 +106,7 @@ impl WebPlatform {
             cursor_visible,
             last_cursor_css,
             _cursor_restore_listeners: cursor_restore_listeners,
+            accessibility_settings_listener: RefCell::new(None),
         }
     }
 }
@@ -197,6 +202,36 @@ impl Platform for WebPlatform {
         } else {
             WindowAppearance::Light
         }
+    }
+
+    fn accessibility_settings(&self) -> AccessibilitySettings {
+        AccessibilitySettings {
+            reduce_motion: self
+                .browser_window
+                .match_media("(prefers-reduced-motion: reduce)")
+                .ok()
+                .flatten()
+                .is_some_and(|media_query| media_query.matches()),
+        }
+    }
+
+    fn on_accessibility_settings_changed(&self, mut callback: Box<dyn FnMut()>) {
+        let Ok(Some(media_query)) = self
+            .browser_window
+            .match_media("(prefers-reduced-motion: reduce)")
+        else {
+            return;
+        };
+        // `MediaQueryList` is not an `EventTarget` in `web_sys`, so the shared
+        // `EventListenerHandle` cannot be used; the `onchange` slot carries the
+        // same lifetime requirement, which the field on the platform satisfies.
+        let closure = Closure::<dyn FnMut(web_sys::MediaQueryListEvent)>::new(
+            move |_event: web_sys::MediaQueryListEvent| callback(),
+        );
+        media_query.set_onchange(Some(closure.as_ref().unchecked_ref()));
+        self.accessibility_settings_listener
+            .borrow_mut()
+            .replace(closure);
     }
 
     fn open_url(&self, url: &str) {

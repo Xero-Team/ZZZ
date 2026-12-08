@@ -12,6 +12,8 @@ use std::sync::Arc;
 
 use uuid::Uuid;
 
+use crate::linux::capabilities::headless_capabilities;
+
 use gpui::{
     Bounds, Capslock, DispatchEventResult, DisplayId, GpuSpecs, HeadlessAtlas, Modifiers, Pixels,
     PlatformAtlas, PlatformDisplay, PlatformInput, PlatformWindow, Point, PromptButton,
@@ -84,20 +86,6 @@ impl HeadlessWindow {
             is_fullscreen: false,
         })))
     }
-}
-
-fn headless_capabilities() -> gpui::PlatformCapabilities {
-    let mut capabilities = gpui::PlatformCapabilities::default();
-    capabilities.text_input = false;
-    capabilities.ime_candidate_position = false;
-    capabilities.accessibility = false;
-    capabilities.headless_renderer = false;
-    capabilities.frame_callbacks = false;
-    capabilities.system_bell = false;
-    capabilities.native_prompt = false;
-    capabilities.clipboard = gpui::ClipboardCapabilities::NONE;
-    capabilities.window_services = gpui::WindowServiceCapabilities::default();
-    capabilities
 }
 
 fn headless_window_controls() -> gpui::WindowControls {

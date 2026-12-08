@@ -1172,6 +1172,7 @@ fn windows_capabilities() -> gpui::PlatformCapabilities {
     capabilities.text_input = true;
     capabilities.ime_candidate_position = true;
     capabilities.accessibility = cfg!(feature = "accessibility");
+    capabilities.accessibility_settings = true;
     capabilities.headless_renderer = cfg!(any(test, feature = "test-support"));
     capabilities.frame_callbacks = true;
     capabilities.system_bell = true;

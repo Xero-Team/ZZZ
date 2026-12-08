@@ -1,7 +1,10 @@
 use crate::{
     AppleDispatcher, BoolExt, MacDisplay, MacKeyboardLayout, MacKeyboardMapper, MacWindow,
-    events::key_to_native, ns_string, pasteboard::Pasteboard, renderer,
-    set_active_window_cursor_style,
+    events::key_to_native,
+    ns_string,
+    pasteboard::Pasteboard,
+    platform_support::{apply_window_appearance, failed_prompt, path_from_objc},
+    renderer, set_active_window_cursor_style,
 };
 use anyhow::{Context as _, anyhow};
 use core_foundation::{
@@ -16,9 +19,9 @@ use ctor::ctor;
 use dispatch2::DispatchQueue;
 use futures::channel::oneshot;
 use gpui::{
-    Action, AnyWindowHandle, BackgroundExecutor, ClipboardItem, CursorStyle, ForegroundExecutor,
-    KeyContext, Keymap, Menu, MenuItem, OsMenu, OwnedMenu, PathPromptOptions, Platform,
-    PlatformDisplay, PlatformKeyboardLayout, PlatformKeyboardMapper, PlatformTextSystem,
+    AccessibilitySettings, Action, AnyWindowHandle, BackgroundExecutor, ClipboardItem, CursorStyle,
+    ForegroundExecutor, KeyContext, Keymap, Menu, MenuItem, OsMenu, OwnedMenu, PathPromptOptions,
+    Platform, PlatformDisplay, PlatformKeyboardLayout, PlatformKeyboardMapper, PlatformTextSystem,
     PlatformWindow, PowerMode, Result, SystemMenuType, Task, ThermalState, WindowAppearance,
     WindowParams,
 };
@@ -61,7 +64,7 @@ use util::{
 const NSUTF8StringEncoding: NSUInteger = 4;
 
 const MAC_PLATFORM_IVAR: &CStr = c"platform";
-static mut APP_CLASS: *const AnyClass = ptr::null();
+pub(crate) static mut APP_CLASS: *const AnyClass = ptr::null();
 static mut APP_DELEGATE_CLASS: *const AnyClass = ptr::null();
 
 #[ctor(unsafe)]
@@ -163,6 +166,12 @@ unsafe fn build_classes() {
                 on_thermal_state_change as extern "C-unwind" fn(_, Sel, *mut AnyObject),
             );
 
+            decl.add_method(
+                sel!(onAccessibilityDisplayOptionsChange:),
+                on_accessibility_display_options_change
+                    as extern "C-unwind" fn(_, Sel, *mut AnyObject),
+            );
+
             decl.register()
         }
     }
@@ -196,6 +205,7 @@ pub(crate) struct MacPlatformState {
     keyboard_mapper: Rc<MacKeyboardMapper>,
     /// Mirrors `[NSCursor setHiddenUntilMouseMoves:]` state, which AppKit doesn't expose.
     cursor_visible: Arc<AtomicBool>,
+    on_accessibility_settings_change: Option<Box<dyn FnMut()>>,
 }
 
 impl MacPlatform {
@@ -243,6 +253,7 @@ impl MacPlatform {
             menus: None,
             keyboard_mapper,
             cursor_visible: Arc::new(AtomicBool::new(true)),
+            on_accessibility_settings_change: None,
         }))
     }
 
@@ -711,6 +722,14 @@ impl Platform for MacPlatform {
             background_executor,
             renderer_context,
         )?) as Box<dyn PlatformWindow>)
+    }
+
+    fn accessibility_settings(&self) -> AccessibilitySettings {
+        crate::accessibility_settings::current_settings()
+    }
+
+    fn on_accessibility_settings_changed(&self, callback: Box<dyn FnMut()>) {
+        self.0.lock().on_accessibility_settings_change = Some(callback);
     }
 
     fn window_appearance(&self) -> WindowAppearance {
@@ -1307,57 +1326,6 @@ impl Platform for MacPlatform {
     }
 }
 
-fn apply_window_appearance(appearance: Option<WindowAppearance>) {
-    unsafe {
-        let app: *mut AnyObject = msg_send![APP_CLASS, sharedApplication];
-        let ns_appearance: *mut AnyObject = match appearance {
-            None => ptr::null_mut(),
-            Some(WindowAppearance::Light) => msg_send![
-                class!(NSAppearance),
-                appearanceNamed: crate::window_appearance::NSAppearanceNameAqua
-            ],
-            Some(WindowAppearance::Dark) => msg_send![
-                class!(NSAppearance),
-                appearanceNamed: crate::window_appearance::NSAppearanceNameDarkAqua
-            ],
-            Some(WindowAppearance::VibrantLight) => msg_send![
-                class!(NSAppearance),
-                appearanceNamed: NSAppearanceNameVibrantLight
-            ],
-            Some(WindowAppearance::VibrantDark) => msg_send![
-                class!(NSAppearance),
-                appearanceNamed: NSAppearanceNameVibrantDark
-            ],
-        };
-        let _: () = msg_send![app, setAppearance: ns_appearance];
-    }
-}
-
-/// Returns a prompt channel that reports `error` instead of panicking when the
-/// prompt cannot be shown.
-fn failed_prompt<T>(error: anyhow::Error) -> oneshot::Receiver<Result<T>> {
-    let (done_tx, done_rx) = oneshot::channel();
-    if done_tx.send(Err(error)).is_err() {
-        log::error!("path prompt failed to show and the caller had already gone away");
-    }
-    done_rx
-}
-
-unsafe fn path_from_objc(path: *mut AnyObject) -> PathBuf {
-    if path.is_null() {
-        return PathBuf::new();
-    }
-    let len: usize = unsafe { msg_send![path, lengthOfBytesUsingEncoding: NSUTF8StringEncoding] };
-    let bytes: *const u8 = unsafe { msg_send![path, UTF8String] };
-    if bytes.is_null() {
-        return PathBuf::new();
-    }
-    // Paths on macOS are not guaranteed to be valid UTF-8, so lossily convert
-    // rather than panicking on a name the filesystem allowed but Rust does not.
-    let bytes = unsafe { slice::from_raw_parts(bytes, len) };
-    PathBuf::from(String::from_utf8_lossy(bytes).into_owned())
-}
-
 fn mac_platform_ivar(object: &AnyObject) -> Option<&Ivar> {
     object.class().instance_variable(MAC_PLATFORM_IVAR)
 }
@@ -1439,6 +1407,8 @@ extern "C-unwind" fn did_finish_launching(this: &AnyObject, _: Sel, _: *mut AnyO
             object: process_info
         ];
 
+        crate::accessibility_settings::observe_changes(&*this);
+
         let menu_begin = ns_string("NSMenuDidBeginTrackingNotification");
         let _: () = msg_send![notification_center, addObserver: this
             selector: sel!(menuDidBeginTracking:)
@@ -1492,6 +1462,26 @@ extern "C-unwind" fn will_terminate(this: &AnyObject, _: Sel, _: *mut AnyObject)
         callback();
         platform.0.lock().quit.get_or_insert(callback);
     }
+}
+
+/// Reports that the system's accessibility display options changed.
+///
+/// The callback is taken out of the lock before it runs because it re-enters the
+/// platform to read the new value; the lock is re-acquired afterwards, the same
+/// way the keyboard-layout notification works.
+extern "C-unwind" fn on_accessibility_display_options_change(
+    this: &AnyObject,
+    _: Sel,
+    _: *mut AnyObject,
+) {
+    let Some(platform) = (unsafe { get_mac_platform(this) }) else {
+        return;
+    };
+    let Some(mut callback) = platform.0.lock().on_accessibility_settings_change.take() else {
+        return;
+    };
+    callback();
+    platform.0.lock().on_accessibility_settings_change = Some(callback);
 }
 
 extern "C-unwind" fn on_keyboard_layout_change(this: &AnyObject, _: Sel, _: *mut AnyObject) {

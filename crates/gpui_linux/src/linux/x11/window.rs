@@ -2,6 +2,7 @@ use anyhow::{Context as _, anyhow};
 use x11rb::connection::RequestConnection;
 
 use crate::linux::X11ClientStatePtr;
+use crate::linux::capabilities::x11_capabilities;
 use gpui::{
     AnyWindowHandle, Bounds, Decorations, DevicePixels, ForegroundExecutor, GpuSpecs, Modifiers,
     Pixels, PlatformAtlas, PlatformDisplay, PlatformInput, PlatformWindow, Point, PromptButton,
@@ -2062,25 +2063,6 @@ impl PlatformWindow for X11Window {
     }
 }
 
-fn x11_capabilities() -> gpui::PlatformCapabilities {
-    let mut capabilities = gpui::PlatformCapabilities::default();
-    capabilities.text_input = true;
-    capabilities.ime_candidate_position = true;
-    capabilities.accessibility = cfg!(feature = "accessibility");
-    capabilities.headless_renderer = false;
-    capabilities.frame_callbacks = true;
-    capabilities.system_bell = true;
-    capabilities.native_prompt = false;
-    capabilities.clipboard = gpui::ClipboardCapabilities::READ_WRITE;
-    capabilities.window_services = gpui::WindowServiceCapabilities {
-        decorations: true,
-        client_inset: true,
-        app_id: true,
-        ..Default::default()
-    };
-    capabilities
-}
-
 #[cfg(test)]
 mod capability_tests {
     use super::*;
@@ -2103,6 +2085,7 @@ mod capability_tests {
         assert!(capabilities.ime_candidate_position);
         assert!(capabilities.frame_callbacks);
         assert_eq!(capabilities.accessibility, cfg!(feature = "accessibility"));
+        assert!(capabilities.accessibility_settings);
         assert!(!capabilities.headless_renderer);
         assert!(capabilities.system_bell);
         assert!(!capabilities.native_prompt);

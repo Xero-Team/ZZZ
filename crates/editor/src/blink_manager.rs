@@ -13,6 +13,13 @@ pub struct BlinkManager {
     /// Whether the blinking is currently enabled.
     enabled: bool,
     /// Whether the blinking is enabled in the settings.
+    ///
+    /// Blinking deliberately ignores
+    /// [`App::reduce_motion`](gpui::App::reduce_motion): it is not a
+    /// transitional animation the user is waiting out but the caret itself, it
+    /// already has its own switch in `cursor_blink`, and turning it off under
+    /// "reduce motion" would change how text editing reads instead of how it
+    /// moves.
     blink_enabled_in_settings: fn(&App) -> bool,
 }
 

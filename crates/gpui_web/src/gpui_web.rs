@@ -1,5 +1,6 @@
 #![cfg(target_family = "wasm")]
 
+mod capabilities;
 mod dispatcher;
 mod display;
 mod events;

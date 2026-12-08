@@ -30,14 +30,14 @@ description: Phase-by-phase execution evidence for adopting gpui-kit behaviour m
 
 ## 阶段记录 {#phases}
 
-| 阶段         | 状态       | 关键命令                                                                             | 结果                                                       | 证据                             |
-| ------------ | ---------- | ------------------------------------------------------------------------------------ | ---------------------------------------------------------- | -------------------------------- |
-| 0 冻结基线   | `COMPLETE` | §2 证据复跑、`cargo test -p gpui --lib`、`cargo test -p ui --features accessibility` | §2 全部可复现；`316 passed` / `82+5+41 passed`，无既有失败 | `.tmp/gpui-kit-adoption/phase0/` |
-| 1.1 吸收上游 | `COMPLETE` | `git log -S reduce_motion`、`cargo xtask check gpui-api --bless`                     | 上游 `d06ebb7c03` 按 B 移植；`318 passed`；快照 +2 条      | `.tmp/gpui-kit-adoption/phase1/` |
-| 1.2 平台读取 | `PENDING`  | —                                                                                    | —                                                          | —                                |
-| 2 实时区域   | `PENDING`  | —                                                                                    | —                                                          | —                                |
-| 3 焦点陷阱   | `PENDING`  | —                                                                                    | —                                                          | —                                |
-| 4 度量与移交 | `PENDING`  | —                                                                                    | —                                                          | —                                |
+| 阶段         | 状态       | 关键命令                                                                             | 结果                                                                             | 证据                             |
+| ------------ | ---------- | ------------------------------------------------------------------------------------ | -------------------------------------------------------------------------------- | -------------------------------- |
+| 0 冻结基线   | `COMPLETE` | §2 证据复跑、`cargo test -p gpui --lib`、`cargo test -p ui --features accessibility` | §2 全部可复现；`316 passed` / `82+5+41 passed`，无既有失败                       | `.tmp/gpui-kit-adoption/phase0/` |
+| 1.1 吸收上游 | `COMPLETE` | `git log -S reduce_motion`、`cargo xtask check gpui-api --bless`                     | 上游 `d06ebb7c03` 按 B 移植；`318 passed`；快照 +2 条                            | `.tmp/gpui-kit-adoption/phase1/` |
+| 1.2 平台读取 | `COMPLETE` | 五个后端实现、`check gpui-api --bless`、`check file-size`、`cargo xtask clippy`      | 平台值写入既有 `set_reduce_motion`；`320 passed`；快照 +5 条；Windows 目标真编译 | `.tmp/gpui-kit-adoption/phase1/` |
+| 2 实时区域   | `PENDING`  | —                                                                                    | —                                                                                | —                                |
+| 3 焦点陷阱   | `PENDING`  | —                                                                                    | —                                                                                | —                                |
+| 4 度量与移交 | `PENDING`  | —                                                                                    | —                                                                                | —                                |
 
 ## 阶段 0：冻结基线与空缺证明 {#phase-0}
 
@@ -235,12 +235,156 @@ gpui-pre 是阶段 1.1 定位上游提交的对照面；它只是 `absorbing-ups
 阶段 0 不涉及平台读取，暂无条目。阶段 1.2 起逐项登记，并沿用上一轮账本的
 runbook 字段（观察步骤、期望、由谁在哪台机器验证）。
 
+## 阶段 1.2：平台读取接入 {#phase-1-2}
+
+### 形状 {#phase-1-2-shape}
+
+计划 §7 1.2 点名三处公开面，落地后与计划逐字一致：
+
+| 面                                             | 位置                                        | 形状                                                                    |
+| ---------------------------------------------- | ------------------------------------------- | ----------------------------------------------------------------------- |
+| `AccessibilitySettings`                        | `crates/gpui/src/platform/accessibility.rs` | `{ reduce_motion: bool }`，`Debug, Clone, Copy, Default, PartialEq, Eq` |
+| `Platform::accessibility_settings()`           | `platform.rs:1187` 一带                     | 默认实现返回 `Default`                                                  |
+| `Platform::on_accessibility_settings_changed`  | 同上                                        | 默认空实现，形状照 `on_appearance_changed`                              |
+| `PlatformCapabilities::accessibility_settings` | `platform.rs:721` 的结构                    | 字段默认 `false`，默认值语义"忘记声明即不支持"                          |
+
+`AccessibilitySettings`、`AccessibilityUpdate`、`AccessibilityCallbacks` 与
+`AccessibilityBridge` 一起搬进了新文件 `platform/accessibility.rs`：`platform.rs`
+本阶段会涨过 3430 行的基线，按 AGENTS 的要求拆文件而不是抬基线。`platform.rs`
+重导出了这三个类型（`AccessibilityCallbacks` 仍在 `#[cfg(feature =
+"accessibility")]` 下），因此 `gpui::AccessibilityUpdate` 一类公开路径没有变化。
+`crates/gpui/api-snapshot.txt` 确实多出 4 条 `use accessibility::...` 重导出行，
+与新公开面一起构成本阶段快照的净变化。
+
+### App 侧：缓存 + 单一写入面 {#phase-1-2-app}
+
+`App::new` 构造时读一次 `platform.accessibility_settings()`，把结果放进新字段
+`App::accessibility_settings`，并用同一个值初始化 `reduce_motion`——后端在启动
+时报告"减弱动效"，第一批窗口就不用等一次通知。平台回调
+（`crates/gpui/src/app/platform_callbacks.rs`）重新读平台值、更新缓存，然后调用
+吸收来的 `App::set_reduce_motion(settings.reduce_motion)`。
+
+这一层没有新增写入 API：`set_reduce_motion` 仍是唯一的写入口，`accessibility_settings()`
+是只读访问器。计划 §8 记录的权衡"保留上游公开 setter、不自建第二条写入面"因此
+成立。
+
+`app.rs` 里原有的四条 `Platform::on_*` 注册（键盘布局、热状态、系统唤醒、退出）
+连同新增的第五条一起搬进了 `crates/gpui/src/app/platform_callbacks.rs`：`app.rs`
+同样会越过 2453 行的基线。闭包语义一字未改。
+
+### 平台后端 {#phase-1-2-backends}
+
+| 后端          | 读取                                                                                    | 变更通知                                                                                                | 能力位  |
+| ------------- | --------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------- | ------- |
+| X11 / Wayland | XDG portal `org.freedesktop.appearance` 的 `reduced-motion`；启动时读一次，之后订阅信号 | portal 的 `SettingChanged`，转成 `Event::ReducedMotion(bool)` 进 `XDPEventSource`                       | `true`  |
+| Web           | `matchMedia("(prefers-reduced-motion: reduce)")`                                        | `MediaQueryList` 的 `onchange`                                                                          | `true`  |
+| Windows       | `SystemParametersInfoW(SPI_GETCLIENTAREAANIMATION)`，取反                               | `WM_SETTINGCHANGE` 的 `wparam == SPI_SETCLIENTAREAANIMATION` → `WM_GPUI_ACCESSIBILITY_SETTINGS_CHANGED` | `true`  |
+| macOS         | `NSWorkspace.accessibilityDisplayShouldReduceMotion`                                    | `NSWorkspaceAccessibilityDisplayOptionsDidChangeNotification`（注册在 workspace 自己的通知中心）        | `true`  |
+| iOS           | 不覆写，继承默认                                                                        | 继承默认空实现                                                                                          | `false` |
+| headless      | 不覆写，返回 `Default`                                                                  | 空实现                                                                                                  | `false` |
+| test          | `TestPlatform` 里可设的 `Cell<AccessibilitySettings>`                                   | 存下回调，`set_accessibility_settings` 时触发                                                           | `false` |
+
+Linux 两条实现的重点是 `RefCell` 重入：回调会经 `with_common` 回读新值，所以
+必须先把回调从 borrow 里取出来再调用。`LinuxClient::set_accessibility_settings`
+（`platform.rs:63`）把这段写成 trait 默认方法，X11 直接复用。Wayland 不能这么做
+——那里唯一的句柄是弱指针，包成 `WaylandClient` 会触发它清空窗口的 `Drop`——
+所以 Wayland 侧在 `wayland/xdp_events.rs` 里走同一套"取出、调用、放回"。
+
+Web 的坑是 `web_sys` 没有把 `MediaQueryList` 暴露成 `EventTarget`，现有的
+`EventListenerHandle` 用不上；换用 `set_onchange`，闭包存在 platform 的字段里
+保活，否则 DOM 会持有已释放的函数。
+
+### 跨平台验证 {#phase-1-2-verify}
+
+| 命令                                                                                         | 结果                                      |
+| -------------------------------------------------------------------------------------------- | ----------------------------------------- |
+| `cargo test -p gpui --lib`                                                                   | `PASS`——`320 passed; 0 failed`            |
+| `cargo test -p gpui --lib --features accessibility`                                          | `PASS`——`332 passed; 0 failed; 1 ignored` |
+| `cargo test -p ui`                                                                           | `PASS`——`79 + 2 + 41 passed`              |
+| `cargo test -p ui --features accessibility`                                                  | `PASS`——`82 + 5 + 2 + 41 passed`          |
+| `cargo check -p gpui_linux --features x11,wayland`                                           | `PASS`                                    |
+| `RUSTC_BOOTSTRAP=1 cargo check --locked -p gpui_web --tests --target wasm32-unknown-unknown` | `PASS`                                    |
+| `cargo check -p gpui_windows --target x86_64-pc-windows-msvc`                                | `PASS`——本阶段唯一一次真编译 Windows 后端 |
+| `cargo xtask check gpui-api`                                                                 | `PASS`——快照 `2840` 条                    |
+| `cargo xtask check file-size`                                                                | `PASS`（拆分后）                          |
+| `cargo xtask clippy`                                                                         | `PASS`                                    |
+| `script/prettier`                                                                            | `PASS`                                    |
+
+Windows 目标是被真正编译过的，不是"写完就算"：`crates/gpui_windows` 里
+`BOOL` 的路径（`windows::core::BOOL`，不是 `Win32::Foundation::BOOL`）就是这样
+才被编译器纠正的。计划 §7 留的待确认项"`gpui_windows` 是否已启用
+`Win32_UI_WindowsAndMessaging`"由此确认：`SPI_GETCLIENTAREAANIMATION` 与
+`SPI_SETCLIENTAREAANIMATION` 都从该特性来，编译通过即已启用。
+
+macOS 没有对应目标（`rustup target list --installed` 里没有 Apple 目标，
+Linux 主机也不能交叉编译 AppKit），因此只有 macOS 是 `NOT RUN`。
+
+### 测试 {#phase-1-2-tests}
+
+`crates/gpui/src/app/motion.rs` 新增两条 App 级测试，覆盖计划 §7 要求的
+true/false 两种取值：
+
+| 测试                                        | 断言                                                                                      |
+| ------------------------------------------- | ----------------------------------------------------------------------------------------- |
+| `platform_preferences_seed_the_app`         | 默认平台 → `reduce_motion == false`；`reduce_motion: true` 启动 → 缓存与 flag 同时为真    |
+| `platform_preference_changes_reach_the_app` | `false → true → false` 两次通知后，`accessibility_settings()` 与 `reduce_motion()` 都跟随 |
+
+为此 `TestPlatform` 记住最后报告的值与回调，新增
+`set_accessibility_settings`（在 `App::new` 之前调用时等价于"启动时就是这个值"），
+`TestApp` 新增 `with_accessibility_settings`。`TestApp::platform()` 只在
+`#[cfg(test)]` 下可见——它只在测试里用得到。
+
+### 为体积基线做的拆分 {#phase-1-2-splits}
+
+本阶段六个文件会越过各自的基线，全部拆文件，没有一处抬基线：
+
+| 文件                                                    | 新家                                                           | 理由                                                |
+| ------------------------------------------------------- | -------------------------------------------------------------- | --------------------------------------------------- |
+| `gpui/src/platform.rs`                                  | `platform/accessibility.rs`                                    | 无障碍四类型整组搬走，公开路径靠重导出保持          |
+| `gpui/src/app.rs`                                       | `app/platform_callbacks.rs`                                    | 五条 OS 通知注册集中一处，`app.rs` 回到构造本身     |
+| `gpui_linux/src/linux/platform.rs`                      | `linux/system_power.rs`                                        | sysfs 电源探测与平台实现无关                        |
+| `gpui_linux/src/linux/{x11,wayland}/{client,window}.rs` | `linux/capabilities.rs`、`linux/{x11,wayland}/xdp_events.rs`   | 三家后端的能力矩阵并列可比；portal 事件分发自成一体 |
+| `gpui_macos/src/platform.rs`                            | `macos/accessibility_settings.rs`、`macos/platform_support.rs` | 系统偏好读取独立；`msg_send!` 小工具移出平台实现    |
+| `gpui_macos/src/window.rs`、`gpui_web/src/window.rs`    | `macos/capabilities.rs`、`web/capabilities.rs`                 | 能力矩阵与控件矩阵一处对照                          |
+
+拆分后 10 个文件的基线按"只降不升"同步下调（`app.rs` 2453→2412、
+`platform.rs` 3430→3384、`gpui_linux/platform.rs` 1289→1268、
+`wayland/client.rs` 3094→3059、`wayland/window.rs` 2082→2064、
+`x11/client.rs` 3176→3157、`x11/window.rs` 2123→2106、
+`gpui_macos/platform.rs` 1817→1807、`gpui_macos/window.rs` 3772→3746、
+`gpui_web/window.rs` 903→879）。
+
+### 光标闪烁的判定 {#phase-1-2-blink}
+
+计划 §7 指到 `crates/editor/src/cursor_animation.rs`，实际理由写在
+`crates/editor/src/blink_manager.rs`：闪烁由 `BlinkManager` 驱动，而
+`cursor_animation.rs` 管的是光标移动的弹簧动画——后者**正好**受
+`reduce_motion` 影响，不该被写成例外。`BlinkManager` 的字段注释写明它忽略
+`reduce_motion` 的两条理由：它不是用户在等待的过渡动画，而是插入符本身；它
+已经有 `cursor_blink` 这个用户开关，再叠一层会改变文本编辑的读法而不是动效。
+
+### NOT RUN {#phase-1-2-not-run}
+
+| 项                 | 原因                              | runbook                                                                                                                                              |
+| ------------------ | --------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------- |
+| macOS 读取与通知   | 无 Apple 目标，Linux 不能交叉编译 | 在 macOS 上 `cargo run`，系统设置 → 辅助功能 → 显示 → 打开"减弱动态效果"，期望 `Spinner` 类动画立即静止；关掉后恢复。验证者：持有 macOS 主机的维护者 |
+| iOS                | 同上，且不是本轮范围              | 后续若 iOS 需要，实现 `IosPlatform::accessibility_settings()` 覆写；当前继承默认即"不支持"                                                           |
+| Windows 运行时观察 | 无 Windows 主机                   | 编译已过；在有 Windows 的机器上切换"设置 → 辅助功能 → 视觉效果 → 动画效果"，期望 `WM_SETTINGCHANGE` 进来后动画停止                                   |
+
+### 回退 {#phase-1-2-rollback}
+
+撤销本阶段提交即恢复：`Platform` 两个默认方法、`PlatformCapabilities` 一个字段
+回到不存在，六个拆分文件合回原处，`gpui-api` 快照随 `--bless` 回退 5 条公开面。
+Linux/Wayland/X11、Web、Windows、macOS 的后端实现全部与被测代码同在一个提交里。
+
 ## Next actions {#next}
 
-1. 阶段 1.1：在 zed 仓库用 `git log -S reduce_motion -- crates/gpui` 定位真实
-   上游提交，按 `absorbing-upstream` 记账后再动手。
-2. 阶段 1.2 的形状参照 `window/methods.rs:358-370` 的外观回调，不是
-   `app.rs:698`。
+1. 阶段 2（实时区域）：在 Android/TalkBack 与 macOS/VoiceOver 上先复现
+   "内容变化不播报"，再决定 `aria_live` 的形状。
+2. 阶段 3（焦点陷阱）：`Div::focus_trap(&FocusHandle)` 的 8 个用例按计划 §9
+   逐条落成测试，包括"缓存子树里仍然生效"和"陷阱内只有一个 Tab 停靠点"。
+3. 阶段 4（度量与移交）：把本轮 divergence 清单并进同步报告，并补 macOS 的
+   runbook 结果。
 
 ## Suggested .rules additions {#rules}
 

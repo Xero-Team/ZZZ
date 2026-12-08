@@ -4,6 +4,7 @@ mod cursor;
 mod display;
 mod serial;
 mod window;
+mod xdp_events;
 
 /// Contains Types for configuring layer_shell surfaces.
 pub mod layer_shell;

@@ -1,3 +1,4 @@
+use crate::capabilities::{web_capabilities, web_window_controls};
 use crate::display::WebDisplay;
 use crate::events::{ClickState, EventListenerHandle, WebEventListeners, is_mac_platform};
 use std::sync::Arc;
@@ -844,32 +845,6 @@ impl PlatformWindow for WebWindow {
     fn set_client_inset(&self, _inset: Pixels) {}
 }
 
-fn web_window_controls() -> WindowControls {
-    WindowControls {
-        attention: false,
-        move_window: false,
-        resize_window: false,
-        fullscreen: true,
-        maximize: false,
-        minimize: false,
-        window_menu: false,
-    }
-}
-
-fn web_capabilities() -> gpui::PlatformCapabilities {
-    let mut capabilities = gpui::PlatformCapabilities::default();
-    capabilities.text_input = false;
-    capabilities.ime_candidate_position = false;
-    capabilities.accessibility = false;
-    capabilities.headless_renderer = false;
-    capabilities.frame_callbacks = true;
-    capabilities.system_bell = false;
-    capabilities.native_prompt = false;
-    capabilities.clipboard = gpui::ClipboardCapabilities::WRITE_ONLY;
-    capabilities.window_services = gpui::WindowServiceCapabilities::default();
-    capabilities
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -880,6 +855,7 @@ mod tests {
         assert!(!capabilities.text_input);
         assert!(!capabilities.ime_candidate_position);
         assert!(!capabilities.accessibility);
+        assert!(capabilities.accessibility_settings);
         assert!(!capabilities.headless_renderer);
         assert!(!capabilities.system_bell);
         assert!(!capabilities.native_prompt);

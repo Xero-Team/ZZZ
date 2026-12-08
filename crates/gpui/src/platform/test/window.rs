@@ -481,6 +481,7 @@ impl PlatformWindow for TestWindow {
             text_input: true,
             ime_candidate_position: false,
             accessibility: cfg!(feature = "accessibility"),
+            accessibility_settings: false,
             headless_renderer: self.0.lock().renderer.is_some(),
             frame_callbacks: true,
             system_bell: false,

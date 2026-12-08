@@ -79,6 +79,7 @@ struct PlatformCallbacks {
     will_open_app_menu: Cell<Option<Box<dyn FnMut()>>>,
     validate_app_menu_command: Cell<Option<Box<dyn FnMut(&dyn Action) -> bool>>>,
     keyboard_layout_change: Cell<Option<Box<dyn FnMut()>>>,
+    accessibility_settings_change: Cell<Option<Box<dyn FnMut()>>>,
 }
 
 impl WindowsPlatformState {
@@ -588,6 +589,20 @@ impl Platform for WindowsPlatform {
         system_appearance().log_err().unwrap_or_default()
     }
 
+    fn accessibility_settings(&self) -> AccessibilitySettings {
+        AccessibilitySettings {
+            reduce_motion: !client_area_animation_enabled(),
+        }
+    }
+
+    fn on_accessibility_settings_changed(&self, callback: Box<dyn FnMut()>) {
+        self.inner
+            .state
+            .callbacks
+            .accessibility_settings_change
+            .set(Some(callback));
+    }
+
     fn open_url(&self, url: &str) {
         if url.is_empty() {
             return;
@@ -937,6 +952,7 @@ impl WindowsPlatformInner {
             | WM_GPUI_FORCE_UPDATE_WINDOW
             | WM_GPUI_DOCK_MENU_ACTION
             | WM_GPUI_KEYBOARD_LAYOUT_CHANGED
+            | WM_GPUI_ACCESSIBILITY_SETTINGS_CHANGED
             | WM_GPUI_GPU_DEVICE_LOST => self.handle_gpui_events(msg, wparam, lparam),
             _ => None,
         };
@@ -960,6 +976,7 @@ impl WindowsPlatformInner {
             WM_GPUI_TASK_DISPATCHED_ON_MAIN_THREAD => self.run_foreground_task(),
             WM_GPUI_DOCK_MENU_ACTION => self.handle_dock_action_event(lparam.0 as _),
             WM_GPUI_KEYBOARD_LAYOUT_CHANGED => self.handle_keyboard_layout_change(),
+            WM_GPUI_ACCESSIBILITY_SETTINGS_CHANGED => self.handle_accessibility_settings_changed(),
             WM_GPUI_GPU_DEVICE_LOST => self.handle_device_lost(lparam),
             _ => unreachable!(),
         }
@@ -1060,6 +1077,14 @@ impl WindowsPlatformInner {
     fn handle_keyboard_layout_change(&self) -> Option<isize> {
         self.with_callback(
             |callbacks| &callbacks.keyboard_layout_change,
+            |callback| callback(),
+        );
+        Some(0)
+    }
+
+    fn handle_accessibility_settings_changed(&self) -> Option<isize> {
+        self.with_callback(
+            |callbacks| &callbacks.accessibility_settings_change,
             |callback| callback(),
         );
         Some(0)

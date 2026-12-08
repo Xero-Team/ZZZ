@@ -1,17 +1,17 @@
 use crate::{
-    AnyWindowHandle, BackgroundExecutor, ClipboardItem, CursorStyle, DevicePixels,
-    DummyKeyboardMapper, ForegroundExecutor, Keymap, NoopTextSystem, PathPromptOptions, Platform,
-    PlatformDisplay, PlatformHeadlessRenderer, PlatformKeyboardLayout, PlatformKeyboardMapper,
-    PlatformTextSystem, PromptButton, ScreenCaptureFrame, ScreenCaptureSource, ScreenCaptureStream,
-    SourceMetadata, Task, TestDisplay, TestWindow, ThermalState, WindowAppearance, WindowParams,
-    size,
+    AccessibilitySettings, AnyWindowHandle, BackgroundExecutor, ClipboardItem, CursorStyle,
+    DevicePixels, DummyKeyboardMapper, ForegroundExecutor, Keymap, NoopTextSystem,
+    PathPromptOptions, Platform, PlatformDisplay, PlatformHeadlessRenderer, PlatformKeyboardLayout,
+    PlatformKeyboardMapper, PlatformTextSystem, PromptButton, ScreenCaptureFrame,
+    ScreenCaptureSource, ScreenCaptureStream, SourceMetadata, Task, TestDisplay, TestWindow,
+    ThermalState, WindowAppearance, WindowParams, size,
 };
 use anyhow::Result;
 use collections::VecDeque;
 use futures::channel::oneshot;
 use parking_lot::Mutex;
 use std::{
-    cell::RefCell,
+    cell::{Cell, RefCell},
     path::{Path, PathBuf},
     rc::{Rc, Weak},
     sync::Arc,
@@ -38,6 +38,8 @@ pub(crate) struct TestPlatform {
     pub expect_restart:
         RefCell<Option<oneshot::Sender<(Option<PathBuf>, Vec<std::ffi::OsString>)>>>,
     headless_renderer_factory: Option<Box<dyn Fn() -> Option<Box<dyn PlatformHeadlessRenderer>>>>,
+    accessibility_settings: Cell<AccessibilitySettings>,
+    accessibility_settings_changed: RefCell<Option<Box<dyn FnMut()>>>,
     weak: Weak<Self>,
 }
 
@@ -144,7 +146,26 @@ impl TestPlatform {
             opened_path: Default::default(),
             text_system,
             headless_renderer_factory,
+            accessibility_settings: Cell::new(AccessibilitySettings::default()),
+            accessibility_settings_changed: RefCell::new(None),
         })
+    }
+
+    /// Changes what [`Platform::accessibility_settings`] reports, and notifies
+    /// the app the way a backend's operating-system callback does.
+    ///
+    /// Called before `App::new` the notification has nowhere to go yet, which
+    /// is what [`TestApp::with_accessibility_settings`](crate::TestApp) relies
+    /// on to start the app under a given preference.
+    pub(crate) fn set_accessibility_settings(&self, settings: AccessibilitySettings) {
+        self.accessibility_settings.set(settings);
+        let callback = self.accessibility_settings_changed.borrow_mut().take();
+        if let Some(mut callback) = callback {
+            callback();
+            self.accessibility_settings_changed
+                .borrow_mut()
+                .replace(callback);
+        }
     }
 
     pub(crate) fn simulate_new_path_selection(
@@ -334,6 +355,14 @@ impl Platform for TestPlatform {
     fn on_keyboard_layout_change(&self, _: Box<dyn FnMut()>) {}
 
     fn on_thermal_state_change(&self, _: Box<dyn FnMut()>) {}
+
+    fn accessibility_settings(&self) -> AccessibilitySettings {
+        self.accessibility_settings.get()
+    }
+
+    fn on_accessibility_settings_changed(&self, callback: Box<dyn FnMut()>) {
+        self.accessibility_settings_changed.replace(Some(callback));
+    }
 
     fn thermal_state(&self) -> ThermalState {
         ThermalState::Nominal

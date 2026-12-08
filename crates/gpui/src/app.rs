@@ -41,13 +41,13 @@ pub use visual_test_context::*;
 use crate::InspectorElementRegistry;
 use crate::asset_cache::CachedLoad;
 use crate::{
-    Action, ActionBuildError, ActionRegistry, Any, AnyView, AnyWindowHandle, AppContext,
-    AppLifecycleCapabilities, Arena, ArenaBox, Asset, AssetSource, BackgroundExecutor, Bounds,
-    ClipboardCapabilities, ClipboardItem, CursorStyle, DispatchPhase, DisplayId, EventEmitter,
-    FocusHandle, FocusMap, ForegroundExecutor, Global, GpuSpecs, KeyBinding, KeyContext, Keymap,
-    Keystroke, LayoutId, Menu, MenuItem, OwnedMenu, PathPromptOptions, Pixels, Platform,
-    PlatformDisplay, PlatformKeyboardLayout, PlatformKeyboardMapper, Point, PowerMode, Priority,
-    PromptBuilder, PromptButton, PromptHandle, PromptLevel, Render, RenderImage,
+    AccessibilitySettings, Action, ActionBuildError, ActionRegistry, Any, AnyView, AnyWindowHandle,
+    AppContext, AppLifecycleCapabilities, Arena, ArenaBox, Asset, AssetSource, BackgroundExecutor,
+    Bounds, ClipboardCapabilities, ClipboardItem, CursorStyle, DispatchPhase, DisplayId,
+    EventEmitter, FocusHandle, FocusMap, ForegroundExecutor, Global, GpuSpecs, KeyBinding,
+    KeyContext, Keymap, Keystroke, LayoutId, Menu, MenuItem, OwnedMenu, PathPromptOptions, Pixels,
+    Platform, PlatformDisplay, PlatformKeyboardLayout, PlatformKeyboardMapper, Point, PowerMode,
+    Priority, PromptBuilder, PromptButton, PromptHandle, PromptLevel, Render, RenderImage,
     RenderablePromptHandle, Reservation, ScreenCaptureSource, SubscriberSet, Subscription,
     SvgRenderer, Task, TextRenderingMode, TextSystem, ThermalState, Window, WindowAppearance,
     WindowBounds, WindowButtonLayout, WindowHandle, WindowId, WindowInvalidator,
@@ -65,6 +65,7 @@ mod entity_map;
 #[cfg(any(test, feature = "test-support"))]
 mod headless_app_context;
 mod motion;
+mod platform_callbacks;
 #[cfg(any(test, feature = "test-support"))]
 mod test_app;
 #[cfg(any(test, feature = "test-support"))]
@@ -163,6 +164,9 @@ pub struct App {
     pub(crate) mode: GpuiMode,
     pub(crate) cursor_hide_mode: CursorHideMode,
     pub(crate) reduce_motion: bool,
+    /// What the platform last reported for the operating system's
+    /// accessibility preferences.
+    pub(crate) accessibility_settings: AccessibilitySettings,
     pub(crate) synced_animation_epoch: Instant,
     pending_updates: usize,
     quit_mode: QuitMode,
@@ -199,6 +203,7 @@ impl App {
         let entities = EntityMap::new();
         let keyboard_layout = platform.keyboard_layout();
         let keyboard_mapper = platform.keyboard_mapper();
+        let accessibility_settings = platform.accessibility_settings();
 
         #[cfg(any(test, feature = "leak-detection"))]
         let ref_counts = entities.ref_counts_drop_handle();
@@ -261,7 +266,8 @@ impl App {
                 quit_mode: QuitMode::default(),
                 quitting: false,
                 cursor_hide_mode: CursorHideMode::default(),
-                reduce_motion: false,
+                reduce_motion: accessibility_settings.reduce_motion,
+                accessibility_settings,
                 synced_animation_epoch,
 
                 #[cfg(any(test, feature = "test-support", debug_assertions))]
@@ -276,53 +282,7 @@ impl App {
 
         init_app_menus(platform.as_ref(), &app.borrow());
         SystemWindowTabController::init(&mut app.borrow_mut());
-
-        platform.on_keyboard_layout_change(Box::new({
-            let app = Rc::downgrade(&app);
-            move || {
-                if let Some(app) = app.upgrade() {
-                    let cx = &mut app.borrow_mut();
-                    cx.keyboard_layout = cx.platform.keyboard_layout();
-                    cx.keyboard_mapper = cx.platform.keyboard_mapper();
-                    cx.keyboard_layout_observers
-                        .clone()
-                        .retain(&(), move |callback| (callback)(cx));
-                }
-            }
-        }));
-
-        platform.on_thermal_state_change(Box::new({
-            let app = Rc::downgrade(&app);
-            move || {
-                if let Some(app) = app.upgrade() {
-                    let cx = &mut app.borrow_mut();
-                    cx.thermal_state_observers
-                        .clone()
-                        .retain(&(), move |callback| (callback)(cx));
-                }
-            }
-        }));
-
-        platform.on_system_wake(Box::new({
-            let app = Rc::downgrade(&app);
-            move || {
-                if let Some(app) = app.upgrade() {
-                    let cx = &mut app.borrow_mut();
-                    cx.system_wake_observers
-                        .clone()
-                        .retain(&(), move |callback| (callback)(cx));
-                }
-            }
-        }));
-
-        platform.on_quit(Box::new({
-            let cx = Rc::downgrade(&app);
-            move || {
-                if let Some(cx) = cx.upgrade() {
-                    cx.borrow_mut().shutdown();
-                }
-            }
-        }));
+        platform_callbacks::register(&app, platform.as_ref());
 
         app
     }

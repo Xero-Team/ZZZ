@@ -21,6 +21,7 @@ pub(crate) const WM_GPUI_DOCK_MENU_ACTION: u32 = WM_GPUI_TASK_DISPATCHED_ON_MAIN
 pub(crate) const WM_GPUI_FORCE_UPDATE_WINDOW: u32 = WM_GPUI_DOCK_MENU_ACTION + 1;
 pub(crate) const WM_GPUI_KEYBOARD_LAYOUT_CHANGED: u32 = WM_GPUI_FORCE_UPDATE_WINDOW + 1;
 pub(crate) const WM_GPUI_GPU_DEVICE_LOST: u32 = WM_GPUI_KEYBOARD_LAYOUT_CHANGED + 1;
+pub(crate) const WM_GPUI_ACCESSIBILITY_SETTINGS_CHANGED: u32 = WM_GPUI_GPU_DEVICE_LOST + 1;
 
 const SIZE_MOVE_LOOP_TIMER_ID: usize = 1;
 
@@ -1035,6 +1036,21 @@ impl WindowsWindowInner {
             // system settings may emit a window message which wants to take the refcell self.state, so drop it
 
             self.system_settings().update(wparam.0);
+
+            // "Animation effects" lives behind `SPI_SETCLIENTAREAANIMATION`, and
+            // the platform owns the app-level callback, so hand it a message the
+            // same way the input-language change does.
+            if wparam.0 as u32 == SPI_SETCLIENTAREAANIMATION.0 {
+                unsafe {
+                    PostMessageW(
+                        Some(self.platform_window_handle),
+                        WM_GPUI_ACCESSIBILITY_SETTINGS_CHANGED,
+                        WPARAM(self.validation_number),
+                        LPARAM(0),
+                    )
+                    .log_err();
+                }
+            }
         } else {
             self.handle_system_theme_changed(handle, lparam)?;
         };

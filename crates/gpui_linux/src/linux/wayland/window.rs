@@ -28,6 +28,7 @@ use wayland_protocols::{
 use wayland_protocols_plasma::blur::client::org_kde_kwin_blur;
 use wayland_protocols_wlr::layer_shell::v1::client::zwlr_layer_surface_v1;
 
+use crate::linux::capabilities::wayland_capabilities;
 use crate::linux::wayland::{display::WaylandDisplay, serial::SerialKind};
 use crate::linux::{Globals, Output, PendingActivation, WaylandClientStatePtr, get_window};
 use gpui::{
@@ -1740,26 +1741,6 @@ impl PlatformWindow for WaylandWindow {
     }
 }
 
-fn wayland_capabilities(system_bell: bool) -> gpui::PlatformCapabilities {
-    let mut capabilities = gpui::PlatformCapabilities::default();
-    capabilities.text_input = true;
-    capabilities.ime_candidate_position = true;
-    capabilities.accessibility = cfg!(feature = "accessibility");
-    capabilities.headless_renderer = false;
-    capabilities.frame_callbacks = true;
-    capabilities.system_bell = system_bell;
-    capabilities.native_prompt = false;
-    capabilities.clipboard = gpui::ClipboardCapabilities::READ_WRITE;
-    capabilities.window_services = gpui::WindowServiceCapabilities {
-        decorations: true,
-        input_region: true,
-        client_inset: true,
-        app_id: true,
-        ..Default::default()
-    };
-    capabilities
-}
-
 #[cfg(test)]
 mod capability_tests {
     use super::*;
@@ -1771,6 +1752,7 @@ mod capability_tests {
         assert!(capabilities.ime_candidate_position);
         assert!(capabilities.frame_callbacks);
         assert_eq!(capabilities.accessibility, cfg!(feature = "accessibility"));
+        assert!(capabilities.accessibility_settings);
         assert!(!capabilities.headless_renderer);
         assert!(!capabilities.system_bell);
         assert!(!capabilities.native_prompt);

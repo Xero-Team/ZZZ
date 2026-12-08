@@ -2,7 +2,7 @@
 //!
 //! This module uses the [ashpd] crate
 
-use ashpd::desktop::settings::{ColorScheme, Settings};
+use ashpd::desktop::settings::{ColorScheme, ReducedMotion, Settings};
 use calloop::channel::Channel;
 use calloop::{EventSource, Poll, PostAction, Readiness, Token, TokenFactory};
 use smol::stream::StreamExt;
@@ -11,6 +11,8 @@ use gpui::{BackgroundExecutor, WindowAppearance};
 
 pub enum Event {
     WindowAppearance(WindowAppearance),
+    /// Whether the desktop asked for reduced motion.
+    ReducedMotion(bool),
     #[cfg_attr(
         feature = "x11",
         allow(dead_code, reason = "only the X11 backend reads this variant")
@@ -116,6 +118,37 @@ impl XDPEventSource {
                             while let Some(layout) = button_layout_changed.next().await {
                                 let layout = layout?;
                                 sender.send(Event::ButtonLayout(layout))?;
+                            }
+                            anyhow::Ok(())
+                        })
+                        .detach();
+                }
+
+                if let Ok(initial_motion) = settings.reduced_motion().await {
+                    sender.send(Event::ReducedMotion(
+                        initial_motion == ReducedMotion::ReducedMotion,
+                    ))?;
+                }
+
+                // The convenience wrapper `receive_reduced_motion_changed` hands
+                // back a stream that borrows `settings`, which will not outlive
+                // the spawned task; ask for the raw key instead, the way the
+                // cursor settings above do.
+                if let Ok(mut reduced_motion_changed) = settings
+                    .receive_setting_changed_with_args::<ReducedMotion>(
+                        ashpd::desktop::settings::APPEARANCE_NAMESPACE,
+                        ashpd::desktop::settings::REDUCED_MOTION_KEY,
+                    )
+                    .await
+                {
+                    let sender = sender.clone();
+                    background
+                        .spawn(async move {
+                            while let Some(motion) = reduced_motion_changed.next().await {
+                                let motion = motion?;
+                                sender.send(Event::ReducedMotion(
+                                    motion == ReducedMotion::ReducedMotion,
+                                ))?;
                             }
                             anyhow::Ok(())
                         })
