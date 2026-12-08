@@ -2,6 +2,10 @@ mod connection;
 mod diff;
 mod mention;
 mod terminal;
+mod tool_output;
+#[cfg(test)]
+mod tool_output_tests;
+use self::tool_output::{fence_tool_output, output_fence_tag};
 use action_log::ActionLog;
 use agent_client_protocol::Error as AcpError;
 use agent_client_protocol::schema::MaybeUndefined;
@@ -39,7 +43,7 @@ use std::{fmt::Display, mem, path::PathBuf, sync::Arc};
 use task::{Shell, ShellBuilder};
 pub use terminal::*;
 use text::Bias;
-use util::markdown::{MarkdownCodeBlock, MarkdownEscaped};
+use util::markdown::MarkdownEscaped;
 use util::path_list::PathList;
 use util::{
     ResultExt, get_default_system_shell_preferring_bash,
@@ -722,7 +726,7 @@ impl ToolCall {
             tool_call.title
         };
         let tool_name = tool_name_from_meta(&tool_call.meta);
-        let read_output_path = read_output_path(
+        let output_fence = output_fence_tag(
             tool_call.kind,
             tool_name.as_deref(),
             &tool_call.locations,
@@ -740,7 +744,7 @@ impl ToolCall {
                 content.push(item);
             }
         }
-        fence_read_output(&mut content, read_output_path.as_deref(), cx);
+        fence_tool_output(&mut content, output_fence.as_deref(), cx);
 
         let raw_input_markdown = tool_call
             .raw_input
@@ -881,13 +885,13 @@ impl ToolCall {
             self.raw_output = Some(raw_output);
         }
 
-        let read_output_path = read_output_path(
+        let output_fence = output_fence_tag(
             self.kind,
             self.tool_name.as_deref(),
             &self.locations,
             self.raw_input.as_ref(),
         );
-        fence_read_output(&mut self.content, read_output_path.as_deref(), cx);
+        fence_tool_output(&mut self.content, output_fence.as_deref(), cx);
         Ok(())
     }
 
@@ -4343,72 +4347,6 @@ impl AcpThread {
     }
 }
 
-/// Whether a tool call reads a file, and so has file contents as its output.
-///
-/// External agents declare this with ACP's `Read` kind. The `read_file` name is
-/// also honoured because that is what in-tree agents and their recorded threads
-/// use.
-fn reads_file(kind: acp::ToolKind, tool_name: Option<&str>) -> bool {
-    kind == acp::ToolKind::Read || tool_name == Some("read_file")
-}
-
-/// Path of the file a read tool call read.
-///
-/// The panel renders read output as a syntax-highlighted code block, and
-/// markdown only resolves a fenced block's language when the fence is tagged
-/// with a path that contains a slash (`CodeBlockKind::FencedSrc`).
-fn read_output_path(
-    kind: acp::ToolKind,
-    tool_name: Option<&str>,
-    locations: &[acp::ToolCallLocation],
-    raw_input: Option<&serde_json::Value>,
-) -> Option<SharedString> {
-    if !reads_file(kind, tool_name) {
-        return None;
-    }
-
-    let path = locations
-        .first()
-        .map(|location| location.path.to_string_lossy().into_owned())
-        .or_else(|| {
-            // Agents that report no location name the file in their input:
-            // `path` for OpenCode, `file_path` for Claude Code.
-            ["path", "file_path"]
-                .iter()
-                .find_map(|key| raw_input?.get(*key)?.as_str().map(str::to_owned))
-        })?;
-
-    path.contains('/').then(|| path.into())
-}
-
-/// Wraps read output in a code block tagged with the path of the file it came
-/// from, so the file's contents are highlighted as its source rather than
-/// parsed as markdown.
-fn fence_read_output(content: &mut [ToolCallContent], read_path: Option<&str>, cx: &mut App) {
-    let Some(read_path) = read_path else {
-        return;
-    };
-
-    for content in content {
-        let ToolCallContent::ContentBlock(ContentBlock::Markdown { markdown }) = content else {
-            continue;
-        };
-
-        let fenced = {
-            let source = markdown.read(cx).source();
-            if source.trim().is_empty() || source.trim_start().starts_with("```") {
-                continue;
-            }
-            MarkdownCodeBlock {
-                tag: read_path,
-                text: source,
-            }
-            .to_string()
-        };
-        markdown.update(cx, |markdown, cx| markdown.replace(fenced, cx));
-    }
-}
-
 fn markdown_for_raw_output(
     raw_output: &serde_json::Value,
     language_registry: &Arc<LanguageRegistry>,
@@ -4509,7 +4447,7 @@ mod tests {
         }
     }
 
-    fn init_test(cx: &mut TestAppContext) {
+    pub(super) fn init_test(cx: &mut TestAppContext) {
         env_logger::try_init().ok();
         cx.update(|cx| {
             let settings_store = SettingsStore::test(cx);
@@ -7120,7 +7058,10 @@ mod tests {
                 ToolCallStatus::WaitingForConfirmation { .. }
             );
             assert_eq!(tool_call.content.len(), 1);
-            assert_eq!(tool_call.content[0].to_markdown(cx), "updated content");
+            assert_eq!(
+                tool_call.content[0].to_markdown(cx),
+                "```bash\nupdated content\n```\n"
+            );
         });
 
         thread
@@ -7148,7 +7089,10 @@ mod tests {
                 ToolCallStatus::WaitingForConfirmation { .. }
             );
             assert_eq!(tool_call.content.len(), 1);
-            assert_eq!(tool_call.content[0].to_markdown(cx), "updated again");
+            assert_eq!(
+                tool_call.content[0].to_markdown(cx),
+                "```bash\nupdated again\n```\n"
+            );
         });
 
         thread.update(cx, |thread, cx| {
