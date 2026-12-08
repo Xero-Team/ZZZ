@@ -138,6 +138,9 @@ impl ManifestTree {
             let depth = marked_path.as_ref().map_or_else(
                 || path.components().count() + 1,
                 |root_path| {
+                    // reason: `RootPathTrie::walk` descends only through the
+                    // children keyed by the queried path's own components, so
+                    // the path it reports is one of that path's prefixes.
                     path.strip_prefix(&root_path.path)
                         .expect("strip_prefix should be present")
                         .components()

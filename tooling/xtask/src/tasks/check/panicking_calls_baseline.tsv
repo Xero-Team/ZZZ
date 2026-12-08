@@ -246,7 +246,6 @@ crates/project/src/lsp_command.rs	2
 crates/project/src/lsp_store.rs	34
 crates/project/src/lsp_store/inlay_hints.rs	1
 crates/project/src/lsp_store/lsp_ext_command.rs	1
-crates/project/src/manifest_tree.rs	1
 crates/project/src/manifest_tree/path_trie.rs	1
 crates/project/src/prettier_store.rs	1
 crates/project/src/project.rs	8
