@@ -3492,6 +3492,62 @@ impl AcpThread {
         })
     }
 
+    /// Whether a prompt sent right now would join the running turn instead of starting
+    /// a new one.
+    ///
+    /// False when nothing is running, and false for an agent that does not offer
+    /// steering, where a mid-turn prompt has to wait for the turn to end.
+    pub fn can_steer(&self, cx: &App) -> bool {
+        self.running_turn.is_some() && self.connection.steering(&self.session_id, cx).is_some()
+    }
+
+    /// Hands `message` to the turn already in progress.
+    ///
+    /// Steering does not start a turn, so the result is the agent's `SteerOutcome`
+    /// rather than a `PromptResponse`. `PromptRequired` means the turn ended before
+    /// the prompt arrived; the caller decides whether to queue or send it as a new
+    /// turn. Nothing is sent for an agent without steering, which reports
+    /// `PromptRequired` too.
+    pub fn steer(
+        &mut self,
+        message: Vec<acp::ContentBlock>,
+        cx: &mut Context<Self>,
+    ) -> BoxFuture<'static, Result<SteerOutcome>> {
+        let Some(steering) = self.connection.steering(&self.session_id, cx) else {
+            return async { Ok(SteerOutcome::PromptRequired { reason: None }) }.boxed();
+        };
+
+        let steer_task = steering.steer(&self.session_id, message.clone(), cx);
+
+        cx.spawn(async move |this, cx| {
+            let outcome = steer_task.await?;
+            if outcome == SteerOutcome::Injected {
+                this.update(cx, |this, cx| {
+                    let block = ContentBlock::new_combined(
+                        message.clone(),
+                        this.project.read(cx).languages().clone(),
+                        this.project.read(cx).path_style(cx),
+                        cx,
+                    );
+                    this.push_entry(
+                        AgentThreadEntry::UserMessage(UserMessage {
+                            id: Some(UserMessageId::new()),
+                            protocol_id: None,
+                            is_optimistic: true,
+                            content: block,
+                            chunks: message,
+                            checkpoint: None,
+                            indented: false,
+                        }),
+                        cx,
+                    );
+                })?;
+            }
+            Ok(outcome)
+        })
+        .boxed()
+    }
+
     pub fn can_retry(&self, cx: &App) -> bool {
         self.connection.retry(&self.session_id, cx).is_some()
     }

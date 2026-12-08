@@ -704,7 +704,7 @@ impl ThreadView {
 
     pub fn handle_message_editor_event(
         &mut self,
-        _editor: &Entity<MessageEditor>,
+        editor: &Entity<MessageEditor>,
         event: &MessageEditorEvent,
         window: &mut Window,
         cx: &mut Context<Self>,
@@ -712,6 +712,7 @@ impl ThreadView {
         match event {
             MessageEditorEvent::Send => self.send(window, cx),
             MessageEditorEvent::SendImmediately => self.interrupt_and_send(window, cx),
+            MessageEditorEvent::Queue => self.queue_message(editor.clone(), window, cx),
             MessageEditorEvent::Cancel => {
                 if !self.close_thread_search(window, cx) {
                     self.cancel_generation(cx);
@@ -806,6 +807,7 @@ impl ThreadView {
                 }
             }
             ViewEvent::MessageEditorEvent(_editor, MessageEditorEvent::SendImmediately) => {}
+            ViewEvent::MessageEditorEvent(_editor, MessageEditorEvent::Queue) => {}
             ViewEvent::MessageEditorEvent(editor, MessageEditorEvent::Send) => {
                 if !self.is_subagent() {
                     self.regenerate(event.entry_index, editor.clone(), window, cx);
@@ -956,7 +958,11 @@ impl ThreadView {
 
         if is_generating {
             cx.emit(AcpThreadViewEvent::Interacted);
-            self.queue_message(message_editor, window, cx);
+            if thread.read(cx).can_steer(cx) {
+                self.steer_message(message_editor, window, cx);
+            } else {
+                self.queue_message(message_editor, window, cx);
+            }
             return;
         }
 
@@ -1311,6 +1317,58 @@ impl ThreadView {
     }
 
     // message queueing
+
+    /// Hands the composer's message to the turn already running.
+    ///
+    /// The agent takes the prompt at its next step, so no new turn starts and the
+    /// message shows up at the end of the timeline while the turn is still going.
+    /// When the turn ends before the prompt arrives it is queued instead, so a
+    /// message is never lost to a race with the turn's last step.
+    fn steer_message(
+        &mut self,
+        message_editor: Entity<MessageEditor>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let contents = self.resolve_message_contents(&message_editor, cx);
+
+        cx.spawn_in(window, async move |this, cx| {
+            let (content, tracked_buffers) = contents.await?;
+
+            if content.is_empty() {
+                return Ok::<(), anyhow::Error>(());
+            }
+
+            let steer_content = content.clone();
+            let read_buffers = tracked_buffers.clone();
+            let steer = this.update_in(cx, |this, window, cx| {
+                message_editor.update(cx, |editor, cx| editor.clear(window, cx));
+                this.thread.update(cx, |thread, cx| {
+                    thread.action_log().update(cx, |action_log, cx| {
+                        for buffer in read_buffers {
+                            action_log.buffer_read(buffer, cx)
+                        }
+                    });
+                    thread.steer(steer_content, cx)
+                })
+            })?;
+
+            let outcome = steer.await;
+            this.update_in(cx, |this, _window, cx| {
+                match outcome {
+                    Ok(acp_thread::SteerOutcome::Injected) => {}
+                    Ok(acp_thread::SteerOutcome::PromptRequired { .. }) => {
+                        this.add_to_queue(content, tracked_buffers, cx);
+                    }
+                    Err(error) => this.handle_thread_error(error, cx),
+                }
+                this.sync_generating_indicator(cx);
+                cx.notify();
+            })?;
+            Ok(())
+        })
+        .detach_and_log_err(cx);
+    }
 
     fn queue_message(
         &mut self,

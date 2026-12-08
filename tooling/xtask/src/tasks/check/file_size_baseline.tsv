@@ -7,13 +7,13 @@
 #
 # Generated from the tree at the commit that added the gate; regenerate with
 # `cargo xtask check file-size` and the file list it prints.
-crates/acp_thread/src/acp_thread.rs	8308
-crates/acp_thread/src/connection.rs	1149
+crates/acp_thread/src/acp_thread.rs	8364
+crates/acp_thread/src/connection.rs	1207
 crates/acp_thread/src/mention.rs	1403
 crates/acp_tools/src/acp_tools.rs	889
 crates/action_log/src/action_log.rs	3470
 crates/activity_indicator/src/activity_indicator.rs	888
-crates/agent_servers/src/acp.rs	4634
+crates/agent_servers/src/acp.rs	4732
 crates/agent_settings/src/agent_settings.rs	1286
 crates/agent/src/db.rs	899
 crates/agent/src/tool_permissions.rs	2764
@@ -23,15 +23,15 @@ crates/agent_ui/src/agent_configuration/manage_profiles_modal.rs	899
 crates/agent_ui/src/agent_configuration.rs	1288
 crates/agent_ui/src/agent_diff.rs	2352
 crates/agent_ui/src/agent_panel.rs	8105
-crates/agent_ui/src/agent_ui.rs	1041
+crates/agent_ui/src/agent_ui.rs	1043
 crates/agent_ui/src/completion_provider.rs	2924
 crates/agent_ui/src/config_options.rs	1866
 crates/agent_ui/src/conversation_view/elicitation.rs	2511
 crates/agent_ui/src/conversation_view.rs	9410
 crates/agent_ui/src/conversation_view/thread_search_bar.rs	958
-crates/agent_ui/src/conversation_view/thread_view.rs	7537
+crates/agent_ui/src/conversation_view/thread_view.rs	7595
 crates/agent_ui/src/mention_set.rs	1531
-crates/agent_ui/src/message_editor.rs	5336
+crates/agent_ui/src/message_editor.rs	5350
 crates/agent_ui/src/model_selector.rs	1006
 crates/agent_ui/src/profile_selector.rs	890
 crates/agent_ui/src/thread_import.rs	1213

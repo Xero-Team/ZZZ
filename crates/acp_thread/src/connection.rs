@@ -201,6 +201,21 @@ pub trait AgentConnection {
         cx: &mut App,
     ) -> Task<Result<acp::PromptResponse>>;
 
+    /// Returns this agent as an [`AgentSteering`] if it can take a prompt into a
+    /// turn that is already running.
+    ///
+    /// Steering is an agent extension rather than part of ACP, so the returned
+    /// capability must come from what the agent advertised during initialization;
+    /// an agent that does not advertise it keeps the queueing behaviour of
+    /// [`AgentConnection::prompt`].
+    fn steering(
+        &self,
+        _session_id: &acp::SessionId,
+        _cx: &App,
+    ) -> Option<Rc<dyn AgentSteering>> {
+        None
+    }
+
     fn retry(&self, _session_id: &acp::SessionId, _cx: &App) -> Option<Rc<dyn AgentSessionRetry>> {
         None
     }
@@ -281,6 +296,30 @@ pub trait AgentSessionRetry {
 
 pub trait AgentSessionSetTitle {
     fn run(&self, title: SharedString, cx: &mut App) -> Task<Result<()>>;
+}
+
+/// What an agent did with a prompt handed to a running turn.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum SteerOutcome {
+    /// The running turn took the prompt.
+    Injected,
+    /// Nothing was running, so the prompt must be sent as an ordinary one.
+    /// `reason` carries the agent's own explanation when it gives one.
+    PromptRequired { reason: Option<String> },
+}
+
+/// An agent that accepts prompts into the turn already in progress.
+///
+/// Steering is outside ACP, so every agent that implements this trait owns the
+/// wire format. `PromptRequired` is the escape hatch that keeps a caller from
+/// losing the prompt when the turn ended before the steering arrived.
+pub trait AgentSteering: 'static {
+    fn steer(
+        &self,
+        session_id: &acp::SessionId,
+        content: Vec<acp::ContentBlock>,
+        cx: &mut App,
+    ) -> Task<Result<SteerOutcome>>;
 }
 
 pub trait AgentThreadSnapshotProvider {
@@ -392,6 +431,25 @@ pub trait AgentSessionList {
 
     fn delete_sessions(&self, _cx: &mut App) -> Task<Result<()>> {
         Task::ready(Err(anyhow::anyhow!("delete_sessions not supported")))
+    }
+
+    /// Whether the agent can copy a session's history into a new one.
+    fn supports_fork(&self) -> bool {
+        false
+    }
+
+    /// Copies `session_id` into a new session and returns the new session's id.
+    ///
+    /// The fork inherits the source session's history; `cwd` and
+    /// `additional_directories` set the working roots of the copy.
+    fn fork_session(
+        &self,
+        _session_id: &acp::SessionId,
+        _cwd: PathBuf,
+        _additional_directories: Vec<PathBuf>,
+        _cx: &mut App,
+    ) -> Task<Result<acp::SessionId>> {
+        Task::ready(Err(anyhow::anyhow!("fork_session not supported")))
     }
 
     fn watch(&self, _cx: &mut App) -> Option<async_channel::Receiver<SessionListUpdate>> {

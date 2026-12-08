@@ -48,6 +48,7 @@ use terminal::TerminalBuilder;
 use terminal::terminal_settings::{AlternateScroll, CursorShape};
 
 use crate::agent_profile;
+use crate::steering::{STEERING_META_KEY, SteeringRequest};
 
 const MAX_DEBUG_BACKLOG_MESSAGES: usize = 2000;
 const ACP_RESPONSE_CHANNEL_CANCELLED: &str =
@@ -509,6 +510,7 @@ pub struct AcpConnection {
     auth_status: Option<Rc<auth_status::ConnectionAuthStatus>>,
     agent_server_store: WeakEntity<AgentServerStore>,
     agent_capabilities: acp::AgentCapabilities,
+    supports_steering: bool,
     request_elicitations: Entity<ElicitationStore>,
     default_mode: Option<acp::SessionModeId>,
     default_config_options: HashMap<String, AgentConfigOptionValue>,
@@ -577,16 +579,18 @@ pub struct AcpSession {
 pub struct AcpSessionList {
     connection: ConnectionTo<Agent>,
     supports_delete: bool,
+    supports_fork: bool,
     updates_tx: async_channel::Sender<acp_thread::SessionListUpdate>,
     updates_rx: async_channel::Receiver<acp_thread::SessionListUpdate>,
 }
 
 impl AcpSessionList {
-    fn new(connection: ConnectionTo<Agent>, supports_delete: bool) -> Self {
+    fn new(connection: ConnectionTo<Agent>, supports_delete: bool, supports_fork: bool) -> Self {
         let (tx, rx) = async_channel::unbounded();
         Self {
             connection,
             supports_delete,
+            supports_fork,
             updates_tx: tx,
             updates_rx: rx,
         }
@@ -676,9 +680,78 @@ impl AgentSessionList for AcpSessionList {
         self.notify_update();
     }
 
+    fn supports_fork(&self) -> bool {
+        self.supports_fork
+    }
+
+    fn fork_session(
+        &self,
+        session_id: &acp::SessionId,
+        cwd: PathBuf,
+        additional_directories: Vec<PathBuf>,
+        cx: &mut App,
+    ) -> Task<Result<acp::SessionId>> {
+        if !self.supports_fork() {
+            return Task::ready(Err(anyhow::anyhow!("fork_session not supported")));
+        }
+
+        let conn = self.connection.clone();
+        let updates_tx = self.updates_tx.clone();
+        let request = acp::ForkSessionRequest::new(session_id.clone(), cwd)
+            .additional_directories(additional_directories);
+        cx.foreground_executor().spawn(async move {
+            let response = into_foreground_future(conn.send_request(request))
+                .await
+                .map_err(map_acp_error)?;
+            // The list the user picks from is stale until the new session is in it.
+            updates_tx
+                .try_send(acp_thread::SessionListUpdate::Refresh)
+                .log_err();
+            Ok(response.session_id)
+        })
+    }
+
     fn into_any(self: Rc<Self>) -> Rc<dyn Any> {
         self
     }
+}
+
+/// Sends `_session/steering` for an agent that advertised the extension.
+struct AcpSteering {
+    connection: ConnectionTo<Agent>,
+}
+
+impl acp_thread::AgentSteering for AcpSteering {
+    fn steer(
+        &self,
+        session_id: &acp::SessionId,
+        content: Vec<acp::ContentBlock>,
+        cx: &mut App,
+    ) -> Task<Result<acp_thread::SteerOutcome>> {
+        let conn = self.connection.clone();
+        let request = SteeringRequest::new(session_id.clone(), content);
+        cx.foreground_executor().spawn(async move {
+            let response = into_foreground_future(conn.send_request(request))
+                .await
+                .map_err(map_acp_error)?;
+            Ok(response.outcome())
+        })
+    }
+}
+
+/// Whether `meta` advertises the `steering` extension.
+///
+/// The capability is read from whichever `_meta` the agent put it in: ACP reserves
+/// `_meta` on both the initialize response and its capabilities object, and an agent
+/// may populate either.
+fn supports_steering(meta: Option<&acp::Meta>, capabilities_meta: Option<&acp::Meta>) -> bool {
+    let advertised = |meta: &acp::Meta| {
+        meta.get(STEERING_META_KEY)
+            .and_then(|steering| steering.get("supported"))
+            .and_then(|supported| supported.as_bool())
+            .unwrap_or(false)
+    };
+    meta.is_some_and(advertised) || capabilities_meta.is_some_and(advertised)
 }
 
 pub async fn connect(
@@ -1153,6 +1226,11 @@ impl AcpConnection {
             .session_capabilities
             .delete
             .is_some();
+        let agent_supports_fork = response
+            .agent_capabilities
+            .session_capabilities
+            .fork
+            .is_some();
 
         let session_list = if response
             .agent_capabilities
@@ -1163,6 +1241,7 @@ impl AcpConnection {
             let list = Rc::new(AcpSessionList::new(
                 connection.clone(),
                 agent_supports_delete,
+                agent_supports_fork,
             ));
             *client_session_list.borrow_mut() = Some(list.clone());
             Some(list)
@@ -1175,6 +1254,10 @@ impl AcpConnection {
         let auth_methods = agent_profile::synthesized_auth_method(&agent_id, &original_command)
             .map_or(response.auth_methods, |method| vec![method]);
         let auth_status = auth_status.filter(|_| response.agent_capabilities.auth.status.is_some());
+        let supports_steering = supports_steering(
+            response.meta.as_ref(),
+            response.agent_capabilities.meta.as_ref(),
+        );
         let result = Self {
             id: agent_id,
             auth_methods,
@@ -1186,6 +1269,7 @@ impl AcpConnection {
             sessions,
             pending_sessions,
             agent_capabilities: response.agent_capabilities,
+            supports_steering,
             request_elicitations,
             default_mode,
             default_config_options,
@@ -1228,6 +1312,7 @@ impl AcpConnection {
             auth_status: None,
             agent_server_store,
             agent_capabilities,
+            supports_steering: false,
             request_elicitations,
             default_mode: None,
             default_config_options: HashMap::default(),
@@ -2069,6 +2154,19 @@ impl AgentConnection for AcpConnection {
                 }
             }
         })
+    }
+
+    fn steering(
+        &self,
+        _session_id: &acp::SessionId,
+        _cx: &App,
+    ) -> Option<Rc<dyn acp_thread::AgentSteering>> {
+        if !self.supports_steering {
+            return None;
+        }
+        Some(Rc::new(AcpSteering {
+            connection: self.connection.clone(),
+        }))
     }
 
     fn cancel(&self, session_id: &acp::SessionId, _cx: &mut App) {
@@ -2994,7 +3092,7 @@ mod tests {
             cx,
         )
         .await;
-        let session_list = AcpSessionList::new(connection, false);
+        let session_list = AcpSessionList::new(connection, false, false);
 
         let response = cx
             .update(|cx| session_list.list_sessions(AgentSessionListRequest::default(), cx))
@@ -3125,8 +3223,8 @@ mod tests {
     async fn session_delete_support_requires_agent_capability(cx: &mut gpui::TestAppContext) {
         let deleted_sessions = Arc::new(std::sync::Mutex::new(Vec::new()));
         let connection = connect_session_delete_test_agent(deleted_sessions, cx).await;
-        let session_list = AcpSessionList::new(connection.clone(), true);
-        let missing_capability = AcpSessionList::new(connection, false);
+        let session_list = AcpSessionList::new(connection.clone(), true, false);
+        let missing_capability = AcpSessionList::new(connection, false, false);
 
         assert!(cx.update(|_| session_list.supports_delete()));
         assert!(!cx.update(|_| missing_capability.supports_delete()));
@@ -3180,7 +3278,7 @@ mod tests {
     ) {
         let deleted_sessions = Arc::new(std::sync::Mutex::new(Vec::new()));
         let connection = connect_session_delete_test_agent(deleted_sessions.clone(), cx).await;
-        let session_list = AcpSessionList::new(connection, true);
+        let session_list = AcpSessionList::new(connection, true, false);
         let session_id = acp::SessionId::new("session-to-delete");
 
         cx.update(|cx| session_list.delete_session(&session_id, cx))
@@ -3199,7 +3297,7 @@ mod tests {
     async fn session_list_delete_does_not_send_when_unsupported(cx: &mut gpui::TestAppContext) {
         let deleted_sessions = Arc::new(std::sync::Mutex::new(Vec::new()));
         let connection = connect_session_delete_test_agent(deleted_sessions.clone(), cx).await;
-        let session_list = AcpSessionList::new(connection, false);
+        let session_list = AcpSessionList::new(connection, false, false);
         let session_id = acp::SessionId::new("session-to-delete");
 
         let error = cx

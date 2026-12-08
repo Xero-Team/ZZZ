@@ -1,6 +1,7 @@
 mod acp;
 mod agent_profile;
 mod custom;
+mod steering;
 
 #[cfg(any(test, feature = "test-support"))]
 pub mod e2e_tests;
