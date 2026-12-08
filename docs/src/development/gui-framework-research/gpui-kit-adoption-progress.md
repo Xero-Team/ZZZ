@@ -898,15 +898,20 @@ clippy，才能把这行改回 `PASS`。
 Tab 走查。已覆盖的是 `ui::Modal` 层面的陷阱语义与「根节点 / body」的差别，加上逐点位
 的结构核对；真实窗口的走查仍列在阶段 3 的 `NOT RUN` 项里。
 
-试过把其中一处自动化，没有成功：`crates/recent_projects` 里已有可用的夹具
-（`MultiWorkspace::test_new` + `workspace.toggle_modal` + `debug_bounds`，
+试过把其中一处自动化，没有成功，但原因和最初的猜测不同。`crates/recent_projects`
+里已有可用的夹具（`MultiWorkspace::test_new` + `workspace.toggle_modal` + `debug_bounds`，
 `test_remote_projects_modal_renders_server_list` 就是这么写的），把
 `RemoteServerProjects` 经 `ModalLayer` 打开、聚焦它自己的 `focus_handle()`、再画两帧之后，
 `window.focused(cx)` 确实是那个内部编辑器（`is_focused` 为真），但容器句柄的
-`contains_focused` 返回假——只靠 `Div::focus_trap` 标记的容器在渲染帧的 dispatch 树里
-不是那个节点的祖先，所以「焦点仍在模态内」这句没法用 `contains_focused` 写成断言。
-那条用例写完又撤了，没有留下半成品；要自动化这一项，得先找到能查询「当前焦点在哪个
-陷阱子树内」的只读接口。
+`contains_focused` 返回假。
+
+容器句柄本身没问题：本次补的两条断言证明「陷阱根节点包含它内部的停靠点」在纯树上成立
+——`crates/gpui/src/focus_trap_tests.rs` 的 `the_trap_container_contains_its_stops`，以及
+`crates/ui/tests/focus_trap.rs` 里 `trapping_the_render_root_keeps_the_modal_header_reachable`
+开头那条。所以差别出在这个视图被 `ModalLayer` 托管的方式（模态是 `deferred` 层里的子树），
+或者出在编辑器注册自己焦点节点的方式上；本次没有定位到是哪一个。用例写完又撤了，没有
+留下半成品；要继续推进，得先查清这两者中谁打断了祖先关系，或者给 gpui 加一个「当前焦点
+落在哪个陷阱子树内」的只读查询。
 
 ### 回退（接线） {#modal-focus-trap-wiring-rollback}
 

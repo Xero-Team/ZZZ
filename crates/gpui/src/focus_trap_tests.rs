@@ -225,6 +225,23 @@ fn open(
 }
 
 #[test]
+fn the_trap_container_contains_its_stops() {
+    let (mut cx, window, handles, _actions) = open(Shape::ThreeStops);
+
+    focus_and_draw(&mut cx, window, &handles.items[0]);
+
+    let container_contains = cx
+        .update_window(window, |_, window, cx| {
+            handles.container.contains_focused(window, cx)
+        })
+        .unwrap();
+    assert!(
+        container_contains,
+        "the trap container should contain the stop that holds focus",
+    );
+}
+
+#[test]
 fn trap_wraps_at_its_own_edges() {
     let (mut cx, window, handles, _actions) = open(Shape::ThreeStops);
 

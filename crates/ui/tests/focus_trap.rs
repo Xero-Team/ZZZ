@@ -307,6 +307,10 @@ fn trapping_the_render_root_keeps_the_modal_header_reachable() {
     let (mut cx, window, view) = open_wrapped();
 
     focus_and_draw(&mut cx, window, &view.first);
+    assert!(
+        is_focused(&mut cx, window, &view.focus),
+        "the trap root should contain the stop that holds focus",
+    );
     press_tab(&mut cx, window, false);
     assert_focused(&mut cx, window, &view.second);
     press_tab(&mut cx, window, false);
