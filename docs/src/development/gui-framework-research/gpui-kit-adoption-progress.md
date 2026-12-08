@@ -36,7 +36,7 @@ description: Phase-by-phase execution evidence for adopting gpui-kit behaviour m
 | 1.1 吸收上游 | `COMPLETE` | `git log -S reduce_motion`、`cargo xtask check gpui-api --bless`                     | 上游 `d06ebb7c03` 按 B 移植；`318 passed`；快照 +2 条                            | `.tmp/gpui-kit-adoption/phase1/` |
 | 1.2 平台读取 | `COMPLETE` | 五个后端实现、`check gpui-api --bless`、`check file-size`、`cargo xtask clippy`      | 平台值写入既有 `set_reduce_motion`；`320 passed`；快照 +5 条；Windows 目标真编译 | `.tmp/gpui-kit-adoption/phase1/` |
 | 2 实时区域   | `COMPLETE` | `aria_live` 写入端、toast/对话框各一处、`check gpui-api --bless`                     | 快照 +1 条；live 与 label 同节点断言；三个 locale 门禁回归通过                   | `.tmp/gpui-kit-adoption/phase2/` |
-| 3 焦点陷阱   | `PENDING`  | —                                                                                    | —                                                                                | —                                |
+| 3 焦点陷阱   | `COMPLETE` | `Div::focus_trap`、节点标记 + 上溯、`check gpui-api --bless`、`check file-size`      | `328 passed` / `79+4+2+41 passed`；快照 +3 条；三处体积超限已拆分并降基线        | `.tmp/gpui-kit-adoption/phase3/` |
 | 4 度量与移交 | `PENDING`  | —                                                                                    | —                                                                                | —                                |
 
 ## 阶段 0：冻结基线与空缺证明 {#phase-0}
@@ -481,14 +481,168 @@ description、对话框的 title），内核里没有字符串，三个 locale �
 不受影响；`Interactivity` 字段与 trait 方法的改动一起撤销，`gpui-api` 快照随
 `--bless` 回退一条。
 
+## 阶段 3：焦点陷阱 {#phase-3}
+
+### 形状 {#phase-3-shape}
+
+计划 §9 的公开面落地为**一个** builder，而不是三个方法：
+
+| 面                                | 位置                    | 形状                                                              |
+| --------------------------------- | ----------------------- | ----------------------------------------------------------------- |
+| `Div::focus_trap(&FocusHandle)`   | `div.rs:1542`           | 置位 `Interactivity::focus_trap`、挂 Tab 监听、末尾 `track_focus` |
+| `Interactivity::focus_trap`       | `div.rs:1951`           | `bool`，prepaint 时一次性读（`div.rs:2151`）                      |
+| `DispatchNode::is_focus_trap`     | `key_dispatch.rs:92`    | `bool`，由 `move_node` 一并搬运（`key_dispatch.rs:297`）          |
+| `DispatchTree::set_focus_trap`    | `key_dispatch.rs:235`   | 标记当前活动节点                                                  |
+| `DispatchTree::active_focus_trap` | `key_dispatch.rs:243`   | 从焦点节点沿 `parent` 上溯，返回最近陷阱的 `focus_id`             |
+| `Window::set_focus_trap`          | `methods_paint.rs:1066` | `pub(crate)`，紧跟 `set_focus_handle` 调用（`div.rs:2149`）       |
+
+`set_focus_handle` 的签名没动——它是 `pub`，外部元素实现方也在用。标记必须
+写在同一节点上，因此只能在它之后追加一个 `pub(crate)` 方法。
+
+### 陷阱感知的焦点推进 {#phase-3-traversal}
+
+`InteractionOwner::focus_next` / `focus_prev` 移进
+`crates/gpui/src/interaction/focus_traversal.rs`（`interaction.rs` 到 800 行
+默认上限，新增的遍历逻辑把它推过线）。语义按 §9 的算法：
+
+```text
+trap = tree.active_focus_trap(focused)
+first = tab_stops.next/prev(focused)          // 无陷阱时到此为止
+若 trap 为空 → 聚焦 first，返回
+candidate = first
+loop:
+    trap.contains(candidate) → 聚焦 candidate，返回   // 包含判定先做
+    next = tab_stops.next/prev(candidate)
+    next 回到 first → 跳出                            // 一个完整循环
+    candidate = next
+一圈无候选 → 聚焦 trap 容器本身
+```
+
+包含判定先于终止判定是刻意的：陷阱里只有一个 Tab 站时 `next` 返回的还是
+它自己，先判终止会把焦点推给容器，用户看到一次可见跳动。这条由
+`trap_with_a_single_tab_stop_does_not_move_focus` 锁住。
+
+### 绑定让位 {#phase-3-binding}
+
+`on_key_down` **不是**「没有绑定命中时才跑」：`dispatch_key_event` 执行完命中
+绑定后，只要事件仍在传播就继续走 `finish_dispatch_key_event` 再到
+`dispatch_key_down_up_event`。因此 `dispatch_key_event` 在派发监听器前把
+「本次按键有命中绑定」记进 `InteractionOwner::key_event_had_binding`
+（`interaction.rs:46`，写入点 `:475`），陷阱监听器据此让位。
+
+这样 `editor::Tab`（插入缩进、不停止传播）不受影响是机制保证，不是靠上下文
+优先级推断。监听器在真正推进后调 `cx.stop_propagation()`，避免外层陷阱对同
+一次按键再推一格。
+
+### `ui` 侧接线 {#phase-3-ui}
+
+| 组件               | 改动                                                                    | 理由                                                                                          |
+| ------------------ | ----------------------------------------------------------------------- | --------------------------------------------------------------------------------------------- |
+| `ui::Modal`        | 新增 `.focus_trap(&FocusHandle)`（`modal.rs:42`，作用在内层 container） | `Modal` 是 `RenderOnce`、每帧重建，句柄必须由持有打开状态的视图在外层建一次，否则 ID 每帧都变 |
+| `ui::AlertModal`   | `track_focus` 更名 `focus_trap`（`alert_modal.rs:104`），行为不变       | 名字原来只说「追踪焦点」，现在它确实约束 Tab；参数形状不变，省得一个组件里两个近义名          |
+| `workspace` 调用点 | `security_modal.rs:133` 跟随更名                                        | 唯一调用点                                                                                    |
+
+焦点进入与归还都归调用方：本阶段不替调用方 `focus()`，也不改关闭路径。计划
+§9 里 38 处 `Modal::new` 调用点按期留到阶段 4 收尾。
+
+### 验证 {#phase-3-verify}
+
+| 命令                                                                                             | 结果                                                         |
+| ------------------------------------------------------------------------------------------------ | ------------------------------------------------------------ |
+| `cargo test -p gpui --lib`                                                                       | `PASS`——`328 passed; 0 failed`（新增 8 条内核用例）          |
+| `cargo test -p gpui --lib --features accessibility`                                              | `PASS`——`340 passed; 0 failed; 1 ignored`                    |
+| `cargo test -p ui`                                                                               | `PASS`——`79 + 4 + 2 + 41 passed`（新增 `focus_trap` 4 条）   |
+| `cargo test -p ui --features accessibility`                                                      | `PASS`——`82 + 5 + 4 + 2 + 41 passed`                         |
+| `cargo check -p gpui_linux` / `-p gpui_windows --target x86_64-pc-windows-msvc` / `-p workspace` | `PASS`——三处均真编译通过                                     |
+| `cargo xtask check gpui-api`（`--bless` 后复跑）                                                 | `PASS`——快照 `2844` 条，新增 3 条，无意外条目                |
+| `cargo xtask check file-size`                                                                    | `PASS`——三处超限已拆分，基线同步下调                         |
+| `cargo xtask clippy`                                                                             | `PASS`                                                       |
+| `script/prettier` / `cargo xtask check docs`                                                     | `PASS`                                                       |
+| `cargo perf-test -p gpui`                                                                        | `NOT RUN`——本机 `hyperfine 2.0.0` 移除了 `--time-unit`，见下 |
+
+快照新增三条，全部是预期内的：
+
+```text
+DispatchTree::active_focus_trap method & self , focused : FocusId -> Option < FocusId >
+DispatchTree::set_focus_trap method & mut self
+Div::focus_trap method mut self , container : & FocusHandle -> Self
+```
+
+`Interactivity::focus_trap` 与 `Window::set_focus_trap` 是 `pub(crate)`，不进
+快照。
+
+### 测试 {#phase-3-tests}
+
+计划 §9 的 8 条内核用例逐条落地，文件名与计划一致
+（`crates/gpui/src/focus_trap_tests.rs`，在 `gpui.rs:36` 声明）：
+
+| #   | 计划用例                  | 测试                                              | 断言要点                                            |
+| --- | ------------------------- | ------------------------------------------------- | --------------------------------------------------- |
+| 1   | 三个子项 + 一个外部项回卷 | `trap_wraps_at_its_own_edges`                     | 末项 Tab 回首项；首项 Shift-Tab 回末项              |
+| 2   | 嵌套陷阱只前进一格        | `nested_trap_advances_once_and_stays_inside`      | 停在内层，不回卷到外层                              |
+| 3   | 零个 Tab 站的陷阱         | `trap_without_tab_stops_focuses_the_container`    | 聚焦容器本身，不空转                                |
+| 4   | 陷阱内只有一个 Tab 站     | `trap_with_a_single_tab_stop_does_not_move_focus` | 焦点不动（锁住「包含判定先于终止判定」）            |
+| 5   | 容器隐藏                  | `hidden_trap_is_not_registered`                   | 不渲染即不登记，Tab 行为回到整窗                    |
+| 6   | 陷阱外行为逐字不变        | `focus_next_outside_a_trap_is_unchanged`          | 无陷阱时一次 `next`/`prev`，回卷到整窗末项          |
+| 7   | 绑定优先                  | `binding_wins_over_the_trap`                      | 动作执行了，且焦点没动                              |
+| 8   | 缓存子树里陷阱仍生效      | `trap_survives_subtree_reuse`                     | 仅 notify 宿主触发 `reuse_subtree` 后陷阱仍拦住 Tab |
+
+用例 6 不能按 Tab 键断言：没有陷阱就没有监听器，而窗口没有全局 Tab 绑定，
+按键根本不会移动焦点。它直接调 `window.focus_next` / `focus_prev`——也就是
+监听器会调的那个 API，测的是「无陷阱时的推进逻辑没变」。
+
+用例 8 的关键是第二次 `draw` 只由宿主 `cx.notify()` 驱动，子视图不重新
+prepaint，因而走 `DispatchTree::reuse_subtree` → `move_node`。`move_node` 漏搬
+`is_focus_trap` 时这条会红。
+
+`crates/ui/tests/focus_trap.rs`（`ui/Cargo.toml` 注册为 `[[test]]`）覆盖组件
+层，两种 feature 配置都跑：
+
+| 测试                                               | 覆盖                                                     |
+| -------------------------------------------------- | -------------------------------------------------------- |
+| `modal_focus_trap_keeps_tab_inside`                | `ui::Modal` 接上句柄后 Tab 在模态内回卷                  |
+| `alert_modal_focus_trap_keeps_tab_inside`          | `AlertModal` 更名后行为不变                              |
+| `modal_without_a_trap_does_not_constrain_tab`      | 不传句柄时焦点按整窗顺序离开模态（新 API 是可选增量）    |
+| `entering_and_leaving_the_trap_is_the_callers_job` | 陷阱不抢焦点；焦点在外时 Tab 不动，`focus_next` 才进模态 |
+
+`FocusHandle` 的 `id` 是 `pub(crate)`，集成测试读不到，因此断言写成
+`handle.contains_focused(window, cx)` 而不是比较 ID。
+
+### 为体积基线做的三处拆分 {#phase-3-splits}
+
+`check file-size` 报了三个文件，全部按 AGENTS.md 拆分而不是抬基线：
+
+| 文件                              | 改动                                                                                                         | 结果                             |
+| --------------------------------- | ------------------------------------------------------------------------------------------------------------ | -------------------------------- |
+| `interaction.rs`（817，无基线）   | 焦点遍历整块移到 `interaction/focus_traversal.rs`（88 行），`impl InteractionOwner` 继续                     | 734 行，回到 800 以内            |
+| `key_dispatch.rs`（1317 → 1344）  | 内联 `#[cfg(test)] mod tests` 移到 `key_dispatch_tests.rs`（684 行，门禁跳过 `_tests.rs`）                   | 659 行；跌破 800，基线行**删除** |
+| `methods_paint.rs`（1304 → 1321） | 字形绘制（`paint_glyph` / `paint_emoji*` / `paint_rasterized_glyph`）移到 `methods_paint/glyph.rs`（201 行） | 1125 行；基线 `1304 → 1125`      |
+
+新文件都是 `src/some_module.rs` 形状，没有 `mod.rs`；`key_dispatch_tests.rs`
+里唯一的 `super::DispatchNodeId` 改成 `crate::DispatchNodeId`，因为它现在
+不在 `key_dispatch` 模块里了。
+
+### NOT RUN {#phase-3-not-run}
+
+| 项                           | 原因                                                                                                                                                 | runbook                                                                                                                                  |
+| ---------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------- |
+| `cargo perf-test -p gpui`    | 本机 `hyperfine 2.0.0` 删掉了 `--time-unit`，`tooling/perf` 的 `hyp_profile` 因此拿不到结果（三条 `style::tests::*` 都是 `errored while profiling`） | 装回 `hyperfine 1.x` 后复跑 `cargo perf-test -p gpui`；期望「无可测变化」——上溯只在 Tab 判定的那次按键里发生，不在热路径                 |
+| macOS / Windows 焦点行为     | 无 Apple/Windows 主机                                                                                                                                | 在 macOS 打开任一接了 `focus_trap` 的模态，按住 Tab 走一圈，期望焦点在模态内回卷且不逃出；Windows 同样。验证者：持有对应主机的维护者     |
+| 真实窗口里的键盘走查         | `TestAppContext` 只驱动模拟窗口                                                                                                                      | 跑 `cargo run`，打开 `security-modal`，Tab/Shift-Tab 各走一圈；再打开一个**没**传句柄的 `Modal`，确认焦点能离开（证明新 API 是可选增量） |
+| `editor::Tab` 的实际叠加效应 | 内核用例用 `TrapTestAction` 模拟，不是真编辑器                                                                                                       | 在接了陷阱且内嵌编辑器的浮层里按 Tab，期望插入缩进、焦点不动；这条同时验证 `key_event_had_binding` 在真实 keymap 下被正确置位            |
+
+### 回退 {#phase-3-rollback}
+
+内核新增是一个 builder、一个 `DispatchNode` 字段、一个上溯函数和一个
+`pub(crate)` 置位方法；回退即撤销该提交并 `--bless` 复原快照三条。
+`ui::Modal` / `AlertModal` 的 `.focus_trap` 是可选 builder，调用点不传就保持
+今天的焦点行为，不需要改回。`AlertModal::focus_trap` 更名需连带
+`security_modal.rs` 一行。
+
 ## Next actions {#next}
 
-1. 阶段 2（实时区域）：在 Android/TalkBack 与 macOS/VoiceOver 上先复现
-   "内容变化不播报"，再决定 `aria_live` 的形状。
-2. 阶段 3（焦点陷阱）：`Div::focus_trap(&FocusHandle)` 的 8 个用例按计划 §9
-   逐条落成测试，包括"缓存子树里仍然生效"和"陷阱内只有一个 Tab 停靠点"。
-3. 阶段 4（度量与移交）：把本轮 divergence 清单并进同步报告，并补 macOS 的
-   runbook 结果。
+1. 阶段 4（度量与移交）：把本轮 divergence 清单并进同步报告，补 macOS 的
+   runbook 结果，并列出 38 处 `Modal::new` 调用点里哪些该接句柄。
 
 ## Suggested .rules additions {#rules}
 

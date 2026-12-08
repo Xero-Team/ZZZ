@@ -97,7 +97,11 @@ impl AlertModal {
         self
     }
 
-    pub fn track_focus(mut self, focus_handle: &gpui::FocusHandle) -> Self {
+    /// Keep Tab and Shift-Tab inside the dialog.
+    ///
+    /// The caller owns entering and restoring focus; this only constrains where
+    /// Tab can take it once inside.
+    pub fn focus_trap(mut self, focus_handle: &gpui::FocusHandle) -> Self {
         self.focus_handle = Some(focus_handle.clone());
         self
     }
@@ -118,7 +122,7 @@ impl RenderOnce for AlertModal {
                 this.key_context(key_context.as_str())
             })
             .when_some(self.focus_handle, |this, focus_handle| {
-                this.track_focus(&focus_handle)
+                this.focus_trap(&focus_handle)
             })
             .id(self.id)
             .elevation_3(cx)

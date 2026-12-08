@@ -49,6 +49,10 @@ required-features = ["accessibility"]
 name = "reduce_motion"
 path = "tests/reduce_motion.rs"
 
+[[test]]
+name = "focus_trap"
+path = "tests/focus_trap.rs"
+
 [package.metadata.cargo-machete]
 ignored = ["log"]
 

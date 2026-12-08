@@ -32,6 +32,8 @@ mod elements;
 mod executor;
 mod frame;
 pub(crate) use frame::*;
+#[cfg(test)]
+mod focus_trap_tests;
 mod platform_scheduler;
 pub(crate) use platform_scheduler::PlatformScheduler;
 mod geometry;
@@ -42,6 +44,8 @@ pub(crate) use interaction::*;
 mod inspector;
 mod interactive;
 mod key_dispatch;
+#[cfg(test)]
+mod key_dispatch_tests;
 mod keymap;
 mod path_builder;
 mod platform;

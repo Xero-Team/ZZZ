@@ -1525,6 +1525,60 @@ pub struct Div {
 }
 
 impl Div {
+    /// Track `container` and keep Tab and Shift-Tab inside this element's subtree.
+    ///
+    /// The container becomes focusable but stays out of the tab order: keyboard
+    /// users reach it programmatically, or as the fallback target when the subtree
+    /// holds no tab stops, without ever tabbing onto the container itself. Callers
+    /// own focus entry and restoration — focus the container when opening, and
+    /// focus whatever had focus before when closing.
+    ///
+    /// A keystroke that a key binding already handled is left alone, so
+    /// `editor::Tab` still inserts indentation rather than also moving focus.
+    ///
+    /// This is one method rather than three, because a trap that tracks the
+    /// handle but misses the mark, or marks the node but forgets the listener,
+    /// silently does nothing.
+    pub fn focus_trap(mut self, container: &FocusHandle) -> Self {
+        self.interactivity.focus_trap = true;
+        self.interactivity.on_key_down({
+            let container = container.clone();
+            move |event: &KeyDownEvent, window: &mut Window, cx: &mut App| {
+                let keystroke = &event.keystroke;
+                let modifiers = keystroke.modifiers;
+                if keystroke.key != "tab"
+                    || modifiers.control
+                    || modifiers.alt
+                    || modifiers.platform
+                    || modifiers.function
+                    || window.interaction.key_event_had_binding
+                {
+                    return;
+                }
+
+                // The listener only runs while this node is on the focus path, but
+                // that path is built from the focused node, so a trap that lost
+                // focus entirely still has to stay out of the way.
+                let Some(focused) = window.focused(cx) else {
+                    return;
+                };
+                if !container.contains(&focused, window) {
+                    return;
+                }
+
+                if modifiers.shift {
+                    window.focus_prev(cx);
+                } else {
+                    window.focus_next(cx);
+                }
+                // One keystroke advances once: without this the enclosing trap
+                // would handle the same event again during the bubble phase.
+                cx.stop_propagation();
+            }
+        });
+        self.track_focus(container)
+    }
+
     /// Add a listener to be called when the children of this `Div` are prepainted.
     /// This allows you to store the [`Bounds`] of the children for later use.
     pub fn on_children_prepainted(
@@ -1890,6 +1944,11 @@ pub struct Interactivity {
     pub(crate) key_context: Option<KeyContext>,
     pub(crate) focusable: bool,
     pub(crate) tracked_focus_handle: Option<FocusHandle>,
+    /// Whether Tab and Shift-Tab stay inside this element's subtree.
+    ///
+    /// Set by [`Div::focus_trap`], which also installs the listener that moves
+    /// focus; the flag alone only marks the dispatch node.
+    pub(crate) focus_trap: bool,
     pub(crate) tracked_scroll_handle: Option<ScrollHandle>,
     pub(crate) scroll_anchor: Option<ScrollAnchor>,
     pub(crate) scroll_offset: Option<Rc<RefCell<Point<Pixels>>>>,
@@ -2089,6 +2148,9 @@ impl Interactivity {
 
         if let Some(focus_handle) = self.tracked_focus_handle.as_ref() {
             window.set_focus_handle(focus_handle, cx);
+            if self.focus_trap {
+                window.set_focus_trap();
+            }
         }
         window.with_optional_element_state::<InteractiveElementState, _>(
             global_id,

@@ -14,6 +14,7 @@ pub struct Modal {
     footer: Option<ModalFooter>,
     container_id: ElementId,
     container_scroll_handler: Option<ScrollHandle>,
+    focus_trap: Option<FocusHandle>,
 }
 
 impl Modal {
@@ -28,7 +29,19 @@ impl Modal {
             footer: None,
             container_id,
             container_scroll_handler: scroll_handle,
+            focus_trap: None,
         }
+    }
+
+    /// Keep Tab and Shift-Tab inside the modal body.
+    ///
+    /// The handle has to outlive the modal, so the view that decides whether the
+    /// modal is open creates it once (with `cx.focus_handle()`) instead of
+    /// calling this from inside `render`. Entering and restoring focus stay with
+    /// that view as well.
+    pub fn focus_trap(mut self, focus_handle: &FocusHandle) -> Self {
+        self.focus_trap = Some(focus_handle.clone());
+        self
     }
 
     pub fn header(mut self, header: ModalHeader) -> Self {
@@ -77,6 +90,9 @@ impl RenderOnce for Modal {
             .child(self.header)
             .child(
                 v_flex()
+                    .when_some(self.focus_trap, |this, focus_handle| {
+                        this.focus_trap(&focus_handle)
+                    })
                     .id(self.container_id.clone())
                     .w_full()
                     .flex_1()

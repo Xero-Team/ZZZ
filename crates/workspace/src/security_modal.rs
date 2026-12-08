@@ -130,7 +130,7 @@ impl Render for SecurityModal {
         AlertModal::new("security-modal")
             .width(rems(40.))
             .key_context("SecurityModal")
-            .track_focus(&self.focus_handle(cx))
+            .focus_trap(&self.focus_handle(cx))
             .on_action(cx.listener(|this, _: &menu::Confirm, _window, cx| {
                 this.trust_and_dismiss(cx);
             }))

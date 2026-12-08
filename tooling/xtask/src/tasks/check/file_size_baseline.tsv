@@ -160,7 +160,6 @@ crates/gpui/src/elements/uniform_list.rs	940
 crates/gpui/src/frame.rs	1046
 crates/gpui/src/geometry.rs	3439
 crates/gpui/src/interactive.rs	1053
-crates/gpui/src/key_dispatch.rs	1317
 crates/gpui/src/keymap/context.rs	887
 crates/gpui/src/keymap.rs	1066
 crates/gpui/src/platform.rs	3384
@@ -173,7 +172,7 @@ crates/gpui/src/text_system/line.rs	1306
 crates/gpui/src/text_system/line_wrapper.rs	2076
 crates/gpui/src/text_system.rs	1862
 crates/gpui/src/window/methods_input.rs	1141
-crates/gpui/src/window/methods_paint.rs	1304
+crates/gpui/src/window/methods_paint.rs	1125
 crates/gpui/src/window/methods.rs	2278
 crates/gpui/src/window.rs	3130
 crates/gpui_web/src/window.rs	879

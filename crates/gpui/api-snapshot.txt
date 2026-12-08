@@ -702,6 +702,7 @@ DispatchEventResult struct propagate,default_prevented
 DispatchPhase enum Bubble,Capture
 DispatchPhase::bubble method self -> bool
 DispatchPhase::capture method self -> bool
+DispatchTree::active_focus_trap method & self , focused : FocusId -> Option < FocusId >
 DispatchTree::active_node_id method & self -> Option < DispatchNodeId >
 DispatchTree::available_actions method & self , target : DispatchNodeId -> Vec < Box < dyn Action > >
 DispatchTree::bindings_for_action method & self , action : & dyn Action , context_stack : & [KeyContext] , -> Vec < KeyBinding >
@@ -727,6 +728,7 @@ DispatchTree::reuse_subtree method & mut self , old_range : Range < usize > , so
 DispatchTree::root_node_id method & self -> DispatchNodeId
 DispatchTree::set_active_node method & mut self , node_id : DispatchNodeId
 DispatchTree::set_focus_id method & mut self , focus_id : FocusId
+DispatchTree::set_focus_trap method & mut self
 DispatchTree::set_key_context method & mut self , context : KeyContext
 DispatchTree::set_view_id method & mut self , view_id : EntityId
 DispatchTree::truncate method & mut self , index : usize
@@ -735,6 +737,7 @@ Display enum Block,Flex,Grid,None
 DisplayId struct 
 DisplayId::new method id : u64 -> Self
 Div struct 
+Div::focus_trap method mut self , container : & FocusHandle -> Self
 Div::image_cache method mut self , cache : impl ImageCacheProvider -> Self
 Div::on_children_prepainted method mut self , listener : impl Fn (Vec < Bounds < Pixels > > , & mut Window , & mut App) + 'static , -> Self
 Div::with_dynamic_prepaint_order method mut self , order_fn : impl Fn (& mut Window , & mut App) -> SmallVec < [usize ; 8] > + 'static , -> Self

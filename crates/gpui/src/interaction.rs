@@ -12,6 +12,8 @@ use gpui_util::ResultExt;
 use smallvec::SmallVec;
 use std::{any::Any, mem, time::Duration};
 
+mod focus_traversal;
+
 /// Runtime interaction state owned by a window.
 ///
 /// The frame contents are built and replayed by the window's draw orchestration, while this
@@ -37,6 +39,11 @@ pub(crate) struct InteractionOwner {
     /// Focus path recorded while focus-lost listeners are dispatched, so they can
     /// restore focus to an ancestor of the element that lost it.
     pub(crate) focus_lost_path: SmallVec<[FocusId; 8]>,
+    /// Whether the keystroke currently being dispatched matched a key binding.
+    ///
+    /// A focus trap yields to bindings: `editor::Tab` inserts indentation and does
+    /// not stop propagation, so a trap that moved focus as well would do both.
+    pub(crate) key_event_had_binding: bool,
     pub(crate) pending_input: Option<PendingInput>,
     pub(crate) pending_modifier: ModifierState,
     pub(crate) pending_input_observers: SubscriberSet<(), AnyObserver>,
@@ -70,6 +77,7 @@ impl InteractionOwner {
             focus_generation: 0,
             focus_enabled: true,
             focus_lost_path: SmallVec::new(),
+            key_event_had_binding: false,
             pending_input: None,
             pending_modifier: ModifierState::default(),
             pending_input_observers: SubscriberSet::new(),
@@ -145,36 +153,6 @@ impl InteractionOwner {
     pub(crate) fn disable_focus(window: &mut Window, cx: &mut App) {
         Self::blur(window, cx);
         window.interaction.focus_enabled = false;
-    }
-
-    pub(crate) fn focus_next(window: &mut Window, cx: &mut App) {
-        if !window.interaction.focus_enabled {
-            return;
-        }
-
-        if let Some(handle) = window
-            .interaction
-            .rendered_frame
-            .tab_stops
-            .next(window.interaction.focus.as_ref())
-        {
-            Self::focus(window, &handle, cx)
-        }
-    }
-
-    pub(crate) fn focus_prev(window: &mut Window, cx: &mut App) {
-        if !window.interaction.focus_enabled {
-            return;
-        }
-
-        if let Some(handle) = window
-            .interaction
-            .rendered_frame
-            .tab_stops
-            .prev(window.interaction.focus.as_ref())
-        {
-            Self::focus(window, &handle, cx)
-        }
     }
 
     pub(crate) fn active_pending_input(&self) -> Option<&PendingInput> {
@@ -377,6 +355,8 @@ impl InteractionOwner {
             window.draw(cx).clear();
         }
 
+        window.interaction.key_event_had_binding = false;
+
         let node_id = window
             .interaction
             .focus_node_id_in_rendered_frame(window.interaction.focus);
@@ -491,6 +471,8 @@ impl InteractionOwner {
                 keystroke.clone(),
                 &dispatch_path,
             );
+
+        window.interaction.key_event_had_binding = !match_result.bindings.is_empty();
 
         if !match_result.to_replay.is_empty() {
             Self::replay_pending_input(window, match_result.to_replay, cx);
