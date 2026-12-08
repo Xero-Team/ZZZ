@@ -212,26 +212,29 @@ The default value is `false`.
 
 ### Edit Card
 
-Use the `expand_edit_card` setting to control whether edit cards show the full diff in the Agent Panel.
-It is set to `true` by default, but if set to false, the card's height is capped to a certain number of lines, requiring a click to be expanded.
+Use the `edit_card_display` setting to control how edit cards behave in the Agent Panel.
+It is set to `always_expanded` by default, which shows the full diff.
+Setting it to `auto` folds a finished edit away, and `always_collapsed` keeps a card folded until it is clicked.
 
 ```json [settings]
 {
   "agent": {
-    "expand_edit_card": false
+    "edit_card_display": "auto"
   }
 }
 ```
 
-### Terminal Card
+### Tool Call Card
 
-Use the `expand_terminal_card` setting to control whether terminal cards show the command output in the Agent Panel.
-It is set to `true` by default, but if set to false, the card will be fully collapsed even while the command is running, requiring a click to be expanded.
+Use the `tool_call_display` setting to control how tool calls other than edits, such as a shell command, behave in the Agent Panel.
+It is set to `auto` by default, which keeps a card open while the call runs and folds it away when it finishes successfully.
+A call that fails stays open so the failure is visible.
+Setting it to `always_expanded` keeps the output on screen, and `always_collapsed` keeps a card folded until it is clicked.
 
 ```json [settings]
 {
   "agent": {
-    "expand_terminal_card": false
+    "tool_call_display": "always_expanded"
   }
 }
 ```
