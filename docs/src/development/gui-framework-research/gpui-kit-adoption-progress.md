@@ -882,7 +882,8 @@ render 根」。
 | `cargo test -p gpui --lib --features accessibility`                                      | `PASS`——`340 passed, 1 ignored`                     |
 | `cargo test -p ui --features accessibility`                                              | `PASS`——`82 + 5 + 5 + 2 + 41 passed`                |
 | `cargo fmt -p agent_ui -p keymap_editor -p recent_projects -p database_ui -p ui --check` | `PASS`                                              |
-| `cargo xtask check all`                                                                  | `PASS`（接线提交时）——目前见下                      |
+| `cargo xtask check all`                                                                  | `PASS`——`all 31 repository checks passed`           |
+| `cargo test -p settings_ui`                                                              | `PASS`——`24 passed`                                 |
 | `cargo clippy --all-targets`（本次触碰的五个 crate）                                     | `PASS`——仅 `gpui_linux` 一条既有告警                |
 | `cargo xtask clippy`（工作区）                                                           | `PASS`                                              |
 | `cargo test -p gpui --lib`                                                               | `PASS`——`332 passed`                                |
@@ -895,10 +896,31 @@ render 根」。
 `useless conversion to the same type: gpui::AnyWindowHandle`（`editor_tests.rs` 里新建
 测试的 `let window: AnyWindowHandle = (*host).into()`），改成 `*host` 后通过。
 
-`cargo xtask check all` 当前仍是红的，但三处失败全部指向 `d470808191` 带进来的
+`cargo xtask check all` 曾在 `d470808191` 落地后红在三处，全部指向
 `crates/settings_ui/src/renderers.rs`：一个 unfinished-work 标记、834 行超过 800 行的
-默认上限、以及一处没有 `// reason:` 的 panic 调用。本次接线的文件没有被任何一项门禁
-点名（`check file-size` 与 `check todos` 对两个 `*_tests.rs` 无输出）。
+默认上限、以及一处没有 `// reason:` 的 panic 调用。三处都已修掉（见下），现在是
+`all 31 repository checks passed`。
+
+### `settings_ui` 的三处门禁欠账 {#settings-ui-gate-debts}
+
+| 门禁               | 欠账                                               | 处理                                                                                                                       |
+| ------------------ | -------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------- |
+| `source file size` | `renderers.rs` 834 行，无基线，超过 800 行默认上限 | 列表编辑器整块（`EditableList` 及其实现、`render_list`、`edit_commit`，204 行）移到 `renderers/list.rs`，父文件降到 638 行 |
+| `panicking calls`  | `from_entries` 里 `expect("checked the length")`   | 改成 `formatters.pop().map(Self::Single)`：`len() == 1` 这个分支本来就不需要 panic                                         |
+| `unfinished-work`  | `// todo(settings_ui) don't log err`               | 换成写明失败去向的注释（见下），删掉标记                                                                                   |
+
+拆分方式与之前的拆分一致：`renderers.rs` 保留为父模块，`mod list;` 加
+`pub(crate) use list::render_list;`，所以 `settings_ui.rs` 里的
+`renderers::render_list` 六处注册点一行都没改。
+
+那个 todo 说的是「不要只记日志」，但写设置失败的原因只有三种，且都发生在写入之前：
+项目文件对应的 worktree 已不存在时 `update_project_setting_file` 在入队前 `bail`、用户
+文件那条路径恒返回 `Ok`、服务器文件根本不会被渲染。因此失败时设置存储没有被改动，而
+每一行都在渲染时重新读存储（`current_value`），所以行上显示的仍是存储里的值；这个窗口
+也没有错误提示通道。注释按这三条事实写，`log_err()` 保留为唯一记录处。
+
+同一个标记在 `settings_ui.rs` 还有两处（`4601`、`4636`），属于该文件的既有基线额度，
+本次没有一并处理。
 
 证据在 `.tmp/gpui-kit-adoption/focus-trap-wiring/`。七个点位里已经有一处有了端到端走查
 （见下），其余六处仍只有逐点位的结构核对。
