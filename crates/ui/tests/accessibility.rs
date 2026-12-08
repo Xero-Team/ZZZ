@@ -822,6 +822,10 @@ fn components_emit_roles_labels_and_state() {
         .map(|(_, node)| node)
         .expect("alert dialog semantic node should exist");
     assert_eq!(alert_dialog.label(), Some("Replace file?"));
+    // An announcement is only raised when the node carries both a live
+    // priority and text: macOS and UIA read the label, so `Live` alone would be
+    // silently dropped.
+    assert_eq!(alert_dialog.live(), Some(gpui::accesskit::Live::Assertive));
 
     let status = snapshot
         .update
@@ -832,6 +836,7 @@ fn components_emit_roles_labels_and_state() {
         .expect("status semantic node should exist");
     assert_eq!(status.label(), Some("Update available"));
     assert_eq!(status.description(), Some("Restart to apply the update"));
+    assert_eq!(status.live(), Some(gpui::accesskit::Live::Polite));
 }
 
 #[test]

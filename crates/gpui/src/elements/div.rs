@@ -1243,6 +1243,18 @@ pub trait StatefulInteractiveElement: InteractiveElement {
         self
     }
 
+    /// Set how urgently this element's content changes are announced.
+    ///
+    /// A live region is announced when its content changes rather than when a
+    /// screen-reader user navigates to it. The element keeps its identity across
+    /// frames (its [`ElementId`]), because a node whose id changes is a new node
+    /// and would be announced again from scratch.
+    #[cfg(feature = "accessibility")]
+    fn aria_live(mut self, live: accesskit::Live) -> Self {
+        self.interactivity().accessibility_live = Some(live);
+        self
+    }
+
     /// Set this element's current value for accessibility clients.
     #[cfg(feature = "accessibility")]
     fn aria_value(mut self, value: impl Into<SharedString>) -> Self {
@@ -1629,6 +1641,9 @@ impl Element for Div {
         if let Some(toggled) = self.interactivity.accessibility_toggled {
             node.set_toggled(toggled);
         }
+        if let Some(live) = self.interactivity.accessibility_live {
+            node.set_live(live);
+        }
         if let Some(value) = &self.interactivity.accessibility_value {
             node.set_value(value.to_string());
         }
@@ -1931,6 +1946,9 @@ pub struct Interactivity {
     pub(crate) accessibility_expanded: Option<bool>,
     #[cfg(feature = "accessibility")]
     pub(crate) accessibility_toggled: Option<accesskit::Toggled>,
+    /// Whether this element announces its own content changes, and how urgently.
+    #[cfg(feature = "accessibility")]
+    pub(crate) accessibility_live: Option<accesskit::Live>,
     #[cfg(feature = "accessibility")]
     pub(crate) accessibility_value: Option<SharedString>,
     #[cfg(feature = "accessibility")]

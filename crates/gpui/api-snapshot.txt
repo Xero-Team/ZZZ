@@ -1805,6 +1805,7 @@ StatefulInteractiveElement::aria_description trait-method mut self , description
 StatefulInteractiveElement::aria_disabled trait-method mut self , disabled : bool -> Self
 StatefulInteractiveElement::aria_expanded trait-method mut self , expanded : bool -> Self
 StatefulInteractiveElement::aria_label trait-method mut self , label : impl Into < SharedString > -> Self
+StatefulInteractiveElement::aria_live trait-method mut self , live : accesskit :: Live -> Self
 StatefulInteractiveElement::aria_max_numeric_value trait-method mut self , value : f64 -> Self
 StatefulInteractiveElement::aria_min_numeric_value trait-method mut self , value : f64 -> Self
 StatefulInteractiveElement::aria_numeric_value trait-method mut self , value : f64 -> Self

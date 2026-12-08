@@ -35,7 +35,7 @@ description: Phase-by-phase execution evidence for adopting gpui-kit behaviour m
 | 0 冻结基线   | `COMPLETE` | §2 证据复跑、`cargo test -p gpui --lib`、`cargo test -p ui --features accessibility` | §2 全部可复现；`316 passed` / `82+5+41 passed`，无既有失败                       | `.tmp/gpui-kit-adoption/phase0/` |
 | 1.1 吸收上游 | `COMPLETE` | `git log -S reduce_motion`、`cargo xtask check gpui-api --bless`                     | 上游 `d06ebb7c03` 按 B 移植；`318 passed`；快照 +2 条                            | `.tmp/gpui-kit-adoption/phase1/` |
 | 1.2 平台读取 | `COMPLETE` | 五个后端实现、`check gpui-api --bless`、`check file-size`、`cargo xtask clippy`      | 平台值写入既有 `set_reduce_motion`；`320 passed`；快照 +5 条；Windows 目标真编译 | `.tmp/gpui-kit-adoption/phase1/` |
-| 2 实时区域   | `PENDING`  | —                                                                                    | —                                                                                | —                                |
+| 2 实时区域   | `COMPLETE` | `aria_live` 写入端、toast/对话框各一处、`check gpui-api --bless`                     | 快照 +1 条；live 与 label 同节点断言；三个 locale 门禁回归通过                   | `.tmp/gpui-kit-adoption/phase2/` |
 | 3 焦点陷阱   | `PENDING`  | —                                                                                    | —                                                                                | —                                |
 | 4 度量与移交 | `PENDING`  | —                                                                                    | —                                                                                | —                                |
 
@@ -376,6 +376,110 @@ true/false 两种取值：
 撤销本阶段提交即恢复：`Platform` 两个默认方法、`PlatformCapabilities` 一个字段
 回到不存在，六个拆分文件合回原处，`gpui-api` 快照随 `--bless` 回退 5 条公开面。
 Linux/Wayland/X11、Web、Windows、macOS 的后端实现全部与被测代码同在一个提交里。
+
+## 阶段 2：实时区域 {#phase-2}
+
+### 形状 {#phase-2-shape}
+
+计划 §8 的三处公开面逐字落地：
+
+| 面                                            | 位置                                 | 形状                                                                                            |
+| --------------------------------------------- | ------------------------------------ | ----------------------------------------------------------------------------------------------- |
+| `Interactivity::accessibility_live`           | `div.rs:1951`                        | `Option<accesskit::Live>`，与其余 `accessibility_*` 同处 `#[cfg(feature = "accessibility")]` 块 |
+| `StatefulInteractiveElement::aria_live(Live)` | 紧随 `aria_toggled`（`div.rs:1253`） | 签名与既有 `aria_*` 一致：`fn aria_live(mut self, live: accesskit::Live) -> Self`               |
+| `Div::write_a11y_info`                        | `div.rs:1644`                        | `node.set_live(live)`，写在与 `set_toggled` 相邻处                                              |
+
+写入端在**元素自己的** `write_a11y_info` 里（读 `self.interactivity`），不是
+`Stateful<Div>` 的转发壳；组件侧只负责喂属性。节点 ID 仍由元素全局 ID 派生，
+没有为了播报而每帧换 ID——换 ID 等于每帧新建节点，读屏会把整段重念一遍。
+
+### `ui` 侧的两个调用点 {#phase-2-ui}
+
+| 组件                | 角色                | live 值     | 理由                                     |
+| ------------------- | ------------------- | ----------- | ---------------------------------------- |
+| `AnnouncementToast` | `Role::Status`      | `Polite`    | 公告不打断当前朗读，等读屏把手上这句念完 |
+| `AlertModal`        | `Role::AlertDialog` | `Assertive` | 需要用户立刻决定的对话框，必须插队       |
+
+两个组件都只加一行，没有动它们的结构、标签来源或 dismiss 逻辑。其余组件按
+计划「不在本阶段批量铺开」保持原样。
+
+`AlertModal` 的 `live` 写在 `if let Some(label) = accessibility_label` 分支里：
+没有 label 就没有可播报的文本，只写 live 反而会让 macOS/UIA 静默（见下）。
+由于该分支的 `accessibility_label` 已经 `or_else(|| self.title.clone())`，
+带标题的对话框一定进得去。
+
+### 文本属性：为什么 label 与 live 必须一起出现 {#phase-2-text}
+
+gpui-kit 的 `LiveRegion` 文档记 macOS 读 `value`、UIA 与 AT-SPI 读 `name`。
+核对本仓库实际使用的 accesskit 适配器，结论比文档更具体：
+
+| 适配器                     | 触发条件                                                                 | 播报文本              |
+| -------------------------- | ------------------------------------------------------------------------ | --------------------- |
+| `accesskit_macos 0.27.3`   | `event.rs:237`——`node.live() != Live::Off && label().is_some()`          | `label()`             |
+| `accesskit_windows 0.35.3` | `adapter.rs:256`——`wrapper.name().is_some() && node.live() != Live::Off` | 节点 name（即 label） |
+| `accesskit_unix 0.24.2`    | 源码里**没有** `Live` 的任何引用                                         | 不发事件              |
+
+即：macOS 与 Windows 都要求「live + label」同时成立才发事件，只写 live、不
+给文本属性的节点在两边都被静默丢弃。`Div::write_a11y_info` 本来就写 label，
+方向一致，本阶段因此不需要再补 `value`。
+
+AT-SPI 那条是本阶段唯一的缺口：属性会经由 `accesskit_unix` 同步到节点
+（`Live` 已在节点上），但 unix 适配器不监听它，所以 Linux 读屏收不到播报。
+这属于上游适配器行为，不在本仓库可改范围，标 `NOT RUN` 并写进 runbook。
+
+### 验证 {#phase-2-verify}
+
+| 命令                                                         | 结果                                          |
+| ------------------------------------------------------------ | --------------------------------------------- |
+| `cargo test -p gpui --lib`                                   | `PASS`——`320 passed; 0 failed`                |
+| `cargo test -p gpui --lib --features accessibility`          | `PASS`——`332 passed; 0 failed; 1 ignored`     |
+| `cargo test -p ui`                                           | `PASS`——`79 + 2 + 41 passed`                  |
+| `cargo test -p ui --features accessibility`                  | `PASS`——`82 + 5 + 2 + 41 passed`              |
+| `cargo xtask check locale-keys`                              | `PASS`——`4137 keys`（无新增文案）             |
+| `cargo xtask check locale-placeholders` / `locale-fallbacks` | `PASS`                                        |
+| `cargo xtask check gpui-api`（`--bless` 后复跑）             | `PASS`——快照 `2841` 条，只多 `aria_live` 一条 |
+| `cargo xtask check file-size`                                | `PASS`——`div.rs` 3808/4472                    |
+| `cargo xtask clippy`                                         | `PASS`                                        |
+| `script/prettier`                                            | `PASS`                                        |
+
+本阶段没有新增用户可见文案：播报内容由调用方传入（toast 的 heading 与
+description、对话框的 title），内核里没有字符串，三个 locale 门禁因此只是
+回归确认，不需要改 `assets/locales/*.json`。
+
+快照的唯一新增是
+`StatefulInteractiveElement::aria_live trait-method mut self , live : accesskit :: Live
+-> Self`；`Interactivity` 的字段是 `pub(crate)`，不进快照。
+
+### 测试 {#phase-2-tests}
+
+计划要求「`ui` 侧节点带预期 live 值」，落在既有的
+`crates/ui/tests/accessibility.rs::components_emit_roles_labels_and_state`——它
+已经用 `Window::accessibility_snapshot_for_test()` 取语义树并逐节点断言，
+本阶段在那两个节点上各加一条：
+
+| 断言                                           | 覆盖                                  |
+| ---------------------------------------------- | ------------------------------------- |
+| `alert_dialog.live() == Some(Live::Assertive)` | 对话框的紧急级别映射对了              |
+| `status.live() == Some(Live::Polite)`          | toast 的非打断级别映射对了            |
+| 两条都先断言 `label()`，再断言 `live()`        | 「live 与文本同时存在」这条适配器前提 |
+
+断言 `live()` 而不是「快照里有 `Live` 字段」是刻意的：`Option` 让「没设置」
+与「设成 `Off`」可区分，测试因此能抓住「设了属性但值不对」和「压根没设」两种
+退化。
+
+### NOT RUN {#phase-2-not-run}
+
+| 项                       | 原因                           | runbook                                                                                                                                                      |
+| ------------------------ | ------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| macOS VoiceOver 实际播报 | 无 Apple 目标                  | 在 macOS 上开 VoiceOver，让 toast 的标题发生变化，期望自动念出「Update available」；`AlertModal` 期望抢在正在朗读的内容之前。验证者：持有 macOS 主机的维护者 |
+| Windows 讲述人实际播报   | 无 Windows 主机                | 开讲述人 + `UIA_LiveRegionChangedEventId` 监听，同一场景复跑                                                                                                 |
+| Linux AT-SPI 实际播报    | `accesskit_unix` 不处理 `Live` | 用 `accerciser` 观察 `live` 属性已同步但无 announce 事件；要补播报需要等上游适配器支持，或在应用层自己做 AT-SPI 调用                                         |
+
+### 回退 {#phase-2-rollback}
+
+属性写入是纯增量：删掉两个组件的 `.aria_live(...)` 即恢复原状，节点其余属性
+不受影响；`Interactivity` 字段与 trait 方法的改动一起撤销，`gpui-api` 快照随
+`--bless` 回退一条。
 
 ## Next actions {#next}
 

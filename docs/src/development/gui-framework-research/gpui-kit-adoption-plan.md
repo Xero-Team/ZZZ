@@ -575,7 +575,7 @@ elicitation.rs:1982`、`debugger_ui/src/new_process_modal.rs:999`、
 | 0    | `COMPLETE`    | §2 证据全部复现；基线 `316 passed` / `82+5+41 passed`                           |
 | 1.1  | `COMPLETE`    | 上游 `d06ebb7c03` 按 B 移植（gpui 三处）；`8b1497db` 维持 `C`；svg 无本地调用点 |
 | 1.2  | `COMPLETE`    | 五个后端实现平台读取，值写入既有 `set_reduce_motion`；`320 passed`；快照 +5 条  |
-| 2    | `NOT STARTED` | —                                                                               |
+| 2    | `COMPLETE`    | `aria_live` 属性 + 写入端；toast `Polite`、对话框 `Assertive`；快照 +1 条       |
 | 3    | `NOT STARTED` | —                                                                               |
 | 4    | `NOT STARTED` | —                                                                               |
 

@@ -130,6 +130,7 @@ impl RenderOnce for AlertModal {
         let modal = if let Some(label) = accessibility_label {
             modal
                 .role(gpui::accesskit::Role::AlertDialog)
+                .aria_live(gpui::accesskit::Live::Assertive)
                 .aria_label(label)
         } else {
             modal

@@ -163,6 +163,7 @@ impl RenderOnce for AnnouncementToast {
         #[cfg(feature = "accessibility")]
         let toast = toast
             .role(gpui::accesskit::Role::Status)
+            .aria_live(gpui::accesskit::Live::Polite)
             .when_some(accessibility_label, |toast, label| toast.aria_label(label))
             .when_some(accessibility_description, |toast, description| {
                 toast.aria_description(description)
