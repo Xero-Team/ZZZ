@@ -21839,10 +21839,10 @@ dependencies = [
 name = "wprcontrol"
 version = "0.1.0"
 dependencies = [
- "windows 0.62.2",
+ "windows 0.101.0",
  "windows-bindgen",
- "windows-core 0.62.2",
- "windows-link 0.2.1",
+ "windows-core 0.101.0",
+ "windows-link 0.101.0",
 ]
 
 [[package]]

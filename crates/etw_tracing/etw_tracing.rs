@@ -313,8 +313,8 @@ fn wpr_error_context(hresult: windows_core::HRESULT, source: &windows_core::IUnk
             hresult,
             Some(source),
             &mut message,
-            Some(&mut description),
-            Some(&mut detail),
+            Some(core::ptr::from_mut(&mut description)),
+            Some(core::ptr::from_mut(&mut detail)),
         )
         .is_ok()
         {
@@ -324,7 +324,7 @@ fn wpr_error_context(hresult: windows_core::HRESULT, source: &windows_core::IUnk
                 ("Detail", &detail),
             ] {
                 if !value.is_empty() {
-                    let _ = write!(out, "\n  {label}: {value}");
+                    let _ = write!(out, "\n  {label}: {}", value.display());
                 }
             }
         }
@@ -346,7 +346,7 @@ fn wpr_error_context(hresult: windows_core::HRESULT, source: &windows_core::IUnk
                 if let Ok(value) = getter
                     && !value.is_empty()
                 {
-                    let _ = write!(out, "\n  {label}: {value}");
+                    let _ = write!(out, "\n  {label}: {}", value.display());
                 }
             }
         }
@@ -372,7 +372,7 @@ fn wpr_error_context(hresult: windows_core::HRESULT, source: &windows_core::IUnk
             if let Ok(desc) = info.GetDescription()
                 && !desc.is_empty()
             {
-                let _ = write!(out, "\n  Description: {desc}");
+                let _ = write!(out, "\n  Description: {}", desc.display());
             }
             let mut inner = None;
             if info.GetInnerErrorInfo(&mut inner).is_ok()
@@ -390,7 +390,7 @@ fn wpr_error_context(hresult: windows_core::HRESULT, source: &windows_core::IUnk
             if let Ok(desc) = info.GetDescription()
                 && !desc.is_empty()
             {
-                let _ = write!(out, "\n  IErrorInfo: {desc}");
+                let _ = write!(out, "\n  IErrorInfo: {}", desc.display());
             }
         }
     }

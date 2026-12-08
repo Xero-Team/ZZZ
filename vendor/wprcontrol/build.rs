@@ -19,4 +19,15 @@ fn main() {
     if !warnings.is_empty() {
         eprintln!("windows-bindgen warnings: {warnings}");
     }
+
+    // `windows-bindgen` 0.62 emits the pre-0.100 `windows_core::Type::from_abi`
+    // path; that helper is the free `windows_core::imp::from_abi` in the 0.100
+    // generation. Rewrite it so the bindings build against the 0.101 runtime.
+    let path = "src/bindings.rs";
+    let source = std::fs::read_to_string(path).expect("read generated bindings");
+    std::fs::write(
+        path,
+        source.replace("windows_core::Type::from_abi", "windows_core::imp::from_abi"),
+    )
+    .expect("write generated bindings");
 }

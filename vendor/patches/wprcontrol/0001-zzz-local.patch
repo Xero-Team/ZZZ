@@ -1,5 +1,5 @@
 diff --git a/Cargo.toml b/Cargo.toml
-index 24f257e1579b5dd94fbf1ded394c23511134d8eb..78d18dfcb99890833a3f50d8757b9d489bb819d8 100644
+index 24f257e..d3d6f7e 100644
 --- a/Cargo.toml
 +++ b/Cargo.toml
 @@ -6,13 +6,13 @@ description = "Rust bindings for the Windows Performance Recorder (WPR) Control
@@ -7,14 +7,15 @@ index 24f257e1579b5dd94fbf1ded394c23511134d8eb..78d18dfcb99890833a3f50d8757b9d48
  
  [dependencies.windows-core]
 -version = "0.61"
-+version = "0.62"
++version = "0.101"
  
  [dependencies.windows-link]
- version = "0.2.1"
+-version = "0.2.1"
++version = "0.101.0"
  
  [dependencies.windows]
 -version = "0.61"
-+version = "0.62"
++version = "0.101"
  features = [
      "Win32_Foundation",
      "Win32_System_Com",
@@ -24,8 +25,28 @@ index 24f257e1579b5dd94fbf1ded394c23511134d8eb..78d18dfcb99890833a3f50d8757b9d48
  [build-dependencies.windows-bindgen]
 -version = "0.61"
 +version = "0.62"
+diff --git a/build.rs b/build.rs
+index b3ae63b..3e7d54a 100644
+--- a/build.rs
++++ b/build.rs
+@@ -19,4 +19,15 @@ fn main() {
+     if !warnings.is_empty() {
+         eprintln!("windows-bindgen warnings: {warnings}");
+     }
++
++    // `windows-bindgen` 0.62 emits the pre-0.100 `windows_core::Type::from_abi`
++    // path; that helper is the free `windows_core::imp::from_abi` in the 0.100
++    // generation. Rewrite it so the bindings build against the 0.101 runtime.
++    let path = "src/bindings.rs";
++    let source = std::fs::read_to_string(path).expect("read generated bindings");
++    std::fs::write(
++        path,
++        source.replace("windows_core::Type::from_abi", "windows_core::imp::from_abi"),
++    )
++    .expect("write generated bindings");
+ }
 diff --git a/src/bindings.rs b/src/bindings.rs
-index d2b528306752e2c81fa73bccea4d7d00cba12cb5..94894b38f51f2b7d03640e996924f204b758d827 100644
+index d2b5283..21287bb 100644
 --- a/src/bindings.rs
 +++ b/src/bindings.rs
 @@ -1,4 +1,4 @@
@@ -34,3 +55,66 @@ index d2b528306752e2c81fa73bccea4d7d00cba12cb5..94894b38f51f2b7d03640e996924f204
  
  #![allow(
      non_snake_case,
+@@ -33,7 +33,7 @@ where
+             &T::IID,
+             &mut result__,
+         )
+-        .and_then(|| windows_core::Type::from_abi(result__))
++        .and_then(|| windows_core::imp::from_abi(result__))
+     }
+ }
+ #[inline]
+@@ -58,7 +58,7 @@ where
+             &T::IID,
+             &mut result__,
+         )
+-        .and_then(|| windows_core::Type::from_abi(result__))
++        .and_then(|| windows_core::imp::from_abi(result__))
+     }
+ }
+ #[inline]
+@@ -295,7 +295,7 @@ impl IControlManager {
+                 windows_core::Interface::as_raw(self),
+                 &mut result__,
+             )
+-            .and_then(|| windows_core::Type::from_abi(result__))
++            .and_then(|| windows_core::imp::from_abi(result__))
+         }
+     }
+     pub unsafe fn SetControlProgressHandler<P0>(
+@@ -424,7 +424,7 @@ impl IControlManager {
+                 windows_core::Interface::as_raw(self),
+                 &mut result__,
+             )
+-            .and_then(|| windows_core::Type::from_abi(result__))
++            .and_then(|| windows_core::imp::from_abi(result__))
+         }
+     }
+     pub unsafe fn SetTraceMergeTextHandler<P0>(
+@@ -1120,7 +1120,7 @@ impl IEnumControlWarningInfo {
+                 windows_core::Interface::as_raw(self),
+                 &mut result__,
+             )
+-            .and_then(|| windows_core::Type::from_abi(result__))
++            .and_then(|| windows_core::imp::from_abi(result__))
+         }
+     }
+ }
+@@ -1283,7 +1283,7 @@ impl IEnumProfile {
+                 windows_core::Interface::as_raw(self),
+                 &mut result__,
+             )
+-            .and_then(|| windows_core::Type::from_abi(result__))
++            .and_then(|| windows_core::imp::from_abi(result__))
+         }
+     }
+ }
+@@ -2900,7 +2900,7 @@ impl IProfileCollection2 {
+                 windows_core::Interface::as_raw(self),
+                 &mut result__,
+             )
+-            .and_then(|| windows_core::Type::from_abi(result__))
++            .and_then(|| windows_core::imp::from_abi(result__))
+         }
+     }
+ }

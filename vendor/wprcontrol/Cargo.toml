@@ -6,13 +6,13 @@ description = "Rust bindings for the Windows Performance Recorder (WPR) Control 
 license = "MIT"
 
 [dependencies.windows-core]
-version = "0.62"
+version = "0.101"
 
 [dependencies.windows-link]
-version = "0.2.1"
+version = "0.101.0"
 
 [dependencies.windows]
-version = "0.62"
+version = "0.101"
 features = [
     "Win32_Foundation",
     "Win32_System_Com",

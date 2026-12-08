@@ -33,7 +33,7 @@ where
             &T::IID,
             &mut result__,
         )
-        .and_then(|| windows_core::Type::from_abi(result__))
+        .and_then(|| windows_core::imp::from_abi(result__))
     }
 }
 #[inline]
@@ -58,7 +58,7 @@ where
             &T::IID,
             &mut result__,
         )
-        .and_then(|| windows_core::Type::from_abi(result__))
+        .and_then(|| windows_core::imp::from_abi(result__))
     }
 }
 #[inline]
@@ -295,7 +295,7 @@ impl IControlManager {
                 windows_core::Interface::as_raw(self),
                 &mut result__,
             )
-            .and_then(|| windows_core::Type::from_abi(result__))
+            .and_then(|| windows_core::imp::from_abi(result__))
         }
     }
     pub unsafe fn SetControlProgressHandler<P0>(
@@ -424,7 +424,7 @@ impl IControlManager {
                 windows_core::Interface::as_raw(self),
                 &mut result__,
             )
-            .and_then(|| windows_core::Type::from_abi(result__))
+            .and_then(|| windows_core::imp::from_abi(result__))
         }
     }
     pub unsafe fn SetTraceMergeTextHandler<P0>(
@@ -1120,7 +1120,7 @@ impl IEnumControlWarningInfo {
                 windows_core::Interface::as_raw(self),
                 &mut result__,
             )
-            .and_then(|| windows_core::Type::from_abi(result__))
+            .and_then(|| windows_core::imp::from_abi(result__))
         }
     }
 }
@@ -1283,7 +1283,7 @@ impl IEnumProfile {
                 windows_core::Interface::as_raw(self),
                 &mut result__,
             )
-            .and_then(|| windows_core::Type::from_abi(result__))
+            .and_then(|| windows_core::imp::from_abi(result__))
         }
     }
 }
@@ -2900,7 +2900,7 @@ impl IProfileCollection2 {
                 windows_core::Interface::as_raw(self),
                 &mut result__,
             )
-            .and_then(|| windows_core::Type::from_abi(result__))
+            .and_then(|| windows_core::imp::from_abi(result__))
         }
     }
 }
