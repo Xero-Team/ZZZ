@@ -1180,7 +1180,7 @@ fn global_watcher() -> &'static GlobalWatcher {
                     global_watcher().dispatch_batch(first, &event_rx);
                 }
             })
-            .expect("failed to spawn fs watcher dispatch thread");
+            .log_err(); // A failed spawn drops the receiver; later sends report it.
         GlobalWatcher {
             state: Mutex::new(WatcherState {
                 watchers: Default::default(),

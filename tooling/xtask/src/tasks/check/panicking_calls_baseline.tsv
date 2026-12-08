@@ -82,7 +82,7 @@ crates/extension_host/src/wasm_host.rs	4
 crates/extension_host/src/wasm_host/wit.rs	2
 crates/file_finder/src/file_finder.rs	1
 crates/fs/src/fs.rs	65
-crates/fs/src/fs_watcher.rs	4
+crates/fs/src/fs_watcher.rs	3
 crates/fuzzy/src/matcher.rs	2
 crates/fuzzy_nucleo/benches/match_benchmark.rs	2
 crates/git/src/remote.rs	1
