@@ -1258,7 +1258,7 @@ impl Fs for RealFs {
                     target = SanitizedPath::new(&canonical).as_path().to_path_buf();
                 }
             }
-            watcher.add(&target).ok();
+            watcher.add(&target).log_err();
             // Skipped for poll watchers: PollWatcher::watch() recursively scans
             // at registration, blocking on large virtual filesystem mounts
             if let Some(parent) = target.parent()

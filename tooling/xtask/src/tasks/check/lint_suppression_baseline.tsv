@@ -14,7 +14,6 @@
 #
 # path	lint	count
 crates/acp_thread/src/acp_thread.rs	unused	1
-crates/context_server/src/client.rs	dead_code	1
 crates/gpui/src/assets.rs	missing_docs	1
 crates/gpui/src/atlas.rs	missing_docs	6
 crates/gpui/src/elements/uniform_list.rs	missing_docs	2
@@ -29,7 +28,6 @@ crates/gpui/src/text_system.rs	missing_docs	1
 crates/gpui/src/text_system/line_layout.rs	missing_docs	1
 crates/gpui/src/window/content_mask.rs	missing_docs	1
 crates/gpui_linux/src/linux/x11/clipboard.rs	unused	1
-crates/gpui_windows/src/direct_write.rs	dead_code	1
 crates/language/src/language_registry.rs	unused	1
 crates/refineable/derive_refineable/src/derive_refineable.rs	missing_docs	1
 crates/theme_settings/src/settings.rs	missing_docs	1

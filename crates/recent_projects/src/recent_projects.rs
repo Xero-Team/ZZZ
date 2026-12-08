@@ -2131,7 +2131,7 @@ fn icon_for_project_group(key: &ProjectGroupKey) -> IconName {
 pub(crate) fn highlights_for_path(
     path: &Path,
     path_style: PathStyle,
-    match_positions: &Vec<usize>,
+    match_positions: &[usize],
     path_start_offset: usize,
 ) -> (HighlightedMatch, HighlightedMatch) {
     let path_text = path.to_string_lossy().into_owned();
@@ -3403,14 +3403,14 @@ mod tests {
         // path should have name fallback
         let path = Path::new(r"C:\");
         let (name_highlight, path_highlight) =
-            highlights_for_path(path, PathStyle::Windows, &vec![], 0);
+            highlights_for_path(path, PathStyle::Windows, &[], 0);
         assert_eq!(name_highlight.text, path_highlight.text);
 
         let path = Path::new(r"C:\éx\");
         let (name_highlight, path_highlight) = highlights_for_path(
             path,
             PathStyle::Windows,
-            &vec![3], // with é as the input character to match
+            &[3], // with é as the input character to match
             0,
         );
         assert_eq!(name_highlight.text, String::from("éx"));

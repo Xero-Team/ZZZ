@@ -31,7 +31,7 @@ impl PdfView {
             return None;
         }
         let active = self.annotate.tool;
-        let tools = Self::annotation_tools(cx)
+        let tools = Self::annotation_tools()
             .into_iter()
             .map(|tool| {
                 let selected = tool == active;
@@ -82,8 +82,7 @@ impl PdfView {
         )
     }
 
-    fn annotation_tools(cx: &mut Context<Self>) -> Vec<crate::view::AnnotationTool> {
-        let _ = cx;
+    fn annotation_tools() -> Vec<crate::view::AnnotationTool> {
         crate::view::AnnotationTool::ALL.to_vec()
     }
 
@@ -146,7 +145,6 @@ impl PdfView {
                 continue;
             }
             let is_selected = selected == Some(annotation.id);
-            let id = annotation.id;
             let annotation = annotation.clone();
             let overlay_id = row_id(annotation.id);
             let mut box_element = overlay_box(
@@ -174,7 +172,6 @@ impl PdfView {
                     }))
                     .into_any_element(),
             );
-            let _ = id;
         }
 
         for (widget_index, widget) in state
@@ -551,17 +548,12 @@ impl PdfView {
     pub(crate) fn set_annotation_tool(
         &mut self,
         tool: crate::view::AnnotationTool,
-        window: &mut Window,
+        _window: &mut Window,
         cx: &mut Context<Self>,
     ) {
         self.annotate.tool = tool;
         self.annotate.drag = None;
         self.form.active = None;
-        if tool != crate::view::AnnotationTool::Select {
-            let handle = self.annotate.contents.focus_handle(cx);
-            let _ = window;
-            let _ = handle;
-        }
         cx.notify();
     }
 
@@ -863,13 +855,12 @@ impl PdfView {
 
     fn set_form_value(
         &mut self,
-        page: usize,
+        _page: usize,
         name: &str,
         value: String,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let _ = page;
         self.commit_edits(
             vec![PdfEdit::SetField {
                 name: name.to_owned(),

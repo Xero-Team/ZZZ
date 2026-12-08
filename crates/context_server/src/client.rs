@@ -58,7 +58,10 @@ pub(crate) struct Client {
         clippy::type_complexity,
         reason = "the nested type is the field's real shape; an alias would hide it"
     )]
-    #[allow(dead_code)]
+    #[expect(
+        dead_code,
+        reason = "held so the input and output transport tasks are not cancelled"
+    )]
     io_tasks: Mutex<Option<(Task<Option<()>>, Task<Option<()>>)>>,
     output_done_rx: Mutex<Option<barrier::Receiver>>,
     executor: BackgroundExecutor,

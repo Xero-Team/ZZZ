@@ -319,6 +319,7 @@ impl PickerDelegate for SettingsProfileSelectorDelegate {
     }
 
     fn render_footer(&self, _: &mut Window, cx: &mut Context<Picker<Self>>) -> Option<AnyElement> {
+        let preview_label = tr(cx, "settings_profile_selector.preview", "Preview");
         Some(
             h_flex()
                 .w_full()
@@ -326,7 +327,7 @@ impl PickerDelegate for SettingsProfileSelectorDelegate {
                 .border_t_1()
                 .border_color(cx.theme().colors().border_variant)
                 .child(
-                    Button::new("settings-profile-preview", "Preview")
+                    Button::new("settings-profile-preview", preview_label)
                         .when(self.preview.enabled, |button| button.color(Color::Accent))
                         .key_binding(
                             KeyBinding::for_action(&TogglePreview, cx).size(rems_from_px(12_f32)),

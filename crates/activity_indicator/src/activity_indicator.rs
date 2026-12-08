@@ -380,7 +380,7 @@ impl ActivityIndicator {
             .flatten()
     }
 
-    fn pending_environment_error<'a>(&'a self, cx: &'a App) -> Option<&'a String> {
+    fn pending_environment_error<'a>(&'a self, cx: &'a App) -> Option<&'a str> {
         self.project.read(cx).peek_environment_error(cx)
     }
 
@@ -389,7 +389,7 @@ impl ActivityIndicator {
         if let Some(message) = self.pending_environment_error(cx) {
             return Some(Content {
                 icon: Some(small_icon(IconName::Warning)),
-                message: message.clone(),
+                message: message.to_owned(),
                 interaction: ContentInteraction::Action(Arc::new(move |this, window, cx| {
                     this.project.update(cx, |project, cx| {
                         project.pop_environment_error(cx);

@@ -2001,7 +2001,7 @@ impl Project {
     }
 
     #[inline]
-    pub fn peek_environment_error<'a>(&'a self, cx: &'a App) -> Option<&'a String> {
+    pub fn peek_environment_error<'a>(&'a self, cx: &'a App) -> Option<&'a str> {
         self.environment.read(cx).peek_environment_error()
     }
 

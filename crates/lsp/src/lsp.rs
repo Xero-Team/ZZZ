@@ -1693,7 +1693,7 @@ impl LanguageServer {
                     removed: vec![],
                 },
             };
-            self.notify::<DidChangeWorkspaceFolders>(params).ok();
+            self.notify::<DidChangeWorkspaceFolders>(params).log_err();
         }
     }
 
@@ -1724,7 +1724,7 @@ impl LanguageServer {
                     removed: vec![workspace_folder_for_uri(uri)],
                 },
             };
-            self.notify::<DidChangeWorkspaceFolders>(params).ok();
+            self.notify::<DidChangeWorkspaceFolders>(params).log_err();
         }
     }
     pub fn set_workspace_folders(&self, folders: BTreeSet<Uri>) {
@@ -1752,7 +1752,7 @@ impl LanguageServer {
             let params = DidChangeWorkspaceFoldersParams {
                 event: WorkspaceFoldersChangeEvent { added, removed },
             };
-            self.notify::<DidChangeWorkspaceFolders>(params).ok();
+            self.notify::<DidChangeWorkspaceFolders>(params).log_err();
         }
     }
 

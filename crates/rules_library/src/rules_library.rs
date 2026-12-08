@@ -23,7 +23,7 @@ use ui_input::ErasedEditor;
 use util::{ResultExt, TryFutureExt};
 use workspace::{WorkspaceSettings, client_side_decorations};
 
-use prompt_store::*;
+use prompt_store::{PromptId, PromptMetadata, PromptStore};
 
 pub fn init(cx: &mut App) {
     prompt_store::init(cx);

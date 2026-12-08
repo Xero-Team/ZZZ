@@ -1089,7 +1089,7 @@ impl TelegramPanel {
         ids
     }
 
-    fn delete_selection(&mut self, revoke: bool, cx: &mut Context<Self>) {
+    fn delete_selection(&mut self, cx: &mut Context<Self>) {
         let Some(chat_id) = self.view_model.selected_chat else {
             return;
         };
@@ -1101,7 +1101,7 @@ impl TelegramPanel {
             Command::DeleteMessages {
                 chat_id,
                 message_ids,
-                revoke,
+                revoke: false,
             },
             cx,
         );
@@ -2598,7 +2598,7 @@ impl TelegramPanel {
                             "telegram_panel.menu.delete_for_me",
                             "Delete for Me",
                         )))
-                        .on_click(cx.listener(|this, _, _, cx| this.delete_selection(false, cx))),
+                        .on_click(cx.listener(|this, _, _, cx| this.delete_selection(cx))),
                 )
                 .child(
                     IconButton::new("telegram-selection-cancel", IconName::Close)

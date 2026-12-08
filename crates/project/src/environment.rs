@@ -303,8 +303,8 @@ impl ProjectEnvironment {
             .clone()
     }
 
-    pub fn peek_environment_error(&self) -> Option<&String> {
-        self.environment_error_messages.front()
+    pub fn peek_environment_error(&self) -> Option<&str> {
+        self.environment_error_messages.front().map(String::as_str)
     }
 
     pub fn pop_environment_error(&mut self) -> Option<String> {

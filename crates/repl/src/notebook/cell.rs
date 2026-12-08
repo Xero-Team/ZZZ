@@ -118,7 +118,7 @@ pub(crate) enum MovementDirection {
 }
 
 fn convert_outputs(
-    outputs: &Vec<nbformat::v4::Output>,
+    outputs: &[nbformat::v4::Output],
     window: &mut Window,
     cx: &mut App,
 ) -> Vec<Output> {

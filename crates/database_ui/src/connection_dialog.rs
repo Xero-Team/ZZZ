@@ -335,7 +335,13 @@ impl ConnectionDialog {
                     this.update(cx, |this, cx| {
                         this.busy = false;
                         this.message = Some((
-                            format!("settings update was cancelled: {error}").into(),
+                            tr(
+                                cx,
+                                "database.dialog.settings_update_cancelled",
+                                "The settings update was cancelled: {}",
+                            )
+                            .replacen("{}", &format!("{error}"), 1)
+                            .into(),
                             MessageKind::Error,
                         ));
                         cx.notify();
