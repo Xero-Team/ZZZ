@@ -47504,3 +47504,64 @@ async fn test_markdown_save_respects_disabled_trailing_whitespace_removal(cx: &m
         "line with spaces  \n"
     );
 }
+
+/// Does a `focus_trap` root still "contain" focus when the focused child is an
+/// `Editor`? `ModalLayer::hide_modal` decides whether to restore the previous
+/// focus with this question, so a false answer for editor-focused modals would
+/// silently skip the restore.
+struct TrapHost {
+    focus: gpui::FocusHandle,
+    editor: Entity<Editor>,
+}
+
+impl gpui::Render for TrapHost {
+    fn render(
+        &mut self,
+        _window: &mut gpui::Window,
+        _cx: &mut gpui::Context<Self>,
+    ) -> impl gpui::IntoElement {
+        div().focus_trap(&self.focus).child(self.editor.clone())
+    }
+}
+
+#[gpui::test]
+async fn test_focus_trap_root_contains_a_focused_editor(cx: &mut TestAppContext) {
+    init_test(cx, |_| {});
+
+    let host = cx.add_window(|window, cx| {
+        let focus = cx.focus_handle();
+        let editor = cx.new(|cx| Editor::single_line(window, cx));
+        TrapHost { focus, editor }
+    });
+    let window: gpui::AnyWindowHandle = (*host).into();
+
+    let (container, editor_handle) = host
+        .update(cx, |host, _, cx| {
+            (host.focus.clone(), host.editor.read(cx).focus_handle(cx))
+        })
+        .unwrap();
+
+    cx.update_window(window, |_, window, cx| window.focus(&editor_handle, cx))
+        .unwrap();
+    cx.run_until_parked();
+    cx.update_window(window, |_, window, cx| {
+        window.draw(cx).clear();
+    })
+    .unwrap();
+    cx.run_until_parked();
+
+    let (editor_is_focused, container_contains) = cx
+        .update_window(window, |_, window, cx| {
+            (
+                editor_handle.is_focused(window),
+                container.contains_focused(window, cx),
+            )
+        })
+        .unwrap();
+
+    assert!(editor_is_focused, "the editor should hold focus");
+    assert!(
+        container_contains,
+        "a trap root should contain a focused editor",
+    );
+}

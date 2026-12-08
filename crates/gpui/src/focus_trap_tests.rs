@@ -338,6 +338,81 @@ fn binding_wins_over_the_trap() {
     );
 }
 
+/// Mirrors how `ModalLayer` hosts a modal: an absolutely positioned layer, a
+/// container that tracks its own handle, and an occluding row around the view.
+struct LayerHost {
+    layer: FocusHandle,
+    child: Entity<TrapView>,
+}
+
+impl Render for LayerHost {
+    fn render(&mut self, _window: &mut Window, _cx: &mut Context<Self>) -> impl IntoElement {
+        div().absolute().size_full().inset_0().occlude().child(
+            div()
+                .h(px(0.0))
+                .items_center()
+                .track_focus(&self.layer)
+                .child(div().occlude().child(self.child.clone())),
+        )
+    }
+}
+
+#[test]
+fn a_trap_root_hosted_in_a_modal_layer_contains_its_stops() {
+    let mut cx = TestAppContext::single();
+    let handles = new_handles(&mut cx);
+    let layer = new_handle(&mut cx, false);
+    let host = cx.add_window({
+        let handles = handles.clone();
+        let layer = layer.clone();
+        move |_, cx| LayerHost {
+            layer,
+            child: cx.new(|_| TrapView::new(Shape::ThreeStops, handles)),
+        }
+    });
+    let window: AnyWindowHandle = *host;
+
+    focus_and_draw(&mut cx, window, &handles.items[0]);
+
+    let (container_contains, layer_contains) = cx
+        .update_window(window, |_, window, cx| {
+            (
+                handles.container.contains_focused(window, cx),
+                layer.contains_focused(window, cx),
+            )
+        })
+        .unwrap();
+    assert!(
+        container_contains,
+        "the trap root inside a modal layer should contain its stops (layer contains: {layer_contains})",
+    );
+}
+
+#[test]
+fn a_trap_root_in_a_nested_view_contains_its_stops() {
+    let mut cx = TestAppContext::single();
+    let handles = new_handles(&mut cx);
+    let host = cx.add_window({
+        let handles = handles.clone();
+        move |_, cx| CachedTrapHost {
+            child: cx.new(|_| TrapView::new(Shape::ThreeStops, handles)),
+        }
+    });
+    let window: AnyWindowHandle = *host;
+
+    focus_and_draw(&mut cx, window, &handles.items[0]);
+
+    let container_contains = cx
+        .update_window(window, |_, window, cx| {
+            handles.container.contains_focused(window, cx)
+        })
+        .unwrap();
+    assert!(
+        container_contains,
+        "a trap root that belongs to a nested view should still contain its stops",
+    );
+}
+
 #[test]
 fn trap_survives_subtree_reuse() {
     let mut cx = TestAppContext::single();
