@@ -1041,6 +1041,9 @@ impl WindowsWindowInner {
             // the platform owns the app-level callback, so hand it a message the
             // same way the input-language change does.
             if wparam.0 as u32 == SPI_SETCLIENTAREAANIMATION.0 {
+                // SAFETY: the target is this window's own handle, which lives as
+                // long as the struct, and the message carries only the
+                // validation number, so nothing is transferred to the callee.
                 unsafe {
                     PostMessageW(
                         Some(self.platform_window_handle),

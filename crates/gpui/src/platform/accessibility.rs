@@ -81,7 +81,10 @@ pub struct AccessibilityCallbacks {
 }
 
 /// Native accessibility adapter for completed semantic frame updates.
-#[expect(missing_docs)]
+#[expect(
+    missing_docs,
+    reason = "the module documents this bridge as a whole; per-method docs would repeat the callbacks it receives"
+)]
 pub trait AccessibilityBridge {
     #[cfg(feature = "accessibility")]
     fn initialize_accessibility(&mut self, _callbacks: AccessibilityCallbacks) -> Result<()> {

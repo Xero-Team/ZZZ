@@ -135,16 +135,16 @@ impl Window {
             return Ok(());
         }
         let key = AtlasKey::glyph(params.clone(), raster_info.format);
-        let tile = self
-            .sprite_atlas
-            .get_or_insert_with(key, &mut || {
-                let rasterized = self.text_system().rasterize_glyph(&params)?;
-                Ok(Some((
-                    rasterized.info.bounds.size,
-                    Cow::Owned(rasterized.pixels),
-                )))
-            })?
-            .expect("invariant: non-empty glyph raster info produces pixels");
+        let tile = self.sprite_atlas.get_or_insert_with(key, &mut || {
+            let rasterized = self.text_system().rasterize_glyph(&params)?;
+            Ok(Some((
+                rasterized.info.bounds.size,
+                Cow::Owned(rasterized.pixels),
+            )))
+        })?;
+        // reason: the closure above only returns `Ok(Some(..))`, so a miss
+        // always inserts a tile and this call cannot answer `None`.
+        let tile = tile.expect("invariant: non-empty glyph raster info produces pixels");
         let bounds = Bounds {
             origin: integer_origin + raster_info.bounds.origin.map(Into::into),
             size: tile.bounds.size.map(Into::into),

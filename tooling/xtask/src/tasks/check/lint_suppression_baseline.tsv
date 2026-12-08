@@ -19,7 +19,7 @@ crates/gpui/src/atlas.rs	missing_docs	6
 crates/gpui/src/elements/uniform_list.rs	missing_docs	2
 crates/gpui/src/gpui.rs	missing_docs	1
 crates/gpui/src/platform.rs	dead_code	2
-crates/gpui/src/platform.rs	missing_docs	17
+crates/gpui/src/platform.rs	missing_docs	16
 crates/gpui/src/platform/keystroke.rs	missing_docs	1
 crates/gpui/src/platform/scap_screen_capture.rs	dead_code	1
 crates/gpui/src/scene.rs	missing_docs	20

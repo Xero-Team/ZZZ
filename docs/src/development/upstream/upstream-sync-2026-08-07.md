@@ -39,6 +39,20 @@ until that port is committed (issue #61).
 | ------------ | ----- | ------------ | ---------------------------------------------------------------------- |
 | `7b030b5008` | B     | 10ad6bee8f   | Predates this range. Guards the inlay-hint cache against stale chunks. |
 
+Correction 2026-12-08: the window between the 2026-07-03 report's reviewed head
+(`bb48a42983`, 2026-07-02) and this report's lower boundary (`7b030b5008`,
+2026-07-27) never had a decision row for any commit inside it. `d06ebb7c03`
+falls there. It moved every decorative animation onto a system motion
+preference, and the local tree had dropped `reduce_motion` altogether, so the
+GPUI Kit Alignment Plan re-absorbed the flag and its gates as `3d7d6cb673`. The
+row is `B`, not `A`, because only the flag, the `request_layout` short-circuit
+and the animated-image gates are kept: upstream's spring and step animations do
+not exist locally, and `8b1497db` stays `C`.
+
+| Upstream     | Class | Local commit | Disposition                                                                     |
+| ------------ | ----- | ------------ | ------------------------------------------------------------------------------- |
+| `d06ebb7c03` | B     | 3d7d6cb673   | Re-absorbed by the GPUI Kit alignment plan. Motion flag and short-circuit only. |
+
 ## Decisions
 
 | Upstream | Class | Local commit       | Disposition                                                                                                                              |

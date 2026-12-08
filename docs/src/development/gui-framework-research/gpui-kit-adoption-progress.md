@@ -37,7 +37,7 @@ description: Phase-by-phase execution evidence for adopting gpui-kit behaviour m
 | 1.2 平台读取 | `COMPLETE` | 五个后端实现、`check gpui-api --bless`、`check file-size`、`cargo xtask clippy`      | 平台值写入既有 `set_reduce_motion`；`320 passed`；快照 +5 条；Windows 目标真编译 | `.tmp/gpui-kit-adoption/phase1/` |
 | 2 实时区域   | `COMPLETE` | `aria_live` 写入端、toast/对话框各一处、`check gpui-api --bless`                     | 快照 +1 条；live 与 label 同节点断言；三个 locale 门禁回归通过                   | `.tmp/gpui-kit-adoption/phase2/` |
 | 3 焦点陷阱   | `COMPLETE` | `Div::focus_trap`、节点标记 + 上溯、`check gpui-api --bless`、`check file-size`      | `328 passed` / `79+4+2+41 passed`；快照 +3 条；三处体积超限已拆分并降基线        | `.tmp/gpui-kit-adoption/phase3/` |
-| 4 度量与移交 | `PENDING`  | —                                                                                    | —                                                                                | —                                |
+| 4 度量与移交 | `COMPLETE` | `check all` 首次暴露的四处基线欠账、两份内核文档、四平台 runbook、账本补行           | `3 passed`（motion）；`check all` / `clippy` / Prettier 全绿；账本 `1014` 行     | `.tmp/gpui-kit-adoption/phase4/` |
 
 ## 阶段 0：冻结基线与空缺证明 {#phase-0}
 
@@ -639,10 +639,191 @@ prepaint，因而走 `DispatchTree::reuse_subtree` → `move_node`。`move_node`
 今天的焦点行为，不需要改回。`AlertModal::focus_trap` 更名需连带
 `security_modal.rs` 一行。
 
+## 阶段 4：度量、文档与跨平台移交 {#phase-4}
+
+本阶段没有新的运行时代码，改动集中在文档、runbook、差异清单与吸收账本；唯一
+触碰 Rust 的地方是 `check all` 报出的四处既有债（见「门禁欠账」），它们都是阶段
+1.2 / 3 拆分文件时带出来的基线问题。
+
+### 度量 {#phase-4-metrics}
+
+| 命令                              | 结果      | 说明                                                                                                                                                           |
+| --------------------------------- | --------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `cargo test -p gpui --lib motion` | `PASS`    | `3 passed`——`app/motion.rs` 两条 + `animation.rs:424` 的静态帧与「不再请求帧」断言                                                                             |
+| `cargo perf-test -p gpui`         | `NOT RUN` | 本机 `hyperfine 2.0.0` 移除了 `--time-unit`，`tooling/perf/src/main.rs` 的 `hyp_profile` 解析不到结果行，三条 `style::tests::*` 全是 `errored while profiling` |
+| `cargo bench -p editor`           | `NOT RUN` | 计划把它限定在「动画路径有可测变化时」；本轮没有这样的变化（理由见下），因此不跑，也不声称跑过                                                                 |
+
+为什么没有可测变化：三个阶段落在每帧路径上的新增成本是——`AnimationElement::request_layout`
+多一次 bool 读（`crates/gpui/src/elements/animation.rs:178`），动画图片多两次
+（`crates/gpui/src/elements/img.rs:320`、`:392`），`Div::write_a11y_info` 多读一个
+`Option<Live>`，`DispatchNode` 多一个 `bool` 字段；焦点陷阱的上溯只在 Tab 那次按键
+的监听器里跑，不在帧路径上。这几项都不是能在这台机器上稳定测出来的量级，用一个
+`NOT RUN` 加理由比一个没有噪声底的数字诚实。`perf-test` 的 runbook 与阶段 3 相同：
+装回 `hyperfine 1.x` 后复跑，期望「无可测变化」。
+
+### 文档 {#phase-4-docs}
+
+| 文件                                | 类型 | 内容                                                                                                                                                                                                   |
+| ----------------------------------- | ---- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `crates/gpui/docs/motion.md`        | 新增 | 读取通道（`App::accessibility_settings` / `reduce_motion` / `set_reduce_motion`）、四个后端的开关来源、`AnimationExt` 与 `request_animation_frame` 的用法、与 `is_software_rendering` 的关系、测试命令 |
+| `crates/gpui/docs/live_regions.md`  | 新增 | `Live` 三档与角色的搭配、三个适配器的触发条件（含 `accesskit_unix` 根本没有 `Live`）、放置规则、`ui` 的两个现成调用点、测试                                                                            |
+| `crates/gpui/docs/accessibility.md` | 修改 | 新增「Live regions」小节，指向 `./live_regions.md`                                                                                                                                                     |
+
+符号核验（计划 §10 要求）：`.tmp/gpui-kit-adoption/phase4/docs-symbols.log` 用 `rg`
+逐条命中页面引用的每个符号——`App::reduce_motion`（`app/motion.rs:15`）、
+`set_reduce_motion`（`:21`）、`accessibility_settings`（`:9`）、
+`AccessibilitySettings`（`platform/accessibility.rs:21`）、
+`PlatformCapabilities::accessibility_settings`（`platform.rs:730`）、
+`with_animation`（`elements/animation.rs:69`）、`request_animation_frame`
+（`window/methods.rs:985`）、`aria_live`（`elements/div.rs:1253`）、
+`Role::Status`（`announcement_toast.rs:165`）、`Role::AlertDialog`
+（`alert_modal.rs:136`）、`Live::Polite` / `Live::Assertive`。页面里的行号在同一次
+核验中对齐，两处最初写错（`app/motion.rs:17`、`:22`）已改正。
+
+页面里可执行的部分也核过：`cargo build -p gpui --example animation` 通过，
+`cargo test -p gpui --lib motion` 的结果与页面写的一致。
+
+`crates/gpui/docs/` 不在 `script/prettier` 的范围内（它只进根 `docs/`），因此这两页
+单独跑 `pnpm dlx prettier@3.10.1 --check "docs/*.md"`，结果 `PASS`。
+
+### 跨平台 runbook {#phase-4-runbook}
+
+新文件 `docs/src/development/gui-framework-research/reduce-motion-validation-runbook.md`，
+在 `docs/src/SUMMARY.md` 登记（紧随 IME runbook 之后）。固定观察对象是
+`cargo run -p gpui --example animation`——一个以 2 秒周期旋转的 SVG：关闭动效应停在
+起始相位、不再请求帧；恢复后 2 秒内应重新旋转。四个平台各写开关位置、期望观察，以及
+「切换后没反应」时先查哪一段代码。
+
+| 平台            | 状态                                | 证据                                                                                                                                                                                               |
+| --------------- | ----------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Linux（portal） | 读取通道 `PASS`；视觉走查 `NOT RUN` | `gdbus ... org.freedesktop.portal.Settings.Read org.freedesktop.appearance reduced-motion` 返回 `(<<uint32 0>>,)`，与 `gsettings get org.gnome.desktop.interface enable-animations` 的 `true` 一致 |
+| macOS           | `NOT RUN`                           | 无 Apple 主机；runbook 写明由持有 macOS 的维护者执行，并指出该通知走 workspace 自己的通知中心                                                                                                      |
+| Windows         | `NOT RUN`                           | 无 Windows 主机；本轮只核验 `cargo check -p gpui_windows --target x86_64-pc-windows-msvc` 通过                                                                                                     |
+| Web             | `NOT RUN`                           | 未构建 wasm；runbook 写明用 DevTools 的 `prefers-reduced-motion` 仿真，且本轮 wasm 构建需要 `RUSTC_BOOTSTRAP=1`                                                                                    |
+
+## 与上游的差异 {#phase-4-divergences}
+
+计划 §10 要求"更新同步报告的 divergence 清单"。本仓库的同步报告没有独立的
+divergence 小节，历史记法是 `gpui-refactor-progress.md` 里的 `Upstream: divergence`，
+即"本地新增、上游没有对应改动"。改写历史同步报告会让那些批次的范围声明失真，因此
+清单落在本账本，作为本轮执行的差异记录：
+
+| 面                                                                                  | 位置                                                       | 与上游的关系                                                                                                                             |
+| ----------------------------------------------------------------------------------- | ---------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------- |
+| `Div::focus_trap(&FocusHandle)`                                                     | `crates/gpui/src/elements/div.rs:1542`                     | 本仓库新增；吸收账本与计划里都没有对应的上游提交                                                                                         |
+| `Interactivity::focus_trap` / `DispatchNode::is_focus_trap`                         | `div.rs:1951` / `key_dispatch.rs:92`                       | 同上，是上一条的配套字段                                                                                                                 |
+| `DispatchTree::set_focus_trap` / `active_focus_trap`                                | `key_dispatch.rs:235` / `:243`                             | 同上                                                                                                                                     |
+| `Window::set_focus_trap`（`pub(crate)`）                                            | `window/methods_paint.rs:1066`                             | 同上                                                                                                                                     |
+| `InteractionOwner::key_event_had_binding`                                           | `crates/gpui/src/interaction.rs:46`，写入点 `:475`         | 本仓库新增；用于让焦点陷阱在「本次按键已命中绑定」时让位                                                                                 |
+| `ui::Modal::focus_trap`                                                             | `crates/ui/src/components/modal.rs:42`                     | 上游 `Modal` 不持有焦点句柄；本地是**可选** builder，现有调用点不传即保持原行为                                                          |
+| `AlertModal::focus_trap`（原 `track_focus`）                                        | `crates/ui/src/components/notification/alert_modal.rs:104` | 更名 + 让它真的约束 Tab；参数形状不变                                                                                                    |
+| `Platform::accessibility_settings` / `on_accessibility_settings_changed` 默认方法对 | `crates/gpui/src/platform.rs:358` / `:368`                 | 阶段 1.2 本地新增的读取层；阶段 1.1 只吸收了 `reduce_motion` 标志本身                                                                    |
+| `PlatformCapabilities::accessibility_settings` 位                                   | `crates/gpui/src/platform.rs:730`                          | 同上：让"读不到"与"用户要动画"可区分                                                                                                     |
+| `Interactivity::accessibility_live` / `StatefulInteractiveElement::aria_live`       | `div.rs:2010` / `:1253`                                    | 计划 §8 新增；参照面是 gpui-kit 的 `LiveRegion`，吸收账本里没有对应上游提交                                                              |
+| `App::reduce_motion` / `set_reduce_motion`                                          | `crates/gpui/src/app/motion.rs:15` / `:21`                 | 上游有（`d06ebb7c03`），本地曾整体删除、本轮按 `B` 重新吸收；名称与语义与上游一致，差异只在本地动画元素体量（没有 spring/steps/max_fps） |
+
+十一条里只有最后一条是"重新吸收上游"，其余都是本地新增。回退单位见文末。
+
+## 其余 `Modal::new` 调用点的句柄清单 {#phase-4-modal-sites}
+
+计划 §10 要求"补完其余 `Modal::new` 调用点的句柄清单"，并给了 38 这个数。实测与它
+不符，按实测记录：
+
+- `ui::Modal::new(`：**9** 处（7 处生产代码 + 2 处 `crates/ui/tests`）
+- 所有 `*Modal::new(`（`AlertModal`、`AttachModal`、`TasksModal`、`CommitModal` 等自定义模态视图也算）：**31** 处
+
+只有 `ui::Modal` 的点位需要这个 builder，其余自定义模态视图自己管焦点，不在本
+计划范围：
+
+| 位置                                                                                  | 组件                               | 现成容器句柄                                          | 建议                                         |
+| ------------------------------------------------------------------------------------- | ---------------------------------- | ----------------------------------------------------- | -------------------------------------------- |
+| `crates/agent_ui/src/agent_configuration/configure_context_server_modal.rs:1519`      | `ConfigureContextServerModal`      | 无——`focus_handle()`（`:1036`）取的是编辑器句柄       | 先在 `new` 里 `cx.focus_handle()` 建容器句柄 |
+| `crates/agent_ui/src/agent_configuration/configure_context_server_tools_modal.rs:164` | `ConfigureContextServerToolsModal` | 有——字段 `:14`，已 `.track_focus`（`:162`）           | 直接 `.focus_trap(&self.focus_handle)`       |
+| `crates/agent_ui/src/thread_import.rs:410`                                            | `ThreadImportModal`                | 有——字段 `:92`，已 `.track_focus`（`:400`）           | 直接接                                       |
+| `crates/database_ui/src/connection_dialog.rs:654`                                     | `ConnectionDialog`                 | 无——`focus_handle()`（`:499`）取 `name_editor` 的句柄 | 先建容器句柄                                 |
+| `crates/keymap_editor/src/keymap_editor.rs:3207`                                      | `KeymapEditor`                     | 有——字段 `:435`，已 `.track_focus`（`:2032`）         | 直接接                                       |
+| `crates/recent_projects/src/disconnected_overlay.rs:207`                              | `DisconnectedOverlay`              | 有——字段 `:21`，已 `.track_focus`（`:200`）           | 直接接                                       |
+| `crates/recent_projects/src/remote_servers.rs:3480`                                   | `RemoteServerProjects`             | 有——字段 `:66`                                        | 直接接                                       |
+
+本阶段只补清单，不改这 7 处的焦点行为：接线等于替调用方决定「打开即聚焦、关闭即
+归还」，那是持有打开状态的视图的状态机。五个已有容器句柄的点位可以直接接，两个没有
+的点位必须先有容器句柄——它们现在的 `focus_handle()` 返回的是子编辑器的句柄，拿来
+当陷阱容器会让陷阱跟着当前编辑器漂移。
+
+## 吸收账本补阶段 1.1 {#phase-4-ledger}
+
+阶段 1.1 吸收了上游 `d06ebb7c03`，但它从来没进过决策账本：`2026-07-03` 报告的
+审阅止于 `bb48a42983`（2026-07-02），`2026-08-07` 报告的范围起于
+`7b030b5008`（2026-07-27），这个提交落在两段之间的空档里，两轮都没为它写过行。
+
+按 `2026-08-07` 报告里已有的 `7b030b5008` 修正先例，在该报告补一条
+`2026-12-08` 修正段与一行 `B`（本地提交 `3d7d6cb673`），然后重新生成账本：
+
+```sh
+./script/backfill-upstream-ledger
+./script/check-upstream-ledger
+```
+
+`upstream-ledger.tsv` 只多一行
+`d06ebb7c03	B	unknown	upstream-sync-2026-08-07.md`——`unknown` 是对的，该批次不在最近
+三个「有吸收」的报告窗口内。门禁输出：`upstream ledger check passed (1014 absorbed
+rows, 45 verified; 990 rejection rows)`。
+
+`8b1497db` 维持 `C`：弹簧动画要重开是单独的账本修订，不在本计划内。
+
+## 门禁欠账 {#phase-4-gate-debt}
+
+`cargo xtask check all` 第一次跑出四个失败，全部来自阶段 1.2 / 3 的拆分，与阶段 4 的
+docs 改动无关。按"修代码、不放松门禁"处理：
+
+| 门禁                | 报错                                                                                                     | 处理                                                                                                                             |
+| ------------------- | -------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------- |
+| `unsafe-safety`     | `gpui_macos/src/platform_support.rs` 5 处无 `// SAFETY:`，无基线行；`platform.rs` 基线 77 但实际 73      | 给 `platform_support.rs` 的 5 处补 `# Safety` / `// SAFETY:`，`platform.rs` 行 `77 → 73`                                         |
+| `unsafe-safety`     | `gpui_windows/src/events.rs` 49 vs 基线 48；`system_settings.rs` 3 vs 2                                  | 两处都是阶段 1.2 新写的 `unsafe`，补 `// SAFETY:`                                                                                |
+| `panicking-calls`   | `methods_paint.rs` 6 vs 基线 7；`methods_paint/glyph.rs` 1 处无理由                                      | 基线 `7 → 6`；把链式 `expect` 拆成两句并在句前写 `// reason:`（链式语句的注释走不到 second line，见 `reasons::statement_start`） |
+| `lint-suppressions` | `gpui/src/platform.rs` 16 vs 基线 17；`platform/accessibility.rs:84` 的 `#[expect(missing_docs)]` 无理由 | 给该 `#[expect]` 补 `reason = "..."`，`platform.rs` 行 `17 → 16`                                                                 |
+| `docs`              | 新 runbook 与改过的同步报告未过 Prettier                                                                 | `script/prettier --write`                                                                                                        |
+
+没有上调任何基线：三处都是拆分把代码搬走后的**下调**，`unsafe` 那两处是补注释而不是
+加额度。
+
+## 验证 {#phase-4-verify}
+
+| 命令                                                                         | 结果                                                                             |
+| ---------------------------------------------------------------------------- | -------------------------------------------------------------------------------- |
+| `cargo test -p gpui --lib motion`                                            | `PASS`——`3 passed`                                                               |
+| `cargo test -p gpui --lib`                                                   | `PASS`——`328 passed; 0 failed`                                                   |
+| `cargo test -p gpui --lib --features accessibility`                          | `PASS`——`340 passed; 0 failed; 1 ignored`                                        |
+| `cargo test -p ui`                                                           | `PASS`——`79 + 4 + 2 + 41 passed`                                                 |
+| `cargo test -p ui --features accessibility`                                  | `PASS`——`82 + 5 + 4 + 2 + 41 passed`                                             |
+| `cargo check -p gpui_windows --target x86_64-pc-windows-msvc`                | `PASS`——补完 `unsafe` 注释后仍真编译通过（`util` 有 1 条既有 warning）           |
+| `cargo check -p gpui_linux`                                                  | `PASS`                                                                           |
+| `cargo check -p gpui_macos`                                                  | `NOT RUN`——无 Apple 目标；`platform_support.rs` 的改动只是注释，但未经编译器核验 |
+| `cargo xtask check all`                                                      | `PASS`——`all 31 repository checks passed`                                        |
+| `cargo xtask clippy`                                                         | `PASS`                                                                           |
+| `script/prettier` / `pnpm dlx prettier@3.10.1 --check crates/gpui/docs/*.md` | `PASS`                                                                           |
+| `./script/check-upstream-ledger`                                             | `PASS`——`1014 absorbed rows, 45 verified; 990 rejection rows`                    |
+| `cargo perf-test -p gpui` / `cargo bench -p editor`                          | `NOT RUN`——见「度量」                                                            |
+
+`check all` 第一次是 `EXIT:1`，只有上述四处失败；修完后复跑 `EXIT:0`。两次日志都在
+`.tmp/gpui-kit-adoption/phase4/check-all.log`（覆盖写，现为通过版），失败明细抄在
+「门禁欠账」表里。
+
+## 回退 {#phase-4-rollback}
+
+- 文档与 runbook：删两个页面、还原 `accessibility.md` 的小节与 `SUMMARY.md` 一行。
+- 差异清单与清单表：只在本账本，随本文件回退。
+- 吸收账本：删掉 `2026-08-07` 报告里的修正段与那一行，然后重跑
+  `./script/backfill-upstream-ledger`；`check upstream-ledger` 会确认两边的账重新对齐。
+- 门禁欠账：`// SAFETY:` / `// reason:` / `reason = "..."` 都是注释，回退即还原那三行
+  基线数字，并把链式 `expect` 写回一行。
+
 ## Next actions {#next}
 
-1. 阶段 4（度量与移交）：把本轮 divergence 清单并进同步报告，补 macOS 的
-   runbook 结果，并列出 38 处 `Modal::new` 调用点里哪些该接句柄。
+本计划到此结束。剩余的真机项都在 runbook 里，等有对应主机的维护者执行：macOS /
+Windows / Web 的减弱动效走查，以及阶段 3 的两条键盘走查（真实窗口的 Tab 回路、
+`editor::Tab` 与陷阱的叠加）。要把 `Modal` 的 7 个调用点接上句柄，先按
+「其余 `Modal::new` 调用点的句柄清单」给两个缺句柄的组件补容器句柄。
 
 ## Suggested .rules additions {#rules}
 

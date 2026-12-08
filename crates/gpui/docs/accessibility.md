@@ -57,6 +57,13 @@ outlive the window, entity, or rendered node.
 If an action changes semantic state, notify or refresh the owning render path
 so that the next frame reports the new value, selection, expansion, or range.
 
+## Live regions
+
+A node that must be announced when its content changes — a toast, a status line,
+an alert — declares `aria_live` next to a name. See [Live regions](./live_regions.md)
+for the value, role and platform rules, including which adapters drop an unnamed
+live node.
+
 ## Text input
 
 Platform IME input remains owned by [`TextInputClient`] and its

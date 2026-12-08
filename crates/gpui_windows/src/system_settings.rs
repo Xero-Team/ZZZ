@@ -16,6 +16,8 @@ use windows::Win32::UI::WindowsAndMessaging::{
 /// silently turn every animation into a jump.
 pub(crate) fn client_area_animation_enabled() -> bool {
     let mut enabled = windows::core::BOOL::default();
+    // SAFETY: the query action writes one `BOOL` through `pvParam`, which points
+    // at a local that outlives the call, and `uiParam` is unused for it.
     let result = unsafe {
         SystemParametersInfoW(
             SPI_GETCLIENTAREAANIMATION,

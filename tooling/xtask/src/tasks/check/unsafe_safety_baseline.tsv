@@ -40,7 +40,7 @@ crates/gpui_macos/src/events.rs	9
 crates/gpui_macos/src/gpui_macos.rs	5
 crates/gpui_macos/src/keyboard.rs	1
 crates/gpui_macos/src/pasteboard.rs	20
-crates/gpui_macos/src/platform.rs	77
+crates/gpui_macos/src/platform.rs	73
 crates/gpui_macos/src/screen_capture.rs	11
 crates/gpui_macos/src/window_appearance.rs	1
 crates/gpui_macos/src/window.rs	147

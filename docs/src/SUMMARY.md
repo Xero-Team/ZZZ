@@ -220,6 +220,7 @@
     - [GPUI Kit Alignment Plan](./development/gui-framework-research/gpui-kit-adoption-plan.md)
     - [GPUI Kit Alignment Progress](./development/gui-framework-research/gpui-kit-adoption-progress.md)
     - [Native IME Validation Runbook](./development/gui-framework-research/ime-validation-runbook.md)
+    - [Reduced Motion Validation Runbook](./development/gui-framework-research/reduce-motion-validation-runbook.md)
     - [GPUI and Qt Base Gap Analysis](./development/gui-framework-research/qtbase-gap-report.md)
     - [GPUI Qt Base Gap Completion Plan](./development/gui-framework-research/qtbase-completion-plan.md)
     - [GPUI Qt Base Gap Completion Goal](./development/gui-framework-research/qtbase-completion-goal.md)

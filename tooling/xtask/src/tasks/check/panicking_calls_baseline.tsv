@@ -143,7 +143,7 @@ crates/gpui/src/text_system.rs	4
 crates/gpui/src/view.rs	5
 crates/gpui/src/window/methods.rs	3
 crates/gpui/src/window/methods_input.rs	1
-crates/gpui/src/window/methods_paint.rs	7
+crates/gpui/src/window/methods_paint.rs	6
 crates/gpui_apple/build.rs	14
 crates/gpui_apple/src/dispatcher.rs	1
 crates/gpui_ios/src/ios/application.rs	1
