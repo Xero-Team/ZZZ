@@ -779,6 +779,7 @@ impl MacWindowState {
     /// The view's `CADisplayLink` is created once when the window opens and is
     /// only paused or resumed afterwards, so a visible window never rebuilds it.
     fn start_display_link(&mut self) {
+        // SAFETY: `native_window` outlives the view, and `occlusionState` returns a bitfield.
         let occlusion_state: NSWindowOcclusionState =
             unsafe { msg_send![self.native_window, occlusionState] };
         if !occlusion_state.contains(NSWindowOcclusionState::Visible) {
@@ -2751,6 +2752,7 @@ extern "C-unwind" fn window_did_change_occlusion_state(
 ) {
     let window_state = unsafe { get_window_state(this) };
     let mut lock = window_state.lock();
+    // SAFETY: the lock pins the view, and `occlusionState` returns a bitfield.
     let occlusion_state: NSWindowOcclusionState =
         unsafe { msg_send![lock.native_window, occlusionState] };
     if occlusion_state.contains(NSWindowOcclusionState::Visible) {

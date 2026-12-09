@@ -5,7 +5,7 @@ pub(crate) use gpui_d3d::{Renderer as GraphicsRenderer, Session as GraphicsSessi
 pub(crate) use unavailable::{GraphicsRenderer, GraphicsSession};
 
 #[cfg(not(feature = "d3d11"))]
-#[allow(dead_code)]
+#[allow(dead_code, reason = "the headless platform never opens a window")]
 mod unavailable {
     use std::sync::Arc;
 

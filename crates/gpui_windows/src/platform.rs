@@ -298,7 +298,10 @@ impl WindowsPlatform {
         let platform_window: SafeHwnd = self.handle.into();
         let validation_number = self.inner.validation_number;
         let all_windows = Arc::downgrade(&self.raw_window_handles);
-        #[allow(unused_mut)]
+        #[allow(
+            unused_mut,
+            reason = "the monitor is a FnMut, which only needs `mut` at its call site"
+        )]
         let mut device_monitor = graphics.device_monitor(move |recovered| {
             // The UI thread must finish installing this borrowed snapshot before the
             // monitor resumes. Posting the pointer instead would outlive the borrow.
