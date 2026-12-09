@@ -537,9 +537,8 @@ async fn open_selection_in_editor_dumps_selected_text(cx: &mut TestAppContext) {
             terminal.select_all();
             terminal.sync(window, cx);
             terminal
-                .last_content
-                .selection_text
-                .clone()
+                .selection_text()
+                .map(str::to_owned)
                 .expect("select all should produce a selection")
         })
     });
@@ -561,6 +560,40 @@ async fn open_selection_in_editor_dumps_selected_text(cx: &mut TestAppContext) {
             expected
         );
     });
+}
+
+#[gpui::test]
+async fn selection_text_is_built_on_demand(cx: &mut TestAppContext) {
+    let (project, _workspace, window_handle) = init_test_with_window(cx).await;
+    let (_pane, terminal, _terminal_view) =
+        add_display_only_terminal(&project, window_handle, true, cx);
+    let mut cx = VisualTestContext::from_window(window_handle.into(), cx);
+
+    cx.update(|window, cx| {
+        terminal.update(cx, |terminal, cx| {
+            assert_eq!(terminal.selection_text(), None);
+            terminal.write_output(b"one two", cx);
+            terminal.sync(window, cx);
+            terminal.select_all();
+            terminal.sync(window, cx);
+            assert_eq!(
+                terminal.selection_text().map(str::trim_end),
+                Some("one two")
+            );
+            // Output that has not been synced yet does not invalidate the cached text.
+            terminal.write_output(b"\rone and more", cx);
+            assert_eq!(
+                terminal.selection_text().map(str::trim_end),
+                Some("one two")
+            );
+            terminal.sync(window, cx);
+            assert_eq!(
+                terminal.selection_text().map(str::trim_end),
+                Some("one and more")
+            );
+        })
+    });
+    cx.run_until_parked();
 }
 
 /// Creates a worktree with 1 file: /root.txt

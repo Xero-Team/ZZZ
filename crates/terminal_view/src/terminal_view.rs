@@ -910,7 +910,7 @@ impl TerminalView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let Some(content) = self.terminal.read(cx).last_content.selection_text.clone() else {
+        let Some(content) = self.terminal.read(cx).selection_text().map(str::to_owned) else {
             return;
         };
         self.open_text_in_editor(content, window, cx);
@@ -1524,9 +1524,7 @@ impl Render for TerminalView {
                             || this
                                 .terminal
                                 .read(cx)
-                                .last_content
-                                .selection_text
-                                .as_ref()
+                                .selection_text()
                                 .is_some_and(|text| !text.is_empty());
                         this.deploy_context_menu(event.position, has_selection, window, cx);
                         cx.notify();
@@ -2154,10 +2152,9 @@ impl SearchableItem for TerminalView {
     ) -> String {
         self.terminal()
             .read(cx)
-            .last_content
-            .selection_text
-            .clone()
+            .selection_text()
             .unwrap_or_default()
+            .to_owned()
     }
 
     /// Focus match at given index into the Vec of matches

@@ -57,6 +57,7 @@ use util::{ResultExt as _, paths::PathStyle, truncate_and_trailoff};
 use std::os::unix::process::ExitStatusExt;
 use std::{
     borrow::Cow,
+    cell::OnceCell,
     cmp::{self, min},
     fmt::Display,
     ops::{Deref, RangeInclusive},
@@ -863,7 +864,7 @@ pub struct TerminalContent {
     pub cells: Vec<IndexedCell>,
     pub mode: TermMode,
     pub display_offset: usize,
-    pub selection_text: Option<String>,
+    selection_text: OnceCell<Option<String>>,
     pub selection: Option<SelectionRange>,
     pub cursor: RenderableCursor,
     pub cursor_char: char,
@@ -1365,6 +1366,15 @@ impl Terminal {
 
     pub fn last_content(&self) -> &TerminalContent {
         &self.last_content
+    }
+
+    /// The selected text as of the first call after the latest sync, which locks the terminal.
+    /// Sync doesn't build it, since copying a large selection on every frame is slow.
+    pub fn selection_text(&self) -> Option<&str> {
+        self.last_content
+            .selection_text
+            .get_or_init(|| self.term.lock_unfair().selection_to_string())
+            .as_deref()
     }
 
     pub fn set_cursor_shape(&mut self, cursor_shape: CursorShape) {
@@ -1875,12 +1885,6 @@ impl Terminal {
             cell: ic.cell.clone(),
         }));
 
-        let selection_text = if content.selection.is_some() {
-            term.selection_to_string()
-        } else {
-            None
-        };
-
         let bottom_line = term.screen_lines() as i32 - 1 - content.display_offset as i32;
         let bottom_row_occupied = content.cursor.point.line.0 >= bottom_line
             || cells
@@ -1893,7 +1897,7 @@ impl Terminal {
             cells,
             mode: content.mode,
             display_offset: content.display_offset,
-            selection_text,
+            selection_text: Default::default(),
             selection: content.selection,
             cursor: content.cursor,
             cursor_char: term.grid()[content.cursor.point].c,
