@@ -426,6 +426,9 @@ impl Client {
                     }),
                 );
             });
+        // The handler is removed here rather than in each branch below, so a
+        // response that arrives after cancellation or a timeout is dropped
+        // instead of being delivered to a receiver that is already gone.
         let _remove_response_handler = util::defer({
             let response_handlers = self.response_handlers.clone();
             let request_id = request_id.clone();
@@ -487,9 +490,6 @@ impl Client {
                 }
             }
             _ = cancel_fut => {
-                if let Some(handlers) = self.response_handlers.lock().as_mut() {
-                    handlers.remove(&RequestId::Int(id));
-                }
                 self.notify(
                     Cancelled::METHOD,
                     ClientNotification::Cancelled(CancelledParams {
