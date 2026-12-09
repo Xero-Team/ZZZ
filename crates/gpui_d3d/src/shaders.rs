@@ -43,13 +43,6 @@ impl ShaderModel {
             ShaderModel::Sm51 => "5_1",
         }
     }
-
-    fn const_suffix(self) -> &'static str {
-        match self {
-            ShaderModel::Sm41 => "",
-            ShaderModel::Sm51 => "_SM51",
-        }
-    }
 }
 
 pub(crate) struct RawShaderBytes<'t> {
@@ -77,6 +70,9 @@ impl<'t> RawShaderBytes<'t> {
         #[cfg(debug_assertions)]
         {
             let blob = build_shader_blob(module, target, model)?;
+            // SAFETY: `blob` is an `ID3DBlob` owned by `self` for the lifetime
+            // of the returned slice, and it exposes `GetBufferSize` readable
+            // bytes at the pointer it reports.
             let inner = unsafe {
                 std::slice::from_raw_parts(
                     blob.GetBufferPointer() as *const u8,
@@ -186,6 +182,10 @@ fn build_shader_blob(
     target: ShaderTarget,
     model: ShaderModel,
 ) -> Result<ID3DBlob> {
+    // SAFETY: every pointer handed to `D3DCompileFromFile` below points at a
+    // NUL-terminated buffer owned by this function for the duration of the
+    // call, and the standard include handler is the sentinel D3D defines for
+    // "use the default" rather than a real vtable.
     unsafe {
         use windows::Win32::Graphics::{
             Direct3D::ID3DInclude, Hlsl::D3D_COMPILE_STANDARD_FILE_INCLUDE,
