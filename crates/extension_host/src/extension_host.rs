@@ -37,8 +37,8 @@ use gpui::{
 };
 use http_client::{AsyncBody, HttpClient, HttpClientWithUrl};
 use language::{
-    LanguageConfig, LanguageMatcher, LanguageName, LanguageQueries, LoadedLanguage,
-    QUERY_FILENAME_PREFIXES, Rope,
+    LanguageConfig, LanguageMatcher, LanguageName, LanguageQueries, LoadedLanguage, QueryFile,
+    QueryFileContents, Rope,
 };
 use node_runtime::NodeRuntime;
 use project::ContextProviderWithTasks;
@@ -1927,33 +1927,25 @@ impl ExtensionStore {
 }
 
 fn load_plugin_queries(root_path: &Path) -> LanguageQueries {
-    let mut result = LanguageQueries::default();
+    let mut files: Vec<QueryFileContents> = Vec::new();
     if let Some(entries) = std::fs::read_dir(root_path).log_err() {
         for entry in entries {
             let Some(entry) = entry.log_err() else {
                 continue;
             };
             let path = entry.path();
-            if let Some(remainder) = path.strip_prefix(root_path).ok().and_then(|p| p.to_str()) {
-                if !std::path::Path::new(remainder)
-                    .extension()
-                    .is_some_and(|ext| ext.eq_ignore_ascii_case("scm"))
-                {
-                    continue;
-                }
-                for (name, query) in QUERY_FILENAME_PREFIXES {
-                    if remainder.starts_with(name) {
-                        if let Some(contents) = std::fs::read_to_string(&path).log_err() {
-                            match query(&mut result) {
-                                None => *query(&mut result) = Some(contents.into()),
-                                Some(r) => r.to_mut().push_str(contents.as_ref()),
-                            }
-                        }
-                        break;
-                    }
-                }
-            }
+            let Some(query_file) = path
+                .file_name()
+                .and_then(|file_name| file_name.to_str())
+                .and_then(|file_name| file_name.parse::<QueryFile>().ok())
+            else {
+                continue;
+            };
+            let Some(contents) = std::fs::read_to_string(&path).log_err() else {
+                continue;
+            };
+            files.push(QueryFileContents::new(query_file, contents.into()));
         }
     }
-    result
+    LanguageQueries::from_files(files)
 }

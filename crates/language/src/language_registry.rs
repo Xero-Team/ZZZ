@@ -6,8 +6,8 @@ use crate::{
 use anyhow::{Context as _, Result, anyhow};
 use collections::{FxHashMap, HashMap, HashSet, hash_map};
 pub use language_core::{
-    BinaryStatus, LanguageName, LanguageQueries, LanguageServerStatusUpdate,
-    QUERY_FILENAME_PREFIXES, ServerHealth,
+    BinaryStatus, LanguageName, LanguageQueries, LanguageServerStatusUpdate, QueryFile,
+    QueryFileContents, QueryFiles, ServerHealth,
 };
 use settings::{AllLanguageSettingsContent, LanguageSettingsContent};
 

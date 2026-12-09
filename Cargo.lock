@@ -8804,6 +8804,7 @@ name = "language_core"
 version = "0.1.0"
 dependencies = [
  "anyhow",
+ "bitflags 2.13.2",
  "collections",
  "gpui_shared_string",
  "log",
@@ -8813,6 +8814,7 @@ dependencies = [
  "schemars 1.2.3",
  "serde",
  "serde_json",
+ "strum 0.28.0",
  "toml 1.2.3+spec-1.1.0",
  "tree-sitter",
  "util",
