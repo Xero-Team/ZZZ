@@ -1,3 +1,5 @@
+mod display_link;
+
 use crate::capabilities::{macos_capabilities, macos_window_controls};
 use crate::{
     BoolExt, DisplayLinkFrames, MacDisplay, NSRange, NSStringExt,
@@ -26,6 +28,7 @@ use core_foundation_sys::base::CFEqual;
 use core_foundation_sys::number::{CFBooleanGetValue, CFBooleanRef};
 use core_graphics::display::CGDirectDisplayID;
 use ctor::ctor;
+use display_link::rebuild_view_display_link;
 use futures::channel::oneshot;
 use objc2::{
     class, msg_send,
@@ -773,30 +776,6 @@ impl MacWindowState {
             buttons.close.updateTrackingAreas();
             buttons.minimize.updateTrackingAreas();
             buttons.zoom.updateTrackingAreas();
-        }
-    }
-
-    /// The view's `CADisplayLink` is created once when the window opens and is
-    /// only paused or resumed afterwards, so a visible window never rebuilds it.
-    fn start_display_link(&mut self) {
-        // SAFETY: `native_window` outlives the view, and `occlusionState` returns a bitfield.
-        let occlusion_state: NSWindowOcclusionState =
-            unsafe { msg_send![self.native_window, occlusionState] };
-        if !occlusion_state.contains(NSWindowOcclusionState::Visible) {
-            self.stop_display_link();
-            return;
-        }
-        match &self.frame_source {
-            Some(frames) => frames.resume(),
-            // Before macOS 14 the window draws on demand instead of following
-            // the display.
-            None => log::info!("CADisplayLink is unavailable; frames are drawn on demand"),
-        }
-    }
-
-    fn stop_display_link(&mut self) {
-        if let Some(frames) = &self.frame_source {
-            frames.stop();
         }
     }
 
@@ -2792,27 +2771,6 @@ extern "C-unwind" fn window_did_change_occlusion_state(
     } else {
         lock.stop_display_link();
     }
-}
-
-/// Replaces the view's `CADisplayLink` when its window becomes visible.
-///
-/// Works around a macOS bug: when a display wakes or reconnects and keeps its
-/// `CGDirectDisplayID`, AppKit's view display link can stay bound to the display
-/// object macOS discarded, so it reports itself unpaused but never fires again.
-/// AppKit only rebinds the link when the window's display ID changes, which is
-/// why moving the window to another display revived it. macOS occludes windows
-/// while their display sleeps or reconnects and marks them visible once it is
-/// ready, so a link created then binds to the live display.
-fn rebuild_view_display_link(frames: &DisplayLinkFrames, native_view: NonNull<NSView>) {
-    frames.rebuild(|target, selector| {
-        // The window is visible, so its `GPUIView` is alive, and `DisplayLink`
-        // supplies a target implementing `selector`.
-        unsafe {
-            native_view
-                .as_ref()
-                .displayLinkWithTarget_selector(target, selector)
-        }
-    });
 }
 
 extern "C-unwind" fn window_did_resize(this: &AnyObject, _: Sel, _: *mut AnyObject) {

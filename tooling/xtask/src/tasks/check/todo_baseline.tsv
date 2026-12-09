@@ -118,7 +118,7 @@ crates/sidebar/src/thread_switcher.rs	1
 crates/task/src/debug_format.rs	1
 crates/task/src/vscode_debug_format.rs	1
 crates/tasks_ui/src/modal.rs	2
-crates/terminal/src/terminal.rs	3
+crates/terminal/src/terminal.rs	2
 crates/terminal/src/terminal_settings.rs	1
 crates/terminal_view/src/terminal_view.rs	2
 crates/text/src/text.rs	1
