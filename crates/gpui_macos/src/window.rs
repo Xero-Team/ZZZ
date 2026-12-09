@@ -2683,8 +2683,13 @@ extern "C-unwind" fn handle_view_event(this: &AnyObject, _: Sel, native_event: *
         match &event {
             PlatformInput::MouseDown(_) => {
                 drop(lock);
+                // SAFETY: `this` is the `GPUIView` AppKit handed to this handler, so it
+                // responds to `inputContext`; the result is an autoreleased context
+                // pointer, checked for null before every use below.
                 let input_context: *mut AnyObject = unsafe { msg_send![this, inputContext] };
                 if !input_context.is_null() {
+                    // SAFETY: the context is non-null and belongs to the view's window,
+                    // and `handleEvent:` takes the `NSEvent` AppKit passed to this handler.
                     let handled_by_input_method: Bool =
                         unsafe { msg_send![input_context, handleEvent: native_event] };
                     // Input methods keep composing through clicks they don't consume, so the next
@@ -2698,6 +2703,8 @@ extern "C-unwind" fn handle_view_event(this: &AnyObject, _: Sel, native_event: *
                         })
                         .unwrap_or(false)
                     {
+                        // SAFETY: the context is the non-null input context above, and
+                        // `discardMarkedText` takes no argument and returns nothing.
                         unsafe {
                             let _: () = msg_send![input_context, discardMarkedText];
                         }
