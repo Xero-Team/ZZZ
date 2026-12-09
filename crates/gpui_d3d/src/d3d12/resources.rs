@@ -32,11 +32,7 @@ use windows::Win32::{
 };
 use windows::core::Interface as _;
 
-use super::{
-    device::{DirectX12Devices, transition_barrier},
-    pipelines::PATH_TEXTURE_SLOT,
-    views,
-};
+use super::device::{DirectX12Devices, transition_barrier};
 use crate::descriptors::DescriptorHeap;
 
 /// The format of the swap chain and of the path intermediates.
@@ -104,6 +100,10 @@ impl TrackedResource {
 
 pub(crate) struct DirectX12Resources {
     swap_chain: IDXGISwapChain1,
+    /// The same swap chain through the interface that reports the current
+    /// buffer index, taken once at creation because that is the only place a
+    /// failed cast can be reported.
+    swap_chain3: IDXGISwapChain3,
     render_targets: Vec<TrackedResource>,
     render_target_views: DescriptorHeap,
     path_target: TrackedResource,
@@ -123,6 +123,9 @@ impl DirectX12Resources {
     ) -> Result<Self> {
         let swap_chain =
             create_swap_chain(devices, hwnd, width, height, disable_direct_composition)?;
+        let swap_chain3: IDXGISwapChain3 = swap_chain
+            .cast()
+            .context("Casting the swap chain to IDXGISwapChain3")?;
         // The back buffers plus the multisampled path target all need a render
         // target view, so the heap holds one slot more than the swap chain has
         // buffers.
@@ -148,6 +151,7 @@ impl DirectX12Resources {
 
         Ok(Self {
             swap_chain,
+            swap_chain3,
             render_targets,
             render_target_views,
             path_target,
@@ -177,15 +181,9 @@ impl DirectX12Resources {
     /// but a flip-model swap chain rotates its buffers, so a Direct3D 12 frame
     /// has to ask which one it owns.
     pub(crate) fn back_buffer_index(&self) -> usize {
-        // The index accessor arrived with the first interface that implemented
-        // flip-model presentation, so it is reached through that one.
-        let swap_chain: IDXGISwapChain3 = self
-            .swap_chain
-            .cast()
-            .expect("a flip-model swap chain supports IDXGISwapChain3");
         // SAFETY: `GetCurrentBackBufferIndex` only reads the swap chain's
         // current position.
-        unsafe { swap_chain.GetCurrentBackBufferIndex() as usize }
+        unsafe { self.swap_chain3.GetCurrentBackBufferIndex() as usize }
     }
 
     pub(crate) fn render_target(&mut self, index: usize) -> Option<&mut TrackedResource> {
@@ -217,19 +215,6 @@ impl DirectX12Resources {
     /// The multisampled path target the rasterization pass draws into.
     pub(crate) fn path_target_msaa_resource(&self) -> &ID3D12Resource {
         self.path_target_msaa.resource()
-    }
-
-    /// Writes the descriptor the path sprite shader samples.
-    ///
-    /// The shader-visible heap outlives the target it describes, so the entry is
-    /// rewritten whenever the resolve target is recreated rather than once.
-    pub(crate) fn write_path_target_view(&self, device: &ID3D12Device, heap: &DescriptorHeap) {
-        views::create_texture_view(
-            device,
-            self.path_target.resource(),
-            RENDER_TARGET_FORMAT,
-            heap.cpu(PATH_TEXTURE_SLOT),
-        );
     }
 
     /// Replaces the back buffers and the path intermediates after a resize.

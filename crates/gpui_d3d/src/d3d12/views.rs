@@ -1,8 +1,8 @@
-//! The shader-resource views both Direct3D 12 modules write.
+//! The shader-resource views the Direct3D 12 renderer writes.
 //!
-//! The renderer and the atlas each own resources the other never sees, but the
-//! descriptors that describe them are identical shapes, and the slot a
-//! descriptor lands in always belongs to the renderer's shader-visible heap.
+//! The renderer describes two shapes of resource — a 2D texture and a slice of
+//! the structured upload buffer — and every descriptor it creates goes into a
+//! slot of the shader-visible heap bound for the frame being recorded.
 
 use windows::Win32::Graphics::{
     Direct3D12::{

@@ -8,6 +8,7 @@
 pub(crate) mod atlas;
 pub(crate) mod device;
 pub(crate) mod frame;
+pub(crate) mod frame_context;
 pub(crate) mod pipelines;
 #[cfg(any(test, feature = "test-support"))]
 pub(crate) mod readback;

@@ -38,24 +38,6 @@ use crate::shaders::{RawShaderBytes, ShaderModule, ShaderTarget};
 
 use super::resources::{PATH_MULTISAMPLE_COUNT, RENDER_TARGET_FORMAT};
 
-/// The descriptor table slot holding the path rasterization resolve target.
-pub(crate) const PATH_TEXTURE_SLOT: u32 = 0;
-
-/// The descriptor table slot an atlas tile texture is written into per draw.
-pub(crate) const ATLAS_TEXTURE_SLOT: u32 = 1;
-
-/// The first descriptor table slot handed to a batch's instance buffer.
-///
-/// Each pipeline gets its own slot so a draw can set both tables without
-/// rewriting the one the previous draw used.
-pub(crate) const INSTANCE_SLOT_BASE: u32 = 2;
-
-/// The number of pipelines, and therefore of instance buffer slots.
-pub(crate) const PIPELINE_COUNT: u32 = 8;
-
-/// The number of descriptors the renderer's shader-visible heap holds.
-pub(crate) const DESCRIPTOR_SLOT_COUNT: u32 = INSTANCE_SLOT_BASE + PIPELINE_COUNT;
-
 /// The root parameter index of the `b0` constant buffer view.
 pub(crate) const GLOBAL_PARAMS_PARAMETER: u32 = 0;
 
@@ -116,7 +98,6 @@ impl DirectX12Pipelines {
                 ShaderModule::Shadow,
                 BlendMode::Alpha,
                 1,
-                INSTANCE_SLOT_BASE,
             )?,
             quad: PipelineState::new(
                 device,
@@ -125,7 +106,6 @@ impl DirectX12Pipelines {
                 ShaderModule::Quad,
                 BlendMode::Alpha,
                 1,
-                INSTANCE_SLOT_BASE + 1,
             )?,
             path_rasterization: PipelineState::new(
                 device,
@@ -134,7 +114,6 @@ impl DirectX12Pipelines {
                 ShaderModule::PathRasterization,
                 BlendMode::PathRasterization,
                 1,
-                INSTANCE_SLOT_BASE + 2,
             )?,
             path_sprite: PipelineState::new(
                 device,
@@ -143,7 +122,6 @@ impl DirectX12Pipelines {
                 ShaderModule::PathSprite,
                 BlendMode::PathSprite,
                 1,
-                INSTANCE_SLOT_BASE + 3,
             )?,
             underline: PipelineState::new(
                 device,
@@ -152,7 +130,6 @@ impl DirectX12Pipelines {
                 ShaderModule::Underline,
                 BlendMode::Alpha,
                 1,
-                INSTANCE_SLOT_BASE + 4,
             )?,
             monochrome_sprites: PipelineState::new(
                 device,
@@ -161,7 +138,6 @@ impl DirectX12Pipelines {
                 ShaderModule::MonochromeSprite,
                 BlendMode::Alpha,
                 1,
-                INSTANCE_SLOT_BASE + 5,
             )?,
             subpixel_sprites: PipelineState::new(
                 device,
@@ -173,7 +149,6 @@ impl DirectX12Pipelines {
                 // shader writes `SV_Target1` as the second blend input, so only
                 // one render target is bound, exactly as the D3D11 backend does.
                 1,
-                INSTANCE_SLOT_BASE + 6,
             )?,
             polychrome_sprites: PipelineState::new(
                 device,
@@ -182,7 +157,6 @@ impl DirectX12Pipelines {
                 ShaderModule::PolychromeSprite,
                 BlendMode::Alpha,
                 1,
-                INSTANCE_SLOT_BASE + 7,
             )?,
             root_signature,
         })
@@ -227,11 +201,10 @@ impl DirectX12Pipelines {
     }
 }
 
-/// A pipeline state paired with the descriptor slot and stride of its batch.
+/// A pipeline state paired with the stride of its batch.
 pub(crate) struct PipelineState<T> {
     label: &'static str,
     pipeline_state: ID3D12PipelineState,
-    slot: u32,
     stride: u32,
     _marker: PhantomData<fn() -> T>,
 }
@@ -244,7 +217,6 @@ impl<T> PipelineState<T> {
         module: ShaderModule,
         blend: BlendMode,
         render_target_count: u32,
-        slot: u32,
     ) -> Result<Self> {
         let vertex = RawShaderBytes::new_sm51(module, ShaderTarget::Vertex)
             .with_context(|| format!("Compiling the {label} vertex shader"))?;
@@ -263,7 +235,6 @@ impl<T> PipelineState<T> {
         Ok(Self {
             label,
             pipeline_state,
-            slot,
             stride: std::mem::size_of::<T>() as u32,
             _marker: PhantomData,
         })
@@ -275,11 +246,6 @@ impl<T> PipelineState<T> {
 
     pub(crate) fn pipeline_state(&self) -> &ID3D12PipelineState {
         &self.pipeline_state
-    }
-
-    /// The descriptor slot the instance buffer view is written into.
-    pub(crate) fn slot(&self) -> u32 {
-        self.slot
     }
 
     /// The number of bytes one instance occupies in the structured buffer.

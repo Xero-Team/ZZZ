@@ -180,7 +180,7 @@ impl DirectX12AtlasTextures {
         }
 
         if !self.commands.open {
-            self.commands.begin(&self.devices.device)?;
+            self.commands.begin()?;
         }
         let texture = self
             .textures
@@ -323,8 +323,7 @@ impl CopyCommands {
     }
 
     /// Reopens the list; the caller has waited for the previous submission.
-    fn begin(&mut self, device: &ID3D12Device) -> Result<()> {
-        let _ = device;
+    fn begin(&mut self) -> Result<()> {
         // SAFETY: `flush` waits for the submission that used this allocator
         // before the list is opened again, so nothing still reads it.
         unsafe { self.allocator.Reset() }.context("Resetting the atlas command allocator")?;
