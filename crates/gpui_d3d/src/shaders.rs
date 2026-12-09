@@ -6,7 +6,7 @@
 //! startup instead, so a shader edit is visible without touching the build
 //! script's output.
 
-use anyhow::Result;
+use anyhow::{Context as _, Result};
 
 #[derive(Copy, Clone, Debug, Eq, PartialEq)]
 pub(crate) enum ShaderModule {
@@ -64,7 +64,6 @@ impl<'t> RawShaderBytes<'t> {
     fn for_model(module: ShaderModule, target: ShaderTarget, model: ShaderModel) -> Result<Self> {
         #[cfg(not(debug_assertions))]
         {
-            let _ = model;
             Ok(Self::from_bytes(module, target, model))
         }
         #[cfg(debug_assertions)]
@@ -228,7 +227,11 @@ fn build_shader_blob(
             &std::mem::transmute::<usize, ID3DInclude>(D3D_COMPILE_STANDARD_FILE_INCLUDE as usize);
 
         let ret = D3DCompileFromFile(
-            &HSTRING::from(shader_path.to_str().expect("path should be valid UTF-8")),
+            &HSTRING::from(
+                shader_path
+                    .to_str()
+                    .context("the shader path is not valid UTF-8")?,
+            ),
             None,
             include_handler,
             entry_point,
@@ -248,7 +251,7 @@ fn build_shader_blob(
             log::error!("Shader compile error: {}", error_string);
             return Err(anyhow::anyhow!("Compile error: {}", error_string));
         }
-        Ok(compile_blob.expect("value should be present"))
+        compile_blob.ok_or_else(|| anyhow::anyhow!("D3DCompileFromFile returned no shader blob"))
     }
 }
 
