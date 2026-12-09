@@ -222,6 +222,19 @@ mod tests {
             "highlights_extra.scm".parse::<QueryFile>(),
             Err(strum::ParseError::VariantNotFound)
         );
+        // A variant that reaches `from_files` but not `pending` would load and
+        // then never compile, which only shows up as a language silently losing
+        // its highlights.
+        let pending = queries.pending();
+        assert_eq!(pending.len(), QueryFile::iter().count());
+        for query_file in QueryFile::iter() {
+            assert!(
+                pending
+                    .iter()
+                    .any(|pending| pending.query_file == query_file),
+                "{query_file:?} loads but would never compile"
+            );
+        }
     }
 
     #[test]
