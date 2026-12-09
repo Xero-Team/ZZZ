@@ -24,7 +24,9 @@ use windows::{
 };
 use windows_numerics::Vector2;
 
-use crate::*;
+use crate::d3d11::directx_devices::{DirectXDevices, try_to_recover_from_device_lost};
+use crate::d3d11::directx_renderer::shader_resources;
+use crate::{FontRenderingParams, system_font_rendering_params};
 use gpui::*;
 
 #[derive(Debug)]
@@ -36,7 +38,7 @@ struct FontInfo {
     font_collection: IDWriteFontCollection1,
 }
 
-pub(crate) struct DirectWriteTextSystem {
+pub struct DirectWriteTextSystem {
     components: DirectWriteComponents,
     state: RwLock<DirectWriteState>,
 }
@@ -1464,18 +1466,18 @@ impl DirectWriteState {
         unsafe { device_context.PSSetSamplers(0, Some(std::slice::from_ref(&gpu_state.sampler))) };
         unsafe { device_context.OMSetBlendState(&gpu_state.blend_state, None, 0xffffffff) };
 
-        let crate::FontInfo {
+        let FontRenderingParams {
             gamma_ratios,
             grayscale_enhanced_contrast,
             ..
-        } = DirectXRenderer::get_font_info();
+        } = system_font_rendering_params();
 
         for layer in glyph_layers {
             let params = GlyphLayerTextureParams {
                 run_color: layer.run_color,
                 bounds: layer.bounds,
-                gamma_ratios: *gamma_ratios,
-                grayscale_enhanced_contrast: *grayscale_enhanced_contrast,
+                gamma_ratios,
+                grayscale_enhanced_contrast,
                 _pad: [0f32; 3],
             };
             unsafe {
@@ -2499,8 +2501,8 @@ mod tests {
         DirectWriteState, DirectWriteTextSystem, GPUState, GlyphLayerTexture,
         premultiplied_bgra_to_straight_bgra,
     };
+    use crate::d3d11::directx_devices::DirectXDevices;
     use crate::direct_write::ClusterAnalyzer;
-    use crate::directx_devices::DirectXDevices;
     use anyhow::{Context as _, Result};
     use gpui::{
         DevicePixels, Font, FontWeight, GlyphRasterFormat, PlatformTextSystem, RasterizedGlyph,

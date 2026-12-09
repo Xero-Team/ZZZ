@@ -6418,6 +6418,25 @@ dependencies = [
 ]
 
 [[package]]
+name = "gpui_d3d"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "collections",
+ "gpui",
+ "image",
+ "itertools 0.15.0",
+ "log",
+ "parking_lot 0.13.0",
+ "smallvec",
+ "util",
+ "windows 0.101.0",
+ "windows-core 0.101.0",
+ "windows-numerics 0.101.0",
+ "windows-registry 0.101.0",
+]
+
+[[package]]
 name = "gpui_ios"
 version = "0.1.0"
 dependencies = [
@@ -6638,6 +6657,7 @@ dependencies = [
  "collections",
  "futures",
  "gpui",
+ "gpui_d3d",
  "image",
  "itertools 0.15.0",
  "log",
