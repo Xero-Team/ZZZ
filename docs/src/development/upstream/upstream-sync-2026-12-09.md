@@ -20,11 +20,11 @@ description: Selective Zed upstream sync, twenty commits after 2ef6b6b415.
   2026-12-09T07:58Z
 - Remaining after this batch: 46, from `58980fdf5e` through `c6e642ca02`
 
-Four commits are clean cherry-picks, six needed a hand port (five from this
-batch plus the `582e6a5789` query model it depends on), and the other eleven
-are rejected: five rewrite a crate or API this tree does not carry
+Four commits are clean cherry-picks, seven needed a hand port (six from this
+batch plus the `582e6a5789` query model it depends on), and the other ten are
+rejected: three rewrite a crate or API this tree does not carry
 (`crates/sandbox`, `crates/agent_ui/src/inline_assistant.rs`,
-`tooling/xtask/src/tasks/gpui/`, `crates/gpui_d3d11`), two are dead on arrival
+`tooling/xtask/src/tasks/gpui/`), two are dead on arrival
 against the local code (`gpui_windows` has no `set_app_id`, `crates/rpc` has no
 `rsa`), three cannot be isolated from a local rewrite (`crates/zed`'s resource
 manager, async window creation across 80 files, the GPUI image asset
@@ -61,7 +61,7 @@ both touch files that diverged locally.
 | 0b8d056a5f | B     | 155616050c   | Rebuilds the macOS view display link when a window becomes visible. Payload below.                                                                                                                   |
 | 36c5ebed81 | A     | a29680edf1   | Clean cherry-pick that skips fragments before the range in ranged edit queries.                                                                                                                      |
 | 56c528cfb6 | A     | c8989c03e0   | Clean cherry-pick that lists tasks once per buffer and language.                                                                                                                                     |
-| 9ad6cc90cd | C     | --           | Extracts the D3D11 renderer into `crates/gpui_d3d11`, a Windows-only crate that is absent here.                                                                                                      |
+| 9ad6cc90cd | B     | 1051fe7f4d   | Moves the D3D11 renderer into `crates/gpui_d3d11`, which then gains a Direct3D 12 backend. Payload below.                                                                                            |
 | 1cb7fa6780 | B     | 3e6d0bc9da   | Opens terminal output or the current selection in an editor. Payload below.                                                                                                                          |
 
 ## Applied Work
@@ -100,6 +100,25 @@ both touch files that diverged locally.
   f6b2faf8e9 (`crates/language_core/src/{grammar,queries,language_core}.rs`,
   `crates/language/src/{language,language_registry}.rs`,
   `crates/editor/src/editor_tests.rs`)
+- `1051fe7f4d` — sync: move the Windows D3D11 renderer into its own crate from
+  9ad6cc90cd (`crates/gpui_d3d11/src/`, `crates/gpui_windows/src/{graphics,platform,window}.rs`,
+  `crates/gpui_windows/Cargo.toml`, `crates/gpui_platform/Cargo.toml`,
+  `Cargo.toml`)
+- `f2b22acbf6` — sync: share the Direct3D shader plumbing between backends
+  (`crates/gpui_d3d11/build.rs`, `src/{shaders.rs,device_lost.rs}`,
+  `src/d3d11/directx_renderer.rs`)
+- `5c7f838c1a` — sync: share the DirectX pieces both Windows backends need
+  (`crates/gpui_d3d11/src/{composition,dxgi,instances}.rs`,
+  `src/d3d11/{directx_devices,directx_renderer}.rs`,
+  `tooling/xtask/src/tasks/check/unsafe_crates.tsv`)
+- `468f4826f1` — sync: add a Direct3D 12 backend behind a runtime switch
+  (`crates/gpui_d3d11/src/{gpui_d3d11.rs,descriptors.rs,d3d12.rs}`,
+  `src/d3d12/*`, `tooling/xtask/src/tasks/check/unsafe_safety_baseline.tsv`)
+- `91eee22deb` — sync: document the unsafe blocks the Direct3D 12 backend adds
+  (`crates/gpui_d3d11/src/d3d12/*`, `src/{descriptors,dxgi}.rs`)
+- `ed985c5ac3` — chore: state the invariants behind the remaining gate
+  suppressions (`crates/gpui_macos/src/window.rs`,
+  `crates/gpui_windows/src/{graphics,platform}.rs`)
 - `bb11eb7a8c` — chore: split the sources the sync pushed past their file-size
   ceilings (`crates/editor/src/{runnables,runnables_tests}.rs`,
   `crates/gpui_macos/src/{window,window_tests}.rs`,
@@ -110,7 +129,10 @@ both touch files that diverged locally.
 
 The four A commits keep their upstream patch intact. Each B carries its
 `Upstream:` trailer with the full upstream SHA and a `Retained`/`Omitted`
-paragraph.
+paragraph. `1051fe7f4d` carries the trailer for `9ad6cc90cd`; the commits that
+follow it inside the new crate — the shared shader plumbing, the shared DirectX
+pieces, and the Direct3D 12 backend — are the local extension that trailer's
+`Retained` paragraph describes, and they carry no upstream SHA of their own.
 
 `bb11eb7a8c` is the size gate, not a port. Six tracked files crossed their
 recorded ceiling in `file_size_baseline.tsv` while the batch landed, and
@@ -281,6 +303,44 @@ Omitted: nothing. The occlusion handler is adapted to this tree's optional
 `Rc<DisplayLinkFrames>` frame source and its `native_window` accessor instead
 of the upstream `FrameSource` enum.
 
+### 9ad6cc90cd — the Windows renderer in its own crate (B)
+
+Upstream moves the Direct3D 11 renderer, its atlas, its device factory, the
+HLSL sources, the fxc build script, and the DirectWrite text system out of
+`crates/gpui_windows` into `crates/gpui_d3d11`, and splits the platform's
+`DirectXRenderer` into a `Session` that owns the device set and the text system
+and a per-window `Renderer`. The split is ported: `Session` creates the devices
+and the text system, hands each window a `Renderer`, reports whether a window
+needs a DirectComposition target, and keeps device-lost detection on the frame
+thread, so `gpui_windows` only talks to `graphics` and no longer holds a single
+D3D object. The `d3d11` feature gates the dependency, and a build without it
+gets a `graphics` module whose types are uninhabited, which fails at platform
+creation rather than at link time.
+
+Retained: the crate boundary and the session/renderer split, including the
+clone-and-compare session snapshot device recovery installs, and
+`GPUI_DISABLE_DIRECT_COMPOSITION` read by the crate that owns presentation.
+The shader build is shared instead of duplicated: `build.rs` compiles each
+module twice, Shader Model 4.1 for Direct3D 11 and 5.1 for Direct3D 12, and
+`src/shaders.rs` hands the corresponding bytes to whichever renderer asks.
+
+Omitted: upstream's `Renderer::new` and `handle_device_lost` signatures, which
+changed because the local renderer keeps the MSAA path pipelines
+(`path_rasterization_pipeline`, `path_sprite_pipeline`) instead of upstream's
+`PathTile` path targets, and the local DirectWrite, which keeps rasterizing
+color glyph layers on the GPU through `color_text_raster.hlsl` rather than
+upstream's CPU `IDWriteGlyphAlphaTexture`. The build script stays the local one,
+which finds `fxc` through Wine as well as the Windows SDK.
+
+The crate then gains a Direct3D 12 backend, which upstream has no counterpart
+for: `ZZZ_D3D_BACKEND` picks between the two at session start, both draw the
+same scene through the same textures and the same blend states, and a lost
+device rebuilds both device sets so a driver fault on one API still lets the
+window open on the other. `src/d3d12/` holds the device set and fence, the
+three frame slots, the swap chain and path targets, the root signature and
+pipeline states, the staging-buffer atlas, and a readback path for the headless
+`render_to_image` used by the Windows platform tests.
+
 ### 1cb7fa6780 — terminal output in an editor (B)
 
 The terminal context menu gains **Open Output in Editor**, which copies the
@@ -337,6 +397,21 @@ language_extension -p extension_host --all-targets` after `0e467dbfd1`
   the conflict markers out of that test's own fixture; the fixture was
   restored and the full suite passed.
 - PASS `cargo fmt --all -- --check` after `0e467dbfd1`
+- PASS `cargo check --locked --target x86_64-pc-windows-msvc -p gpui_d3d11
+--all-targets --features test-support` — the whole renderer crate, Direct3D 11
+  and 12 paths, cross-checked from this Linux host
+- PASS `cargo check --locked --target x86_64-pc-windows-msvc -p gpui_windows
+--all-targets --features test-support` — the platform and its Windows tests,
+  including `render_to_image`
+- PASS `cargo check --locked --target x86_64-pc-windows-msvc -p gpui_windows
+--no-default-features --features accessibility` — the build without a renderer
+- PASS `cargo xtask check unsafe-safety`, `unsafe-surface`, `file-size`,
+  `module-layout`, `todos`, `licenses`, `lint-suppressions` after the Direct3D
+  12 commits
+- NOT RUN Direct3D 11 or 12 rendering on hardware: this host is Linux, so the
+  shaders compile, the pipeline descriptions type-check against the `windows`
+  crate, and the frame logic was read against the Direct3D 11 renderer it
+  mirrors, but no swap chain has presented and no frame has been read back.
 
 - PASS `git diff --check`
 - CONFLICT `git cherry-pick -x -s d21ee128d0` in

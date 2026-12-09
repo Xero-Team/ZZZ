@@ -621,7 +621,6 @@ sha	class	reason_code	note	source
 9a631e54	C	absent-api	Upstream `path` crate is absent; local `paths` has separate GPL scope.	upstream-sync-2026-08-07.md
 9a8ab54db4	C	philosophy	Adds `auto_generate_thread_titles` and title restoration for native agent threads via `NativeAgentConnection`. ZZZ's `crates/agent` has no `NativeAgentConnection` and no thread-title generation; this is native-agent surface, which is out of bounds.	upstream-sync-2026-11-10.md
 9ab0715969	C	philosophy	Upgrades the ACP SDK to 3.2.0 and registers sessions through prepared-request and cancellation handles; ZZZ pins 2.2.0.	upstream-sync-2026-10-10.md
-9ad6cc90cd	C	absent-api	Extracts the D3D11 renderer into `crates/gpui_d3d11`, a Windows-only crate that is absent here.	upstream-sync-2026-12-09.md
 9b421ed7fe	C	absent-api	Adds v2 `session/list`; absent ACP v2 transport.	upstream-sync-2026-10-16.md
 9b5b5860	C	untriaged	`.rules` and Danger self-review automation are repository administration.	upstream-sync-2026-08-27.md
 9b9e7b814a	C	absent-api	xtask lint forbidding legacy Objective-C dependencies. Upstream tooling policy with no local behavior or caller.	upstream-sync-2026-10-24-b.md
