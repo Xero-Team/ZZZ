@@ -190,8 +190,8 @@ crates/keymap_editor/src/keybinding_editor_modal.rs	877
 crates/keymap_editor/src/keymap_editor.rs	3797
 crates/language_model_core/src/tool_schema.rs	1240
 crates/language/src/buffer.rs	6196
-crates/language/src/language_registry.rs	1248
-crates/language/src/language.rs	2089
+crates/language/src/language_registry.rs	1235
+crates/language/src/language.rs	1734
 crates/language/src/language_settings.rs	945
 crates/language/src/syntax_map.rs	2325
 crates/languages/src/eslint.rs	1147
