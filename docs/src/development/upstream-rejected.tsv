@@ -106,6 +106,7 @@ sha	class	reason_code	note	source
 19c69782eb	C	upstream-infra	Dependency and lockfile pin for a `khronos-egl` fork; dependency churn without independent local behavior.	upstream-sync-2026-10-10.md
 1a28cff4b4	C	absent-api	Commit reads off the serial job queue; built on the unabsorbed #62536 `object_read_limiter` architecture, which local `git_store` lacks.	upstream-sync-2026-09-30.md
 1a84d5d9	C	absent-api	Folder-drag highlight fix needs absent external-drag APIs and new `on_file_drop_exit`.	upstream-sync-2026-09-18.md
+1a851b9fd3	C	diverged	Claims and releases image assets through new gpui hooks, rewriting a decode and asset-cache pipeline that conflicts in 18 hunks across `crates/gpui`, `crates/acp_thread` and `crates/image_viewer`.	upstream-sync-2026-12-09.md
 1a89a92e	C	unisolatable	Unpaced renderer sessions rewrite a much larger upstream `bench_context`.	upstream-sync-2026-09-18.md
 1ab8b9abfb	C	absent-api	Fixes total token percentiles in `crates/edit_prediction_cli/src/score.rs`. Local `crates/` has no `edit_prediction_cli`; the evaluation CLI was never part of ZZZ.	upstream-sync-2026-11-20.md
 1b572a2bd0	C	philosophy	`hang_telemetry` crate; telemetry is rejected in source.	upstream-sync-2026-09-30.md
@@ -124,6 +125,7 @@ sha	class	reason_code	note	source
 1e2e422c	C	unisolatable	Broad remote extension-host/settings rewrite is not isolatable locally.	upstream-sync-2026-08-27.md
 1e7f1a11f9	C	untriaged	Rejected in this sync; see the report for the section-level rationale.	upstream-sync-2026-07-03.md
 1e9f1ef4	C	philosophy	Baseten uses cloud credentials and is not a silent manual provider.	upstream-sync-2026-08-27.md
+1ea0c46595	C	upstream-infra	Adds two benchmark binaries and a comparison script for the GPUI platform bench harness; this tree carries no such harness.	upstream-sync-2026-12-09.md
 1ea16c1a	C	absent-api	Needs upstream global `GitDiffBaseSetting` toggle path absent in ZZZ.	upstream-sync-2026-08-27.md
 1f32ec0cea	C	absent-api	Adds explicit ACP v2 session close on top of the absent v2 state machine.	upstream-sync-2026-10-20.md
 1f7eae7f	C	upstream-infra	Benchmark/test-support and upstream skill scaffolding only.	upstream-sync-2026-08-27.md
@@ -142,6 +144,7 @@ sha	class	reason_code	note	source
 224373ab	C	diverged	Web IME/input rewrite conflicts with ZZZ's web window path.	upstream-sync-2026-08-27.md
 2268045a11	C	absent-api	Accessibility tree debug tooling for the upstream inspector. No caller exists here, and the accessibility bridge has its own local diagnostics.	upstream-sync-2026-12-01-gpui-gap.md
 22945084	C	diverged	Broad BufferDiff/GitStore/editor hunk-operation refactor is not isolatable onto ZZZ's divergent diff architecture.	upstream-sync-2026-09-02.md
+22b21bde6b	C	absent-api	Adds last-rule-wins ordering to the Mac seatbelt sandbox; `crates/sandbox` is absent here.	upstream-sync-2026-12-09.md
 22e92168	C	philosophy	Concurrent peer LSP requests through the collab RPC path.	upstream-sync-2026-09-17.md
 2318f45f	C	unisolatable	Broad MultiWorkspace/recent-project lifecycle rewrite; no isolated safe port.	upstream-sync-2026-08-07.md
 2328e18c	C	upstream-infra	Move livekit/lychee/renovate/workflow config; upstream infra.	upstream-sync-2026-09-18.md
@@ -155,6 +158,7 @@ sha	class	reason_code	note	source
 24e25552	C	absent-api	Absorbed by `f10fa494`; `91a2911a68` deleted the crate.	upstream-sync-2026-08-18.md
 25185402	C	philosophy	Native Agent Panel terminal-thread renaming.	upstream-sync-2026-09-18.md
 2551721a	C	absent-api	Follow-up `fs_embed!` debug embedding depends on the absent upstream macro surface.	upstream-sync-2026-09-02.md
+2593960ff0	C	untriaged	Makes window creation asynchronous across 80 files and every window-opening caller; no part of it can be isolated from the rest.	upstream-sync-2026-12-09.md
 26363aabdb	C	absent-api	Relicenses `extension_suggest`; that crate is absent in ZZZ.	upstream-sync-2026-10-13.md
 264f0b67be	C	absent-api	Bumps `piper` to 0.2.5. Local `Cargo.lock` already pins 0.2.5 with the same checksum, so the commit is already in effect.	upstream-sync-2026-11-20-b.md
 2664a0aa1e	C	absent-api	Speeds up `edit_session/streaming_fuzzy_matcher.rs`; the whole edit-session tool tree is absent.	upstream-sync-2026-11-29.md
@@ -242,6 +246,7 @@ sha	class	reason_code	note	source
 3c8e3b5a01	C	untriaged	Changes `agent_servers/src/acp/v1.rs` and `v2.rs`; ZZZ has a flat v1 `acp.rs` and no v2 session state.	upstream-sync-2026-10-21.md
 3ce72bab	C	absent-api	Unused `Hitbox::is_hovered_at` public API with no ZZZ caller.	upstream-sync-2026-09-04.md
 3cf86bed	C	philosophy	OpenAI subscribed account models.	upstream-sync-2026-08-18.md
+3cf88a828b	C	philosophy	Downloads binaries on the user's behalf behind a permissions and onboarding system across 108 files, including `crates/zed`; this fork carries no such surface.	upstream-sync-2026-12-09.md
 3d1b26d683	C	untriaged	Rejected in this sync; see the report for the section-level rationale.	upstream-sync-2026-07-03.md
 3d3bd04fad	C	absent-api	Needs `crates/anthropic`; no local provider builds `MessageContent::Thinking`, so the shared-model change has no caller.	upstream-sync-2026-11-20-e.md
 3d42ca7c09	C	absent-api	Adds `cx.debug_state` plus a `--debug-state` CLI flag. The snapshot reports cached-versus-platform pairs for visibility and frame scheduling; ZZZ's `Window` has no `WindowVisibility`, no `rendered_frame`, and no `needs_present` / `refreshing` / `next_frame_callbacks` fields.	upstream-sync-2026-11-12.md
@@ -477,6 +482,7 @@ sha	class	reason_code	note	source
 769d0bef	C	philosophy	Emmet wrap-with-abbreviation requires a large new inline-input/protocol architecture and collab changes absent from ZZZ.	upstream-sync-2026-09-02.md
 76b1096c	C	diverged	Requires an unabsorbed gesture/prediction architecture and divergent GPUI web input APIs.	upstream-sync-2026-09-02.md
 76b8ab814f	C	absent-api	Adds Gemini 4 Argon to the absent `crates/google_ai` provider enum.	upstream-sync-2026-10-16.md
+76de8c1660	C	diverged	Makes mermaid code selectable through an upstream render path that diverges here: the local `crates/markdown/src/mermaid.rs` draws code with `render_mermaid_code_view` and `StyledText`.	upstream-sync-2026-12-09.md
 770a977c	C	absent-api	On-type formatting; deleted editor modules.	upstream-sync-2026-08-18.md
 770aac34	C	philosophy	Hosted `cloud_api_client` websocket change is outside ZZZ's local-first boundary.	upstream-sync-2026-09-02.md
 77226930	C	philosophy	Trial copy for the $5 GPT Luna offer; onboarding, plan chips, and hosted-docs billing.	upstream-sync-2026-09-18.md
@@ -616,6 +622,7 @@ sha	class	reason_code	note	source
 9a631e54	C	absent-api	Upstream `path` crate is absent; local `paths` has separate GPL scope.	upstream-sync-2026-08-07.md
 9a8ab54db4	C	philosophy	Adds `auto_generate_thread_titles` and title restoration for native agent threads via `NativeAgentConnection`. ZZZ's `crates/agent` has no `NativeAgentConnection` and no thread-title generation; this is native-agent surface, which is out of bounds.	upstream-sync-2026-11-10.md
 9ab0715969	C	philosophy	Upgrades the ACP SDK to 3.2.0 and registers sessions through prepared-request and cancellation handles; ZZZ pins 2.2.0.	upstream-sync-2026-10-10.md
+9ad6cc90cd	C	absent-api	Extracts the D3D11 renderer into `crates/gpui_d3d11`, a Windows-only crate that is absent here.	upstream-sync-2026-12-09.md
 9b421ed7fe	C	absent-api	Adds v2 `session/list`; absent ACP v2 transport.	upstream-sync-2026-10-16.md
 9b5b5860	C	untriaged	`.rules` and Danger self-review automation are repository administration.	upstream-sync-2026-08-27.md
 9b9e7b814a	C	absent-api	xtask lint forbidding legacy Objective-C dependencies. Upstream tooling policy with no local behavior or caller.	upstream-sync-2026-10-24-b.md
@@ -705,6 +712,7 @@ aff99ecc32	C	absent-api	Adds `TimedTransformation` and animates SVG sprites with
 afff3d2616	C	absent-api	Debugger hover tree depends on an upstream hover-popover rewrite and point-diagnostics extraction that ZZZ has not absorbed.	upstream-sync-2026-10-20.md
 b0048cde74	C	upstream-infra	Browser-only Fetch path in the unshipped web target; also adds example and npm test scaffolding.	upstream-sync-2026-10-10.md
 b036368c	C	philosophy	Native agent sidebar UI, outside ACP-only scope.	upstream-sync-2026-08-07.md
+b072420167	C	absent-api	Needs `set_app_id` on the Windows platform and an explicit app user model id; the local `gpui_windows` has neither.	upstream-sync-2026-12-09.md
 b0cac499da	C	absent-api	Orders ACP v1 load responses and replays subagent history. The whole patch is in the absent `agent_servers/src/acp/v1.rs`.	upstream-sync-2026-10-27.md
 b0f1e1cb2f	C	untriaged	Preserves receipt sessions across authentication, which depends on the rejected ACP v2 receipt transport.	upstream-sync-2026-10-21.md
 b1962f7cd8	C	upstream-infra	Updates the Jupyter dependencies and adapts `crates/repl` to the new jupyter-protocol and runtimelib types. Lockfile and dependency churn with no independent ZZZ behaviour.	upstream-sync-2026-11-11.md
@@ -719,7 +727,9 @@ b3d5ead59f	C	untriaged	Rejected in this sync; see the report for the section-lev
 b3f5de1fd1	C	diverged	Nightly release cadence; release automation is out of scope and ZZZ's generator already diverged.	upstream-sync-2026-09-24.md
 b4150535	C	absent-api	Terminal hyperlinks; `alacritty.rs` deleted.	upstream-sync-2026-08-18.md
 b415b5d4	C	upstream-infra	GitHub maintainer-edit workflow automation only.	upstream-sync-2026-08-27.md
+b4711d491e	C	absent-api	Rebuilds the deleted-line block cache in `crates/agent_ui/src/inline_assistant.rs`, which is absent here.	upstream-sync-2026-12-09.md
 b47d928833	C	absent-api	Fixes the agent_ui subagent card; `conversation_view/subagent_card.rs` and the subagent outcome plumbing are absent.	upstream-sync-2026-11-29-b.md
+b4936249a8	C	absent-api	Publishing metadata that resolves git dependencies against existing `gpui` forks in `tooling/xtask/src/tasks/gpui/`, which is absent here.	upstream-sync-2026-12-09.md
 b4f9ffe2bd	C	absent-api	Removes a started-at field from `PlanInfo`; the plan module and that field are absent here.	upstream-sync-2026-12-02.md
 b5796233	C	philosophy	Native agent terminal runtime.	upstream-sync-2026-08-07.md
 b5be8e79f7	C	absent-api	Keeps an empty plan from hiding the visible plan. The fix edits `visible_plan`, `PlanIdentity`, and `upsert_plan_items`, which belong to the multi-plan model that is absent locally; local `AcpThread` still carries a single `plan: Plan` with `update_plan`, so this requires an unabsorbed prerequisite.	upstream-sync-2026-11-11.md
@@ -769,6 +779,7 @@ c32938c34c	C	absent-api	`open_ai` provider crate is absent locally.	upstream-syn
 c3ab5564f8	C	untriaged	Agent UI scrolling depends on v2 elicitation state and the excluded native-agent panel.	upstream-sync-2026-10-09.md
 c3b365d2	C	philosophy	Native Agent inline assistant is outside ZZZ's ACP-only boundary.	upstream-sync-2026-08-27.md
 c403bc6af6	C	absent-api	Routes ACP v2 permission and elicitation requests; ZZZ has no v2 protocol.	upstream-sync-2026-10-16.md
+c486b4eb19	C	philosophy	Bumps `rsa` to 0.10 and rewrites JWT signing in `crates/rpc/src/auth.rs`; no local crate depends on `rsa`.	upstream-sync-2026-12-09.md
 c4a82ab1ab	C	absent-api	Adds iOS display corner radii and `on_back_gesture`; no local caller, no `gpui_ios`, and it builds on the rejected scroll rename.	upstream-sync-2026-10-20.md
 c4bc69e5	C	upstream-infra	Corgi sandbox/glob and bootstrap configuration is upstream build infrastructure without independent ZZZ product behavior.	upstream-sync-2026-09-02.md
 c506354e4c	C	absent-api	Steers the Windows AppContainer sandbox away from packaged PowerShell; `crates/sandbox` and `crates/agent/src/sandboxing.rs` are absent.	upstream-sync-2026-11-27.md
@@ -969,6 +980,7 @@ f595fd84	C	upstream-infra	Upstream-only lint-creator skill documentation.	upstre
 f620cbc0	C	philosophy	Native agent sandbox bundling.	upstream-sync-2026-08-07.md
 f621145963	C	absent-api	Adds Claude Sonnet and Haiku models to the absent `crates/bedrock`.	upstream-sync-2026-11-24.md
 f693ad0847	C	absent-api	Depends on `crates/git_ui_core` and worktree root-repository discovery APIs that are absent locally.	upstream-sync-2026-11-20-e.md
+f6b2faf8e9	C	absent-api	Compiles tree-sitter queries in parallel through `QueryFile`, `QueryFiles` and `LanguageQueries::from_files`; the local `crates/language_core/src/queries.rs` is 31 lines and holds none of them.	upstream-sync-2026-12-09.md
 f792c2d7	C	absent-api	New unused `ShapedLineCursor` public API.	upstream-sync-2026-09-18.md
 f83299f6a2	C	absent-api	Quotes the post-start marker script; this tree has no marker script and no joined `sh -c` exec path.	upstream-sync-2026-11-30.md
 f87356210a	C	untriaged	ACP v2 notice definitions add unused v2 shared state without a negotiated local v2 session.	upstream-sync-2026-10-09.md
