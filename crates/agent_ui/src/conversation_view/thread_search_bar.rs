@@ -938,12 +938,7 @@ fn collect_markdowns(
                                 markdown: Some(markdown),
                                 ..
                             }) => Some(markdown.clone()),
-                            ToolCallContent::ContentBlock(
-                                ContentBlock::Empty
-                                | ContentBlock::EmbeddedResource { markdown: None, .. }
-                                | ContentBlock::ResourceLink { .. }
-                                | ContentBlock::Image { .. },
-                            )
+                            ToolCallContent::ContentBlock(_)
                             | ToolCallContent::Diff(_)
                             | ToolCallContent::Terminal(_) => None,
                         }),

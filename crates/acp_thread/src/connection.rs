@@ -1,73 +1,22 @@
+mod ids;
+mod providers;
+mod session_list;
+
+pub use ids::*;
+pub use providers::*;
+pub use session_list::*;
+
 use crate::{AcpThread, ElicitationStore};
 use agent_client_protocol::v1::schema as acp;
 use anyhow::Result;
 use collections::{HashMap, HashSet, IndexMap};
 use gpui::{App, Entity, SharedString, Task};
 use icons::IconName;
-use jiff::Timestamp;
 use language_model::LanguageModelProviderId;
 use project::{AgentId, Project};
-use serde::{Deserialize, Serialize};
-use std::{any::Any, error::Error, fmt, path::PathBuf, rc::Rc, sync::Arc};
+use std::{any::Any, error::Error, fmt, rc::Rc};
 use task::{HideStrategy, SpawnInTerminal, TaskId};
 use util::path_list::PathList;
-use uuid::Uuid;
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Hash)]
-pub struct UserMessageId(Arc<str>);
-
-impl UserMessageId {
-    pub fn new() -> Self {
-        Self(Uuid::new_v4().to_string().into())
-    }
-}
-
-/// Identifier for a language model exposed by an ACP agent.
-///
-/// This is a local newtype rather than a protocol type because agents are free
-/// to use their own model identifiers.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Hash)]
-pub struct AgentModelId(SharedString);
-
-impl AgentModelId {
-    pub fn new(id: impl Into<Self>) -> Self {
-        id.into()
-    }
-
-    pub fn as_str(&self) -> &str {
-        self.0.as_ref()
-    }
-}
-
-impl AsRef<str> for AgentModelId {
-    fn as_ref(&self) -> &str {
-        self.as_str()
-    }
-}
-
-impl fmt::Display for AgentModelId {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        self.0.fmt(f)
-    }
-}
-
-impl From<SharedString> for AgentModelId {
-    fn from(id: SharedString) -> Self {
-        Self(id)
-    }
-}
-
-impl From<String> for AgentModelId {
-    fn from(id: String) -> Self {
-        Self(SharedString::from(id))
-    }
-}
-
-impl From<&str> for AgentModelId {
-    fn from(id: &str) -> Self {
-        Self(SharedString::from(id.to_owned()))
-    }
-}
 
 pub fn build_terminal_auth_task(
     id: String,
@@ -208,11 +157,7 @@ pub trait AgentConnection {
     /// capability must come from what the agent advertised during initialization;
     /// an agent that does not advertise it keeps the queueing behaviour of
     /// [`AgentConnection::prompt`].
-    fn steering(
-        &self,
-        _session_id: &acp::SessionId,
-        _cx: &App,
-    ) -> Option<Rc<dyn AgentSteering>> {
+    fn steering(&self, _session_id: &acp::SessionId, _cx: &App) -> Option<Rc<dyn AgentSteering>> {
         None
     }
 
@@ -274,6 +219,12 @@ pub trait AgentConnection {
     }
 
     fn session_list(&self, _cx: &mut App) -> Option<Rc<dyn AgentSessionList>> {
+        None
+    }
+
+    /// Returns this agent as an [`AgentProviders`] when it lets the client
+    /// configure how model calls are routed.
+    fn providers(&self) -> Option<ProviderHandle> {
         None
     }
 
@@ -355,115 +306,6 @@ pub trait AgentSessionConfigOptions {
     /// Optional for agents that don't update their config options dynamically.
     fn watch(&self, _cx: &mut App) -> Option<watch::Receiver<()>> {
         None
-    }
-}
-
-#[derive(Debug, Clone, Default)]
-pub struct AgentSessionListRequest {
-    pub cwd: Option<PathBuf>,
-    pub cursor: Option<String>,
-    pub meta: Option<acp::Meta>,
-}
-
-#[derive(Debug, Clone)]
-pub struct AgentSessionListResponse {
-    pub sessions: Vec<AgentSessionInfo>,
-    pub next_cursor: Option<String>,
-    pub meta: Option<acp::Meta>,
-}
-
-impl AgentSessionListResponse {
-    pub fn new(sessions: Vec<AgentSessionInfo>) -> Self {
-        Self {
-            sessions,
-            next_cursor: None,
-            meta: None,
-        }
-    }
-}
-
-#[derive(Debug, Clone, PartialEq)]
-pub struct AgentSessionInfo {
-    pub session_id: acp::SessionId,
-    pub work_dirs: Option<PathList>,
-    pub title: Option<SharedString>,
-    pub updated_at: Option<Timestamp>,
-    pub created_at: Option<Timestamp>,
-    pub meta: Option<acp::Meta>,
-}
-
-impl AgentSessionInfo {
-    pub fn new(session_id: impl Into<acp::SessionId>) -> Self {
-        Self {
-            session_id: session_id.into(),
-            work_dirs: None,
-            title: None,
-            updated_at: None,
-            created_at: None,
-            meta: None,
-        }
-    }
-}
-
-#[derive(Debug, Clone)]
-pub enum SessionListUpdate {
-    Refresh,
-    SessionInfo {
-        session_id: acp::SessionId,
-        update: acp::SessionInfoUpdate,
-    },
-}
-
-pub trait AgentSessionList {
-    fn list_sessions(
-        &self,
-        request: AgentSessionListRequest,
-        cx: &mut App,
-    ) -> Task<Result<AgentSessionListResponse>>;
-
-    fn supports_delete(&self) -> bool {
-        false
-    }
-
-    fn delete_session(&self, _session_id: &acp::SessionId, _cx: &mut App) -> Task<Result<()>> {
-        Task::ready(Err(anyhow::anyhow!("delete_session not supported")))
-    }
-
-    fn delete_sessions(&self, _cx: &mut App) -> Task<Result<()>> {
-        Task::ready(Err(anyhow::anyhow!("delete_sessions not supported")))
-    }
-
-    /// Whether the agent can copy a session's history into a new one.
-    fn supports_fork(&self) -> bool {
-        false
-    }
-
-    /// Copies `session_id` into a new session and returns the new session's id.
-    ///
-    /// The fork inherits the source session's history; `cwd` and
-    /// `additional_directories` set the working roots of the copy.
-    fn fork_session(
-        &self,
-        _session_id: &acp::SessionId,
-        _cwd: PathBuf,
-        _additional_directories: Vec<PathBuf>,
-        _cx: &mut App,
-    ) -> Task<Result<acp::SessionId>> {
-        Task::ready(Err(anyhow::anyhow!("fork_session not supported")))
-    }
-
-    fn watch(&self, _cx: &mut App) -> Option<async_channel::Receiver<SessionListUpdate>> {
-        None
-    }
-
-    fn notify_refresh(&self) {}
-
-    fn into_any(self: Rc<Self>) -> Rc<dyn Any>;
-}
-
-impl dyn AgentSessionList {
-    pub fn downcast<T: 'static + AgentSessionList + Sized>(self: Rc<Self>) -> Option<Rc<T>> {
-        self.into_any().downcast().ok()
     }
 }
 

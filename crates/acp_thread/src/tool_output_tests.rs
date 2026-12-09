@@ -1,6 +1,6 @@
 //! Tests for how a tool call's text output is fenced and cleaned up.
 
-use super::tests::init_test;
+use super::acp_thread_tests::init_test;
 use super::tool_output::strip_escape_sequences;
 use super::*;
 use gpui::TestAppContext;
