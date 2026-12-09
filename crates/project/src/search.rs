@@ -506,9 +506,19 @@ impl SearchQuery {
         buffer: &BufferSnapshot,
         subrange: Option<Range<usize>>,
     ) -> Vec<Range<usize>> {
+        self.search_with_limit(buffer, subrange, usize::MAX).await
+    }
+
+    /// Like [`Self::search`], but stops after finding `max_matches` matches.
+    pub async fn search_with_limit(
+        &self,
+        buffer: &BufferSnapshot,
+        subrange: Option<Range<usize>>,
+        max_matches: usize,
+    ) -> Vec<Range<usize>> {
         const YIELD_INTERVAL: usize = 20000;
 
-        if self.as_str().is_empty() {
+        if self.as_str().is_empty() || max_matches == 0 {
             return Default::default();
         }
 
@@ -557,7 +567,10 @@ impl SearchQuery {
                             continue;
                         }
                     }
-                    matches.push(mat.start()..mat.end())
+                    matches.push(mat.start()..mat.end());
+                    if matches.len() >= max_matches {
+                        break;
+                    }
                 }
             }
 
@@ -587,6 +600,9 @@ impl SearchQuery {
                         };
                         if should_push {
                             matches.push(mat.start()..mat.end());
+                            if matches.len() >= max_matches {
+                                break;
+                            }
                         }
                     }
                 }
