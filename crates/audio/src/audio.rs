@@ -10,6 +10,11 @@ mod audio_settings;
 pub use audio_settings::AudioSettings;
 pub use audio_settings::LIVE_SETTINGS;
 
+mod recording;
+mod wav;
+pub use recording::{MAX_RECORDING_DURATION, RECORDING_SAMPLE_RATE, Recorder, Recording};
+pub use wav::pcm16_mono_duration;
+
 mod audio_pipeline;
 pub use audio_pipeline::Audio;
 pub use audio_pipeline::PlaybackHandle;

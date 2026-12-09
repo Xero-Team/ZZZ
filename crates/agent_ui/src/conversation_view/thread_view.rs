@@ -30,6 +30,11 @@ use crate::tr;
 mod thinking;
 mod tool_call;
 
+#[cfg(feature = "audio")]
+mod audio;
+#[cfg(test)]
+mod numbered_code_block_tests;
+
 /// The localized granularity choices, paired with their index in `choices`.
 fn permission_menu_options(
     choices: &[PermissionOptionChoice],
@@ -212,66 +217,6 @@ pub enum AcpThreadViewEvent {
 
 impl EventEmitter<AcpThreadViewEvent> for ThreadView {}
 
-#[cfg(test)]
-mod numbered_code_block_tests {
-    use super::*;
-    use crate::PROVISIONAL_TITLE_MAX_CHARS;
-
-    #[test]
-    fn provisional_title_uses_first_non_empty_line() {
-        assert_eq!(
-            thread_title_from_prompt("\n\n  Refactor the parser  \nsecond line").as_deref(),
-            Some("Refactor the parser")
-        );
-    }
-
-    #[test]
-    fn provisional_title_collapses_whitespace() {
-        assert_eq!(
-            thread_title_from_prompt("Refactor\t\t the   parser").as_deref(),
-            Some("Refactor the parser")
-        );
-    }
-
-    #[test]
-    fn provisional_title_strips_leading_markdown_markers() {
-        assert_eq!(
-            thread_title_from_prompt("## Fix the build").as_deref(),
-            Some("Fix the build")
-        );
-        assert_eq!(
-            thread_title_from_prompt("- Fix the build").as_deref(),
-            Some("Fix the build")
-        );
-        assert_eq!(
-            thread_title_from_prompt("> quoted prompt").as_deref(),
-            Some("quoted prompt")
-        );
-    }
-
-    #[test]
-    fn provisional_title_skips_code_fence_lines() {
-        assert_eq!(
-            thread_title_from_prompt("```rust\nfn main() {}\n```").as_deref(),
-            Some("fn main() {}")
-        );
-    }
-
-    #[test]
-    fn provisional_title_truncates_long_prompts() {
-        let prompt = "a".repeat(500);
-        let title = thread_title_from_prompt(&prompt).expect("long prompt should yield a title");
-        assert!(title.ends_with("..."));
-        assert_eq!(title.chars().count(), PROVISIONAL_TITLE_MAX_CHARS + 3);
-    }
-
-    #[test]
-    fn provisional_title_returns_none_without_visible_content() {
-        assert_eq!(thread_title_from_prompt("   \n\n  "), None);
-        assert_eq!(thread_title_from_prompt("```\n~~~\n```"), None);
-    }
-}
-
 /// Tracks the user's permission dropdown selection state for a specific tool call.
 ///
 /// Default (no entry in the map) means the last dropdown choice is selected,
@@ -394,6 +339,8 @@ pub struct ThreadView {
     )]
     pub subscriptions: Vec<Subscription>,
     pub message_editor: Entity<MessageEditor>,
+    #[cfg(feature = "audio")]
+    recording: Option<audio::ActiveRecording>,
     pub add_context_menu_handle: PopoverMenuHandle<ContextMenu>,
     pub thinking_effort_menu_handle: PopoverMenuHandle<ContextMenu>,
     pub project: WeakEntity<Project>,
@@ -654,6 +601,8 @@ impl ThreadView {
             hovered_edited_file_buttons: None,
             in_flight_prompt: None,
             message_editor,
+            #[cfg(feature = "audio")]
+            recording: None,
             add_context_menu_handle: PopoverMenuHandle::default(),
             thinking_effort_menu_handle: PopoverMenuHandle::default(),
             project,
@@ -3457,6 +3406,7 @@ impl ThreadView {
 
         let focus_handle = self.message_editor.focus_handle(cx);
         let editor_bg_color = cx.theme().colors().editor_background;
+        let (audio_attachments, mic_button) = self.render_audio_inputs(cx);
 
         let editor_expanded = self.editor_expanded;
         let (expand_icon, expand_tooltip) = if editor_expanded {
@@ -3517,6 +3467,7 @@ impl ThreadView {
                             .when(fills_container, |this| this.flex_1())
                             .pt_1()
                             .pr_2p5()
+                            .children(audio_attachments)
                             .child(self.message_editor.clone())
                             .when(has_messages, |this| {
                                 this.child(
@@ -3586,6 +3537,7 @@ impl ThreadView {
                                             .children(self.mode_selector.clone())
                                             .children(self.model_selector.clone()),
                                     })
+                                    .children(mic_button)
                                     .child(self.render_send_button(cx)),
                             ),
                     ),
@@ -4128,6 +4080,25 @@ impl ThreadView {
                 }))
                 .into_any_element()
         }
+    }
+
+    /// The microphone and the recordings waiting to be sent, both absent in a
+    /// build without audio capture; the microphone is also absent when the agent
+    /// does not take audio at all.
+    #[cfg(feature = "audio")]
+    fn render_audio_inputs(
+        &mut self,
+        cx: &mut Context<Self>,
+    ) -> (Option<AnyElement>, Option<AnyElement>) {
+        (self.render_pending_audio(cx), self.render_mic_button(cx))
+    }
+
+    #[cfg(not(feature = "audio"))]
+    fn render_audio_inputs(
+        &mut self,
+        _cx: &mut Context<Self>,
+    ) -> (Option<AnyElement>, Option<AnyElement>) {
+        (None, None)
     }
 
     fn render_add_context_button(&mut self, cx: &mut Context<Self>) -> impl IntoElement {
