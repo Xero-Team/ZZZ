@@ -416,6 +416,7 @@ dependencies = [
  "collections",
  "command_palette_hooks",
  "context_server",
+ "credentials_provider",
  "db",
  "editor",
  "extension",
@@ -488,6 +489,7 @@ dependencies = [
  "watch",
  "workspace",
  "zzz_actions",
+ "zzz_credentials_provider",
 ]
 
 [[package]]
@@ -11549,7 +11551,6 @@ version = "0.1.0"
 dependencies = [
  "anyhow",
  "client",
- "collections",
  "db",
  "documented",
  "fs",

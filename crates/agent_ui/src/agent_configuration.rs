@@ -2,6 +2,8 @@ use crate::tr;
 pub mod configure_context_server_modal;
 mod configure_context_server_tools_modal;
 mod manage_profiles_modal;
+mod providers;
+mod row_actions;
 mod tool_picker;
 
 use std::{ops::Range, rc::Rc, sync::Arc};
@@ -1006,10 +1008,12 @@ impl AgentConfiguration {
             AgentConnectionStatus::Connecting => AiSettingItemStatus::Starting,
             AgentConnectionStatus::Connected => AiSettingItemStatus::Running,
         };
+        let row_actions = self.render_row_actions(&agent, cx);
 
         AiSettingItem::new(id, display_name, status, source_kind)
             .icon(icon)
             .when_some(running_version, |this, version| this.detail_label(version))
+            .when_some(row_actions, |this, actions| this.action(actions))
             .when_some(restart_button, |this, button| this.action(button))
             .when_some(uninstall_button, |this, button| this.action(button))
     }
@@ -1180,16 +1184,11 @@ async fn open_new_agent_servers_entry_in_settings_editor(
                         unique_server_name = Some(SharedString::from(server_name.clone()));
                         settings.agent_servers.get_or_insert_default().insert(
                             server_name,
-                            settings::CustomAgentServerSettings::Custom {
-                                path: "path_to_executable".into(),
-                                args: vec![],
-                                env: HashMap::default(),
-                                default_mode: None,
-                                default_model: None,
-                                favorite_models: vec![],
-                                default_config_options: Default::default(),
-                                favorite_config_option_values: Default::default(),
-                            },
+                            settings::CustomAgentServerSettings::custom_default(
+                                "path_to_executable",
+                                Vec::new(),
+                                HashMap::default(),
+                            ),
                         );
                     }
                 })
