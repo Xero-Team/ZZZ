@@ -3,7 +3,7 @@ use futures::{
     AsyncRead, AsyncReadExt as _, FutureExt as _, SinkExt as _, TryStreamExt as _,
     channel::{mpsc, oneshot},
 };
-use http_client::{AsyncBody, HttpClient, RedirectPolicy};
+use http_client::{AsyncBody, HttpClient, RedirectPolicy, RequestTimeout};
 use std::{
     future::Future,
     io,
@@ -149,6 +149,20 @@ impl HttpClient for FetchHttpClient {
                 }
             }
 
+            let controller = web_sys::AbortController::new()
+                .map_err(|error| anyhow!("failed to create fetch AbortController: {error:?}"))?;
+            let cancel_signal = controller.signal();
+            let signal = match parts.extensions.get::<RequestTimeout>() {
+                Some(RequestTimeout(timeout)) => {
+                    let milliseconds =
+                        (timeout.as_millis() as f64).min(js_sys::Number::MAX_SAFE_INTEGER);
+                    let timeout_signal = web_sys::AbortSignal::timeout_with_f64(milliseconds);
+                    web_sys::AbortSignal::any(&js_sys::Array::of2(&cancel_signal, &timeout_signal))
+                }
+                None => cancel_signal,
+            };
+            init.set_signal(Some(&signal));
+
             if let Some(ref bytes) = body_bytes {
                 let uint8array = js_sys::Uint8Array::from(bytes.as_slice());
                 init.set_body(uint8array.as_ref());
@@ -168,11 +182,15 @@ impl HttpClient for FetchHttpClient {
                     .map_err(|error| anyhow!("failed to set header {name}: {error:?}"))?;
             }
 
+            let mut abort_on_drop = AbortOnDrop(Some(controller));
             let promise = global_fetch(&request)
                 .map_err(|error| anyhow!("fetch threw an error: {error:?}"))?;
             let response_value = wasm_bindgen_futures::JsFuture::from(promise)
                 .await
                 .map_err(|error| anyhow!("fetch failed: {error:?}"))?;
+            // The headers arrived, so the response body may still be streaming;
+            // aborting the controller now would cut it off.
+            abort_on_drop.disarm();
 
             let web_response: web_sys::Response = response_value
                 .dyn_into()
@@ -211,7 +229,7 @@ impl HttpClient for FetchHttpClient {
                         .map_err(|error| {
                             anyhow!("response body reader has an unexpected type: {error:?}")
                         })?;
-                    AsyncBody::from_reader(ReadableStreamBody::new(reader))
+                    AsyncBody::from_reader(ReadableStreamBody::new(reader, (request, signal)))
                 }
                 None => AsyncBody::empty(),
             };
@@ -235,24 +253,50 @@ async fn read_body_to_bytes(mut body: AsyncBody) -> anyhow::Result<Option<Vec<u8
 
 const RESPONSE_BODY_CHANNEL_CAPACITY: usize = 8;
 
+/// Aborts the in-flight fetch when the request future is dropped before its
+/// response headers arrive.
+struct AbortOnDrop(Option<web_sys::AbortController>);
+
+impl AbortOnDrop {
+    fn disarm(&mut self) {
+        self.0 = None;
+    }
+}
+
+impl Drop for AbortOnDrop {
+    fn drop(&mut self) {
+        if let Some(controller) = self.0.take() {
+            controller.abort();
+        }
+    }
+}
+
 struct ReadableStreamBody {
     chunks: futures::stream::IntoAsyncRead<mpsc::Receiver<io::Result<Vec<u8>>>>,
+    // Dropping these would let the browser collect the request and its signal,
+    // and WebKit stops applying a timeout to the body once that happens.
+    _abort_sources: (web_sys::Request, web_sys::AbortSignal),
     // Dropping this sender resolves the pump's cancellation future, which
     // cancels the browser-side `ReadableStream`.
     _cancellation: oneshot::Sender<()>,
 }
 
 impl ReadableStreamBody {
-    fn new(reader: web_sys::ReadableStreamDefaultReader) -> Self {
+    fn new(
+        reader: web_sys::ReadableStreamDefaultReader,
+        abort_sources: (web_sys::Request, web_sys::AbortSignal),
+    ) -> Self {
         let (chunks_sender, chunks_receiver) = mpsc::channel(RESPONSE_BODY_CHANNEL_CAPACITY);
         let (cancellation, cancellation_receiver) = oneshot::channel();
         wasm_bindgen_futures::spawn_local(pump_response_body(
             reader,
+            abort_sources.clone(),
             chunks_sender,
             cancellation_receiver,
         ));
         Self {
             chunks: chunks_receiver.into_async_read(),
+            _abort_sources: abort_sources,
             _cancellation: cancellation,
         }
     }
@@ -270,6 +314,7 @@ impl AsyncRead for ReadableStreamBody {
 
 async fn pump_response_body(
     reader: web_sys::ReadableStreamDefaultReader,
+    (_request, signal): (web_sys::Request, web_sys::AbortSignal),
     mut chunks: mpsc::Sender<io::Result<Vec<u8>>>,
     cancellation: oneshot::Receiver<()>,
 ) {
@@ -288,7 +333,16 @@ async fn pump_response_body(
         };
 
         let chunk = result
-            .map_err(|error| io::Error::other(format!("response stream failed: {error:?}")))
+            .map_err(|error| {
+                // WebKit fails the read with a generic `AbortError` even when
+                // the signal aborted for another reason, such as a timeout.
+                let error = if signal.aborted() {
+                    signal.reason()
+                } else {
+                    error
+                };
+                io::Error::other(format!("response stream failed: {error:?}"))
+            })
             .and_then(response_chunk);
         match chunk {
             Ok(Some(chunk)) => {

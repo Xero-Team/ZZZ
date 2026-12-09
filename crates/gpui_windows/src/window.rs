@@ -29,6 +29,7 @@ use windows::{
 };
 
 use crate::direct_manipulation::DirectManipulationHandler;
+use crate::graphics::{GraphicsRenderer, GraphicsSession};
 use crate::*;
 use gpui::*;
 
@@ -64,12 +65,12 @@ pub struct WindowsWindowState {
     pub hovered: Cell<bool>,
     pub direct_manipulation: DirectManipulationHandler,
 
-    pub renderer: RefCell<DirectXRenderer>,
+    pub renderer: RefCell<GraphicsRenderer>,
     /// Set after a GPU device-lost recovery so the next `draw_window` call is
     /// treated as a forced render. This guarantees the next frame both
     /// re-enables drawing (via `mark_drawable`) and bypasses the GPUI view
     /// cache, which would otherwise replay stale atlas tile references from
-    /// the previous frame and panic in `DirectXAtlasTextures::texture`.
+    /// the previous frame.
     pub force_render_after_recovery: Cell<bool>,
 
     pub click_state: ClickState,
@@ -79,9 +80,6 @@ pub struct WindowsWindowState {
     pub nc_button_pressed: Cell<Option<u32>>,
 
     pub display: Cell<WindowsDisplay>,
-    /// Flag to instruct the `VSyncProvider` thread to invalidate the directx devices
-    /// as resizing them has failed, causing us to have lost at least the render target.
-    pub invalidate_devices: Arc<AtomicBool>,
     fullscreen: Cell<Option<StyleAndBounds>>,
     initial_placement: Cell<Option<WindowOpenStatus>>,
     hwnd: HWND,
@@ -114,15 +112,13 @@ pub(crate) struct WindowsWindowInner {
 impl WindowsWindowState {
     fn new(
         hwnd: HWND,
-        directx_devices: &DirectXDevices,
+        graphics: &GraphicsSession,
         window_params: &CREATESTRUCTW,
         current_cursor: Option<HCURSOR>,
         cursor_visible: Arc<AtomicBool>,
         display: WindowsDisplay,
         min_size: Option<Size<Pixels>>,
         appearance: WindowAppearance,
-        disable_direct_composition: bool,
-        invalidate_devices: Arc<AtomicBool>,
     ) -> Result<Self> {
         let scale_factor = {
             let monitor_dpi = unsafe { GetDpiForWindow(hwnd) } as f32;
@@ -142,8 +138,7 @@ impl WindowsWindowState {
         };
         let border_offset = WindowBorderOffset::default();
         let restore_from_minimized = None;
-        let renderer = DirectXRenderer::new(hwnd, directx_devices, disable_direct_composition)
-            .context("Creating DirectX renderer")?;
+        let renderer = graphics.create_renderer(hwnd)?;
         let callbacks = Callbacks::default();
         let input_handler = None;
         let pending_surrogate = None;
@@ -185,7 +180,6 @@ impl WindowsWindowState {
             fullscreen: Cell::new(fullscreen),
             initial_placement: Cell::new(initial_placement),
             hwnd,
-            invalidate_devices,
             direct_manipulation,
             #[cfg(feature = "accessibility")]
             accessibility: RefCell::new(None),
@@ -262,15 +256,13 @@ impl WindowsWindowInner {
     fn new(context: &mut WindowCreateContext, hwnd: HWND, cs: &CREATESTRUCTW) -> Result<Rc<Self>> {
         let state = WindowsWindowState::new(
             hwnd,
-            &context.directx_devices,
+            &context.graphics,
             cs,
             context.current_cursor,
             context.cursor_visible.clone(),
             context.display,
             context.min_size,
             context.appearance,
-            context.disable_direct_composition,
-            context.invalidate_devices.clone(),
         )?;
 
         Ok(Rc::new(Self {
@@ -420,10 +412,8 @@ struct WindowCreateContext {
     platform_window_handle: HWND,
     platform: Weak<WindowsPlatformInner>,
     appearance: WindowAppearance,
-    disable_direct_composition: bool,
     windows_build_number: u32,
-    directx_devices: DirectXDevices,
-    invalidate_devices: Arc<AtomicBool>,
+    graphics: GraphicsSession,
     parent_hwnd: Option<HWND>,
 }
 
@@ -443,10 +433,8 @@ impl WindowsWindow {
             main_receiver,
             platform_window_handle,
             platform,
-            disable_direct_composition,
             windows_build_number,
-            directx_devices,
-            invalidate_devices,
+            graphics,
         } = creation_info;
         register_window_class(icon);
         let parent_hwnd = if params.kind == WindowKind::Dialog {
@@ -498,7 +486,7 @@ impl WindowsWindow {
 
             (dwexstyle, dwstyle)
         };
-        if !disable_direct_composition {
+        if graphics.uses_direct_composition() {
             dwexstyle |= WS_EX_NOREDIRECTIONBITMAP;
         }
 
@@ -529,10 +517,8 @@ impl WindowsWindow {
             platform_window_handle,
             platform,
             appearance,
-            disable_direct_composition,
             windows_build_number,
-            directx_devices,
-            invalidate_devices,
+            graphics,
             parent_hwnd,
         };
         let creation_result = unsafe {

@@ -367,11 +367,10 @@ pub enum LanguageModelToolChoice {
 pub enum CompletionIntent {
     UserPrompt,
     Subagent,
+    #[serde(alias = "create_file", alias = "edit_file")]
     ToolResults,
     ThreadSummarization,
     ThreadContextSummarization,
-    CreateFile,
-    EditFile,
     InlineAssist,
     TerminalInlineAssist,
     GenerateGitCommitMessage,
@@ -422,6 +421,18 @@ pub struct LanguageModelResponseMessage {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn legacy_file_tool_intents_deserialize_as_tool_results() -> serde_json::Result<()> {
+        let mut serialized = serde_json::to_value(LanguageModelRequest::default())?;
+        for intent in ["create_file", "edit_file"] {
+            serialized["intent"] = intent.into();
+            let request: LanguageModelRequest = serde_json::from_value(serialized.clone())?;
+            assert_eq!(request.intent, Some(CompletionIntent::ToolResults));
+            assert_eq!(serde_json::to_value(request)?["intent"], "tool_results");
+        }
+        Ok(())
+    }
 
     #[test]
     fn test_language_model_tool_result_content_deserialization() {

@@ -1,4 +1,4 @@
-use super::{ClickState, windows_capabilities};
+use super::{ClickState, windows_capabilities, windows_window_controls};
 use gpui::{DevicePixels, MouseButton, point};
 use std::time::Duration;
 

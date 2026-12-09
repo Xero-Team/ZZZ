@@ -1,3 +1,5 @@
+mod display_link;
+
 use crate::capabilities::{macos_capabilities, macos_window_controls};
 use crate::{
     BoolExt, DisplayLinkFrames, MacDisplay, NSRange, NSStringExt,
@@ -26,6 +28,7 @@ use core_foundation_sys::base::CFEqual;
 use core_foundation_sys::number::{CFBooleanGetValue, CFBooleanRef};
 use core_graphics::display::CGDirectDisplayID;
 use ctor::ctor;
+use display_link::rebuild_view_display_link;
 use futures::channel::oneshot;
 use objc2::{
     class, msg_send,
@@ -773,29 +776,6 @@ impl MacWindowState {
             buttons.close.updateTrackingAreas();
             buttons.minimize.updateTrackingAreas();
             buttons.zoom.updateTrackingAreas();
-        }
-    }
-
-    /// The view's `CADisplayLink` is created once when the window opens and is
-    /// only paused or resumed afterwards, so a visible window never rebuilds it.
-    fn start_display_link(&mut self) {
-        let occlusion_state: NSWindowOcclusionState =
-            unsafe { msg_send![self.native_window, occlusionState] };
-        if !occlusion_state.contains(NSWindowOcclusionState::Visible) {
-            self.stop_display_link();
-            return;
-        }
-        match &self.frame_source {
-            Some(frames) => frames.resume(),
-            // Before macOS 14 the window draws on demand instead of following
-            // the display.
-            None => log::info!("CADisplayLink is unavailable; frames are drawn on demand"),
-        }
-    }
-
-    fn stop_display_link(&mut self) {
-        if let Some(frames) = &self.frame_source {
-            frames.stop();
         }
     }
 
@@ -2682,9 +2662,33 @@ extern "C-unwind" fn handle_view_event(this: &AnyObject, _: Sel, native_event: *
         match &event {
             PlatformInput::MouseDown(_) => {
                 drop(lock);
-                unsafe {
-                    let input_context: *mut AnyObject = msg_send![this, inputContext];
-                    msg_send![input_context, handleEvent: native_event]
+                // SAFETY: `this` is the `GPUIView` AppKit handed to this handler, so it
+                // responds to `inputContext`; the result is an autoreleased context
+                // pointer, checked for null before every use below.
+                let input_context: *mut AnyObject = unsafe { msg_send![this, inputContext] };
+                if !input_context.is_null() {
+                    // SAFETY: the context is non-null and belongs to the view's window,
+                    // and `handleEvent:` takes the `NSEvent` AppKit passed to this handler.
+                    let handled_by_input_method: Bool =
+                        unsafe { msg_send![input_context, handleEvent: native_event] };
+                    // Input methods keep composing through clicks they don't consume, so the next
+                    // keystroke would re-insert the whole composition at the stale position. End
+                    // it here, like the Linux backends do.
+                    // The input method is told first so that anything it commits in response
+                    // still replaces the marked range rather than landing next to it.
+                    if !handled_by_input_method.as_bool()
+                        && with_input_handler(this, |input_handler| {
+                            input_handler.marked_text_range().is_some()
+                        })
+                        .unwrap_or(false)
+                    {
+                        // SAFETY: the context is the non-null input context above, and
+                        // `discardMarkedText` takes no argument and returns nothing.
+                        unsafe {
+                            let _: () = msg_send![input_context, discardMarkedText];
+                        }
+                        with_input_handler(this, |input_handler| input_handler.unmark_text());
+                    }
                 }
                 lock = window_state.as_ref().lock();
             }
@@ -2750,15 +2754,22 @@ extern "C-unwind" fn window_did_change_occlusion_state(
     _: *mut AnyObject,
 ) {
     let window_state = unsafe { get_window_state(this) };
-    let lock = &mut *window_state.lock();
-    unsafe {
-        let occlusion_state: NSWindowOcclusionState = msg_send![lock.native_window, occlusionState];
-        if occlusion_state.contains(NSWindowOcclusionState::Visible) {
-            lock.move_traffic_light();
-            lock.start_display_link();
-        } else {
-            lock.stop_display_link();
+    let mut lock = window_state.lock();
+    // SAFETY: the lock pins the view, and `occlusionState` returns a bitfield.
+    let occlusion_state: NSWindowOcclusionState =
+        unsafe { msg_send![lock.native_window, occlusionState] };
+    if occlusion_state.contains(NSWindowOcclusionState::Visible) {
+        if let Some(frames) = lock.frame_source.clone() {
+            let native_view = lock.native_view.cast::<NSView>();
+            // AppKit may call back into the view while creating the link.
+            drop(lock);
+            rebuild_view_display_link(&frames, native_view);
+            lock = window_state.lock();
         }
+        lock.move_traffic_light();
+        lock.start_display_link();
+    } else {
+        lock.stop_display_link();
     }
 }
 
@@ -3701,46 +3712,8 @@ extern "C-unwind" fn toggle_tab_bar(this: &AnyObject, _sel: Sel, _id: *mut AnyOb
     }
 }
 
+/// The unit tests live in a `*_tests.rs` file so `check file-size`,
+/// which skips those, does not count them against this file.
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn capability_matrix_matches_macos_services() {
-        let capabilities = macos_capabilities();
-        assert!(capabilities.text_input);
-        assert!(capabilities.ime_candidate_position);
-        assert!(capabilities.frame_callbacks);
-        assert!(capabilities.system_bell);
-        assert!(capabilities.native_prompt);
-        assert_eq!(
-            capabilities.clipboard,
-            gpui::ClipboardCapabilities::READ_WRITE
-        );
-        assert_eq!(capabilities.accessibility, cfg!(feature = "accessibility"));
-        assert!(capabilities.accessibility_settings);
-        assert!(macos_window_controls().attention);
-        assert!(macos_window_controls().move_window);
-        assert!(!macos_window_controls().resize_window);
-        assert!(macos_window_controls().fullscreen);
-        assert!(macos_window_controls().maximize);
-        assert!(macos_window_controls().minimize);
-        assert!(macos_window_controls().window_menu);
-        assert_eq!(
-            capabilities.window_services,
-            gpui::WindowServiceCapabilities {
-                document_metadata: true,
-                character_palette: true,
-                simple_fullscreen: true,
-                system_tabs: true,
-                titlebar_actions: true,
-                ..Default::default()
-            }
-        );
-    }
-
-    #[test]
-    fn display_id_for_screen_returns_none_for_null_screen() {
-        assert_eq!(display_id_for_screen(ptr::null_mut::<AnyObject>()), None);
-    }
-}
+#[path = "window_tests.rs"]
+mod tests;

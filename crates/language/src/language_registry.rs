@@ -1,13 +1,14 @@
 use crate::{
     CachedLspAdapter, File, Language, LanguageConfig, LanguageId, LanguageMatcher,
     LanguageServerName, LspAdapter, ManifestName, PLAIN_TEXT, ToolchainLister,
-    language_settings::all_language_settings, task_context::ContextProvider, with_parser,
+    language_server_status::ServerStatusSender, language_settings::all_language_settings,
+    task_context::ContextProvider, with_parser,
 };
 use anyhow::{Context as _, Result, anyhow};
 use collections::{FxHashMap, HashMap, HashSet, hash_map};
 pub use language_core::{
-    BinaryStatus, LanguageName, LanguageQueries, LanguageServerStatusUpdate,
-    QUERY_FILENAME_PREFIXES, ServerHealth,
+    BinaryStatus, LanguageName, LanguageQueries, LanguageServerStatusUpdate, QueryFile,
+    QueryFileContents, QueryFiles, ServerHealth,
 };
 use settings::{AllLanguageSettingsContent, LanguageSettingsContent};
 
@@ -18,7 +19,7 @@ use futures::{
 use globset::GlobSet;
 use gpui::{App, BackgroundExecutor};
 use lsp::LanguageServerId;
-use parking_lot::{Mutex, RwLock};
+use parking_lot::RwLock;
 use postage::watch;
 
 use smallvec::SmallVec;
@@ -122,11 +123,6 @@ impl std::fmt::Display for LanguageNotFound {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         write!(f, "language not found")
     }
-}
-
-#[derive(Clone, Default)]
-struct ServerStatusSender {
-    txs: Arc<Mutex<Vec<mpsc::UnboundedSender<(LanguageServerName, BinaryStatus)>>>>,
 }
 
 pub struct LoadedLanguage {
@@ -912,7 +908,11 @@ impl LanguageRegistry {
                                     .with_context_provider(loaded_language.context_provider)
                                     .with_toolchain_lister(loaded_language.toolchain_provider)
                                     .with_manifest(loaded_language.manifest_name)
-                                    .with_queries(loaded_language.queries)
+                                    .with_queries_in_background(
+                                        loaded_language.queries,
+                                        &this.executor,
+                                    )
+                                    .await
                             } else {
                                 Ok(Language::new_with_id(id, loaded_language.config, None)
                                     .with_context_provider(loaded_language.context_provider)
@@ -1231,18 +1231,5 @@ impl LanguageRegistryState {
                 break;
             }
         }
-    }
-}
-
-impl ServerStatusSender {
-    fn subscribe(&self) -> mpsc::UnboundedReceiver<(LanguageServerName, BinaryStatus)> {
-        let (tx, rx) = mpsc::unbounded();
-        self.txs.lock().push(tx);
-        rx
-    }
-
-    fn send(&self, name: LanguageServerName, status: BinaryStatus) {
-        let mut txs = self.txs.lock();
-        txs.retain(|tx| tx.unbounded_send((name.clone(), status.clone())).is_ok());
     }
 }

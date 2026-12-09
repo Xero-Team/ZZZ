@@ -5752,6 +5752,10 @@ impl EditorElement {
         highlighted_ranges: &mut Vec<(Range<DisplayPoint>, Hsla)>,
         cx: &mut App,
     ) {
+        if display_hunks.is_empty() {
+            return;
+        }
+
         let colors = cx.theme().colors();
         let visible_start =
             DisplayPoint::new(start_row, 0).to_offset(&snapshot.display_snapshot, Bias::Left);
@@ -9983,7 +9987,7 @@ impl LineWithInvisibles {
         let line_width = self.width;
         match text_align {
             TextAlign::Left => px(0.0),
-            TextAlign::Center => (content_width - line_width) / 2.0,
+            TextAlign::Center => ((content_width - line_width) / 2.0).max(Pixels::ZERO),
             TextAlign::Right => content_width - line_width,
         }
     }
@@ -11177,7 +11181,6 @@ impl Element for EditorElement {
                         window,
                         cx,
                     );
-                    let indent_guides_for_spacers = indent_guides.clone();
 
                     let blocks = if is_minimap {
                         Default::default()
@@ -11201,7 +11204,7 @@ impl Element for EditorElement {
                                     &latest_selection_anchors,
                                     is_row_soft_wrapped,
                                     sticky_header_excerpt_id,
-                                    &indent_guides_for_spacers,
+                                    &indent_guides,
                                     window,
                                     cx,
                                 )

@@ -23,7 +23,10 @@ use util::{ResultExt, TryFutureExt};
 use crate::{
     oauth::WwwAuthenticate,
     transport::{StdioTransport, Transport},
-    types::{CancelledParams, ClientNotification, Notification as _, notifications::Cancelled},
+    types::{
+        CancelledParams, ClientNotification, Notification as _, Request as _,
+        notifications::Cancelled, requests::Initialize,
+    },
 };
 
 const JSON_RPC_VERSION: &str = "2.0";
@@ -423,6 +426,9 @@ impl Client {
                     }),
                 );
             });
+        // The handler is removed here rather than in each branch below, so a
+        // response that arrives after cancellation or a timeout is dropped
+        // instead of being delivered to a receiver that is already gone.
         let _remove_response_handler = util::defer({
             let response_handlers = self.response_handlers.clone();
             let request_id = request_id.clone();
@@ -488,12 +494,24 @@ impl Client {
                     Cancelled::METHOD,
                     ClientNotification::Cancelled(CancelledParams {
                         request_id: RequestId::Int(id),
-                        reason: None
-                    })
-                ).log_err();
+                        reason: None,
+                    }),
+                )
+                .log_err();
                 anyhow::bail!(RequestCanceled)
             }
             _ = timeout_fut => {
+                if method != Initialize::METHOD {
+                    self.notify(
+                        Cancelled::METHOD,
+                        ClientNotification::Cancelled(CancelledParams {
+                            request_id: RequestId::Int(id),
+                            reason: timeout
+                                .map(|timeout| format!("Request timed out after {timeout:?}")),
+                        }),
+                    )
+                    .log_err();
+                }
                 log::error!(
                     "cancelled csp request task for {method:?} id {id} which took over {:?}",
                     timeout
@@ -638,3 +656,9 @@ impl Drop for NotificationSubscription {
         });
     }
 }
+
+/// The unit tests live in a `*_tests.rs` file so `check file-size`,
+/// which skips those, does not count them against this file.
+#[cfg(test)]
+#[path = "client_tests.rs"]
+mod tests;

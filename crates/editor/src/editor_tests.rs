@@ -26132,6 +26132,351 @@ async fn test_on_type_formatting_is_applied_after_autoindent(cx: &mut TestAppCon
     assert!(request.next().await.is_none());
 }
 
+async fn assert_on_type_formatting_request_position(
+    async_autoindent: bool,
+    trigger: &'static str,
+    initial_state: &str,
+    edit: impl FnOnce(&mut Editor, &mut Window, &mut Context<Editor>),
+    expected_position: lsp::Position,
+    expected_state: &str,
+    cx: &mut TestAppContext,
+) {
+    let mut cx = EditorLspTestContext::new_typescript(
+        lsp::ServerCapabilities {
+            document_on_type_formatting_provider: Some(lsp::DocumentOnTypeFormattingOptions {
+                first_trigger_character: trigger.to_string(),
+                more_trigger_character: None,
+            }),
+            ..Default::default()
+        },
+        cx,
+    )
+    .await;
+
+    cx.set_state(initial_state);
+    if async_autoindent {
+        cx.update_buffer(|buffer, _| buffer.set_sync_parse_timeout(None));
+    }
+
+    let mut request = cx.set_request_handler::<lsp::request::OnTypeFormatting, _, _>(
+        move |_, params, _| async move {
+            assert_eq!(params.ch, trigger);
+            assert_eq!(params.text_document_position.position, expected_position);
+            Ok(Some(vec![]))
+        },
+    );
+
+    cx.update_editor(edit);
+    cx.run_until_parked();
+
+    cx.assert_editor_state(expected_state);
+    assert!(request.next().await.is_some());
+}
+
+#[gpui::test]
+async fn test_on_type_formatting_position_stays_after_trigger_while_autoindent_is_pending(
+    cx: &mut TestAppContext,
+) {
+    init_test(cx, |_| {});
+
+    let mut cx = EditorLspTestContext::new_rust(
+        lsp::ServerCapabilities {
+            document_on_type_formatting_provider: Some(lsp::DocumentOnTypeFormattingOptions {
+                first_trigger_character: "=".to_string(),
+                more_trigger_character: None,
+            }),
+            ..Default::default()
+        },
+        cx,
+    )
+    .await;
+
+    cx.set_state("fn f() {\n    let n ˇ1\n}\n");
+    cx.update_buffer(|buffer, _| buffer.set_sync_parse_timeout(None));
+
+    let mut request =
+        cx.set_request_handler::<lsp::request::OnTypeFormatting, _, _>(|_, params, _| async move {
+            assert_eq!(params.ch, "=");
+            assert_eq!(
+                params.text_document_position.position,
+                lsp::Position::new(1, 11)
+            );
+            Ok(Some(vec![]))
+        });
+
+    cx.update_editor(|editor, window, cx| {
+        editor.handle_input("=", window, cx);
+        editor.handle_input("2", window, cx);
+    });
+    cx.run_until_parked();
+
+    cx.assert_editor_state("fn f() {\n    let n =2ˇ1\n}\n");
+    assert!(request.next().await.is_some());
+}
+
+#[gpui::test]
+async fn test_on_type_formatting_advances_cursor_past_inserted_text(cx: &mut TestAppContext) {
+    init_test(cx, |_| {});
+
+    let yaml = Language::new(
+        LanguageConfig {
+            name: LanguageName::new_static("YAML"),
+            matcher: LanguageMatcher {
+                path_suffixes: vec!["yaml".to_owned()],
+                ..LanguageMatcher::default()
+            },
+            tab_size: Some(NonZeroU32::new(2).unwrap()),
+            ..LanguageConfig::default()
+        },
+        None,
+    );
+    let mut cx = EditorLspTestContext::new(
+        yaml,
+        lsp::ServerCapabilities {
+            document_on_type_formatting_provider: Some(lsp::DocumentOnTypeFormattingOptions {
+                first_trigger_character: String::from("\n"),
+                more_trigger_character: None,
+            }),
+            ..lsp::ServerCapabilities::default()
+        },
+        cx,
+    )
+    .await;
+
+    cx.set_state("test:\n  - aˇ\n");
+
+    let mut request =
+        cx.set_request_handler::<lsp::request::OnTypeFormatting, _, _>(|_, params, _| async move {
+            let position = params.text_document_position.position;
+            assert_eq!(position, lsp::Position::new(2, 2));
+            Ok(Some(vec![lsp::TextEdit {
+                range: lsp::Range::new(position, position),
+                new_text: String::from("- "),
+            }]))
+        });
+
+    cx.update_editor(|editor, window, cx| editor.newline(&Newline, window, cx));
+    cx.run_until_parked();
+
+    cx.assert_editor_state("test:\n  - a\n  - ˇ\n");
+    assert!(request.next().await.is_some());
+}
+
+#[gpui::test]
+async fn test_on_type_formatting_after_newline_uses_autoindented_position(cx: &mut TestAppContext) {
+    init_test(cx, |_| {});
+    for async_autoindent in [false, true] {
+        let mut cx = EditorLspTestContext::new_typescript(
+            lsp::ServerCapabilities {
+                document_on_type_formatting_provider: Some(lsp::DocumentOnTypeFormattingOptions {
+                    first_trigger_character: String::from("\n"),
+                    more_trigger_character: None,
+                }),
+                ..lsp::ServerCapabilities::default()
+            },
+            cx,
+        )
+        .await;
+
+        cx.set_state("function foo() {ˇ}\n");
+        if async_autoindent {
+            cx.update_buffer(|buffer, _| buffer.set_sync_parse_timeout(None));
+        }
+
+        let mut request = cx.set_request_handler::<lsp::request::OnTypeFormatting, _, _>(
+            |_, params, _| async move {
+                let position = params.text_document_position.position;
+                assert_eq!(position, lsp::Position::new(1, 4));
+                let next_line = lsp::Position::new(position.line + 1, 0);
+                Ok(Some(vec![lsp::TextEdit {
+                    range: lsp::Range::new(next_line, next_line),
+                    new_text: String::from("end\n"),
+                }]))
+            },
+        );
+
+        cx.update_editor(|editor, window, cx| editor.newline(&Newline, window, cx));
+        cx.run_until_parked();
+
+        cx.assert_editor_state("function foo() {\n    ˇ\nend\n}\n");
+        assert!(request.next().await.is_some());
+    }
+}
+
+#[gpui::test]
+async fn test_on_type_formatting_newline_preserves_blank_cursor_line_indent(
+    cx: &mut TestAppContext,
+) {
+    init_test(cx, |_| {});
+    let mut cx = EditorLspTestContext::new_rust(
+        lsp::ServerCapabilities {
+            document_on_type_formatting_provider: Some(lsp::DocumentOnTypeFormattingOptions {
+                first_trigger_character: String::from("\n"),
+                more_trigger_character: None,
+            }),
+            ..lsp::ServerCapabilities::default()
+        },
+        cx,
+    )
+    .await;
+    cx.set_state("fn f() {\n    let payslip=order_payslip(ˇ);\n}\n");
+
+    let mut request =
+        cx.set_request_handler::<lsp::request::OnTypeFormatting, _, _>(|_, params, _| async move {
+            assert_eq!(
+                params.text_document_position.position,
+                lsp::Position::new(2, 8)
+            );
+            Ok(Some(vec![
+                lsp::TextEdit {
+                    range: lsp::Range::new(lsp::Position::new(1, 15), lsp::Position::new(1, 16)),
+                    new_text: String::from(" = "),
+                },
+                lsp::TextEdit {
+                    range: lsp::Range::new(lsp::Position::new(1, 30), lsp::Position::new(3, 4)),
+                    new_text: String::from("\n\n    "),
+                },
+            ]))
+        });
+
+    cx.update_editor(|editor, window, cx| editor.newline(&Newline, window, cx));
+    cx.run_until_parked();
+
+    cx.assert_editor_state("fn f() {\n    let payslip = order_payslip(\n        ˇ\n    );\n}\n");
+    assert!(request.next().await.is_some());
+}
+
+#[gpui::test]
+async fn test_on_type_formatting_after_newline_keeps_whitespace_after_cursor(
+    cx: &mut TestAppContext,
+) {
+    init_test(cx, |settings| {
+        settings.defaults.auto_indent = Some(settings::AutoIndentMode::None)
+    });
+    for whitespace in ["    ", "\t\t", " \t "] {
+        assert_on_type_formatting_request_position(
+            false,
+            "\n",
+            &format!("function f() {{ˇ{whitespace}let n = 1;\n}}\n"),
+            |editor, window, cx| editor.newline(&Newline, window, cx),
+            lsp::Position::new(1, 0),
+            &format!("function f() {{\nˇ{whitespace}let n = 1;\n}}\n"),
+            cx,
+        )
+        .await;
+    }
+}
+
+#[gpui::test]
+async fn test_on_type_formatting_after_newline_ignores_subsequent_input(cx: &mut TestAppContext) {
+    init_test(cx, |settings| {
+        settings.defaults.auto_indent = Some(settings::AutoIndentMode::None)
+    });
+    assert_on_type_formatting_request_position(
+        false,
+        "\n",
+        "function f() {}ˇ",
+        |editor, window, cx| {
+            editor.newline(&Newline, window, cx);
+            editor.handle_input("function g() {}\nfunction h() {}", window, cx);
+        },
+        lsp::Position::new(1, 0),
+        "function f() {}\nfunction g() {}\nfunction h() {}ˇ",
+        cx,
+    )
+    .await;
+}
+
+#[gpui::test]
+async fn test_on_type_formatting_after_newline_with_existing_indent(cx: &mut TestAppContext) {
+    init_test(cx, |_| {});
+    for async_autoindent in [false, true] {
+        for (whitespace, expected_whitespace, expected_column) in [
+            ("    ", "ˇ    ", 0),
+            ("        ", "ˇ    ", 0),
+            ("\t", "    ˇ", 4),
+        ] {
+            assert_on_type_formatting_request_position(
+                async_autoindent,
+                "\n",
+                &format!("function f() {{ˇ{whitespace}let n = 1;\n}}\n"),
+                |editor, window, cx| editor.newline(&Newline, window, cx),
+                lsp::Position::new(1, expected_column),
+                &format!("function f() {{\n{expected_whitespace}let n = 1;\n}}\n"),
+                cx,
+            )
+            .await;
+        }
+    }
+}
+
+#[gpui::test]
+async fn test_on_type_formatting_after_newline_ignores_input_while_autoindent_is_pending(
+    cx: &mut TestAppContext,
+) {
+    init_test(cx, |_| {});
+    for (previous_line, input, expected_line, expected_column) in [
+        ("    let n = 1;", "n", "    nˇ", 4),
+        ("    let n = 1;", "n;\nn", "    n;\n    nˇ", 4),
+        ("    let n = 1;", " n", "    nˇ", 3),
+        ("", " n", "    nˇ", 3),
+        ("    let n = 1;", "\tn", "   \tnˇ", 3),
+    ] {
+        assert_on_type_formatting_request_position(
+            true,
+            "\n",
+            &format!("function f() {{\n{previous_line}ˇ\n}}\n"),
+            |editor, window, cx| {
+                editor.newline(&Newline, window, cx);
+                editor.handle_input(input, window, cx);
+            },
+            lsp::Position::new(2, expected_column),
+            &format!("function f() {{\n{previous_line}\n{expected_line}\n}}\n"),
+            cx,
+        )
+        .await;
+    }
+}
+
+#[gpui::test]
+async fn test_on_type_formatting_after_outdenting_trigger(cx: &mut TestAppContext) {
+    init_test(cx, |_| {});
+    for async_autoindent in [false, true] {
+        let mut cx = EditorLspTestContext::new_rust(
+            lsp::ServerCapabilities {
+                document_on_type_formatting_provider: Some(lsp::DocumentOnTypeFormattingOptions {
+                    first_trigger_character: "}".to_string(),
+                    more_trigger_character: None,
+                }),
+                ..Default::default()
+            },
+            cx,
+        )
+        .await;
+
+        cx.set_state("fn f() {\n    let n = 1;\n    ˇ\n");
+        if async_autoindent {
+            cx.update_buffer(|buffer, _| buffer.set_sync_parse_timeout(None));
+        }
+
+        let mut request = cx.set_request_handler::<lsp::request::OnTypeFormatting, _, _>(
+            |_, params, _| async move {
+                assert_eq!(
+                    params.text_document_position.position,
+                    lsp::Position::new(2, 1)
+                );
+                Ok(Some(vec![]))
+            },
+        );
+
+        cx.update_editor(|editor, window, cx| editor.handle_input("}", window, cx));
+        cx.run_until_parked();
+
+        cx.assert_editor_state("fn f() {\n    let n = 1;\n}ˇ\n");
+        assert!(request.next().await.is_some());
+    }
+}
+
 #[gpui::test]
 async fn test_language_server_restart_due_to_settings_change(cx: &mut TestAppContext) {
     init_test(cx, |_| {});
@@ -32839,6 +33184,67 @@ async fn test_find_enclosing_node_with_task(cx: &mut TestAppContext) {
         });
         let (_, row, _) = editor.find_enclosing_node_task(cx).unwrap();
         assert_eq!(row, 8, "Should find task when cursor is on function name");
+    });
+}
+
+#[gpui::test]
+fn test_run_indicators_after_edit_before_runnables_refresh(cx: &mut TestAppContext) {
+    init_test(cx, |_| {});
+    let buffer = cx.new(|cx| Buffer::local("a\n".repeat(20), cx));
+    let multi_buffer = cx.new(|cx| MultiBuffer::singleton(buffer.clone(), cx));
+    let editor = cx.add_window(|window, cx| build_editor(multi_buffer, window, cx));
+
+    _ = editor.update(cx, |editor, window, cx| {
+        let buffer_id = buffer.read(cx).remote_id();
+        let runnable = |offset| RunnableTasks {
+            templates: Vec::new(),
+            offset,
+            column: 0,
+            extra_variables: HashMap::default(),
+            context_range: BufferOffset(0)..BufferOffset(0),
+        };
+
+        // A refresh can store rows computed before an edit.
+        let old_snapshot = editor.buffer().read(cx).snapshot(cx);
+        buffer.update(cx, |buffer, cx| {
+            buffer.edit([(0..0, "\n".repeat(10))], None, cx)
+        });
+        for row in [2, 4] {
+            let anchor = old_snapshot.anchor_before(Point::new(row, 0));
+            editor.insert_runnables(&old_snapshot, (buffer_id, row), runnable(anchor), cx);
+        }
+
+        let snapshot = editor.snapshot(window, cx);
+        let rows =
+            editor.active_run_indicators(Point::new(10, 0)..Point::new(15, 0), &snapshot, cx);
+        assert_eq!(rows, HashSet::from_iter([DisplayRow(12), DisplayRow(14)]));
+
+        // A refresh of the edited buffer replaces those rows. Rows are looked up by row: row 16
+        // is skipped, though its anchor is in the range.
+        let new_snapshot = editor.buffer().read(cx).snapshot(cx);
+        for (row, anchor_row) in [(13, 13), (15, 15), (16, 14)] {
+            let anchor = new_snapshot.anchor_before(Point::new(anchor_row, 0));
+            editor.insert_runnables(&new_snapshot, (buffer_id, row), runnable(anchor), cx);
+        }
+        assert!(editor.runnables.runnables((buffer_id, 2)).is_none());
+        let rows =
+            editor.active_run_indicators(Point::new(13, 0)..Point::new(15, 0), &snapshot, cx);
+        assert_eq!(rows, HashSet::from_iter([DisplayRow(13), DisplayRow(15)]));
+
+        // An undone edit changes the version but not the text: a refresh keeps the rows.
+        buffer.update(cx, |buffer, cx| {
+            buffer.edit([(0..0, "a")], None, cx);
+            buffer.undo(cx);
+        });
+        let new_snapshot = editor.buffer().read(cx).snapshot(cx);
+        let anchor = new_snapshot.anchor_before(Point::new(16, 0));
+        editor.insert_runnables(&new_snapshot, (buffer_id, 16), runnable(anchor), cx);
+        let version = buffer.read(cx).version();
+        assert!(editor.runnables.has_cached(buffer_id, &version));
+        let snapshot = editor.snapshot(window, cx);
+        let rows =
+            editor.active_run_indicators(Point::new(13, 0)..Point::new(15, 0), &snapshot, cx);
+        assert_eq!(rows, HashSet::from_iter([DisplayRow(13), DisplayRow(15)]));
     });
 }
 
@@ -44807,7 +45213,7 @@ async fn test_custom_fallback_highlights(cx: &mut TestAppContext) {
     for (test_case, expected) in test_cases {
         let custom_rust_lang = Arc::into_inner(rust_lang())
             .unwrap()
-            .with_highlights_query(format!(r#"(type_identifier) {test_case}"#).as_str())
+            .with_highlights_query(format! {r#"(type_identifier) {test_case}"#})
             .unwrap();
         let theme = setup_syntax_highlighting(Arc::new(custom_rust_lang), &mut cx);
         let expected = expected.map_or_else(Vec::new, |expected_color| {

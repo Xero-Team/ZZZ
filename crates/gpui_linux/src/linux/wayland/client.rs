@@ -1,6 +1,7 @@
 use std::{
     cell::{RefCell, RefMut},
     hash::Hash,
+    ops::Range,
     os::fd::{AsRawFd, BorrowedFd},
     path::PathBuf,
     rc::{Rc, Weak},
@@ -327,6 +328,7 @@ pub(crate) struct WaylandClientState {
     text_input: Option<zwp_text_input_v3::ZwpTextInputV3>,
     pre_edit_text: Option<String>,
     ime_pre_edit: Option<String>,
+    ime_pre_edit_range: Option<Range<usize>>,
     composing: bool,
     last_ime_cursor_rectangle: Option<ImeCursorRectangle>,
     // Surface to Window mapping
@@ -862,6 +864,7 @@ impl WaylandClient {
             text_input: None,
             pre_edit_text: None,
             ime_pre_edit: None,
+            ime_pre_edit_range: None,
             composing: false,
             last_ime_cursor_rectangle: None,
             outputs: HashMap::default(),
@@ -1609,6 +1612,7 @@ impl Dispatch<wl_seat::WlSeat, ()> for WaylandClientStatePtr {
                 if let Some(text_input) = state.text_input.take() {
                     text_input.destroy();
                     state.ime_pre_edit = None;
+                    state.ime_pre_edit_range = None;
                     state.composing = false;
                 }
 
@@ -1818,7 +1822,8 @@ impl Dispatch<wl_keyboard::WlKeyboard, ()> for WaylandClientStatePtr {
                                     let pre_edit =
                                         state.pre_edit_text.clone().unwrap_or(String::default());
                                     drop(state);
-                                    focused_window.handle_ime(ImeInput::SetMarkedText(pre_edit));
+                                    focused_window
+                                        .handle_ime(ImeInput::SetMarkedText(pre_edit, None));
                                     state = client.borrow_mut();
                                 }
 
@@ -1839,7 +1844,7 @@ impl Dispatch<wl_keyboard::WlKeyboard, ()> for WaylandClientStatePtr {
                                     }
                                     if let Some(current_key) = new_pre_edit {
                                         focused_window
-                                            .handle_ime(ImeInput::SetMarkedText(current_key));
+                                            .handle_ime(ImeInput::SetMarkedText(current_key, None));
                                     }
                                     compose.feed(keysym);
                                     state = client.borrow_mut();
@@ -1962,8 +1967,15 @@ impl Dispatch<zwp_text_input_v3::ZwpTextInputV3, ()> for WaylandClientStatePtr {
                     }
                 }
             }
-            zwp_text_input_v3::Event::PreeditString { text, .. } => {
+            zwp_text_input_v3::Event::PreeditString {
+                text,
+                cursor_begin,
+                cursor_end,
+            } => {
                 state.composing = true;
+                state.ime_pre_edit_range = text.as_deref().and_then(|text| {
+                    utf8_byte_range_to_utf16_range(text, cursor_begin, cursor_end)
+                });
                 state.ime_pre_edit = text;
             }
             zwp_text_input_v3::Event::Done { serial } => {
@@ -1974,8 +1986,9 @@ impl Dispatch<zwp_text_input_v3::ZwpTextInputV3, ()> for WaylandClientStatePtr {
                 };
 
                 if let Some(text) = state.ime_pre_edit.take() {
+                    let range = state.ime_pre_edit_range.take();
                     drop(state);
-                    window.handle_ime(ImeInput::SetMarkedText(text));
+                    window.handle_ime(ImeInput::SetMarkedText(text, range));
                     if let Some(area) = window.get_ime_area() {
                         let mut state = client.borrow_mut();
                         set_ime_cursor_rectangle_after_done(
@@ -1987,6 +2000,7 @@ impl Dispatch<zwp_text_input_v3::ZwpTextInputV3, ()> for WaylandClientStatePtr {
                     }
                 } else {
                     state.composing = false;
+                    state.ime_pre_edit_range = None;
                     drop(state);
                     window.handle_ime(ImeInput::DeleteText);
                 }
@@ -1994,6 +2008,21 @@ impl Dispatch<zwp_text_input_v3::ZwpTextInputV3, ()> for WaylandClientStatePtr {
             _ => {}
         }
     }
+}
+
+fn utf8_byte_range_to_utf16_range(
+    text: &str,
+    cursor_begin: i32,
+    cursor_end: i32,
+) -> Option<Range<usize>> {
+    let begin = usize::try_from(cursor_begin).ok()?;
+    let end = usize::try_from(cursor_end).ok()?;
+    if begin > end {
+        return None;
+    }
+    let start_utf16 = text.get(..begin)?.encode_utf16().count();
+    let end_utf16 = text.get(..end)?.encode_utf16().count();
+    Some(start_utf16..end_utf16)
 }
 
 fn linux_button_to_gpui(button: u32) -> Option<MouseButton> {
@@ -2839,219 +2868,8 @@ impl Dispatch<XdgDialogV1, ()> for WaylandClientStatePtr {
     }
 }
 
+/// The unit tests live in a `*_tests.rs` file so `check file-size`,
+/// which skips those, does not count them against this file.
 #[cfg(test)]
-mod tests {
-    use std::cell::Cell;
-
-    use super::*;
-
-    #[derive(Clone)]
-    struct FakeDataOffer {
-        name: &'static str,
-        finished: Rc<Cell<bool>>,
-        destroyed: Rc<Cell<bool>>,
-    }
-
-    impl FakeDataOffer {
-        fn new(name: &'static str) -> Self {
-            Self {
-                name,
-                finished: Rc::new(Cell::new(false)),
-                destroyed: Rc::new(Cell::new(false)),
-            }
-        }
-    }
-
-    impl FileDragDataOffer for FakeDataOffer {
-        fn finish(&self) {
-            self.finished.set(true);
-        }
-
-        fn destroy(&self) {
-            self.destroyed.set(true);
-        }
-    }
-
-    fn drag_state() -> DragState<FakeDataOffer, &'static str> {
-        DragState {
-            data_offer: None,
-            window: None,
-            position: Point::default(),
-            uri_read_generation: 0,
-        }
-    }
-
-    fn complete_drag_uri_read(
-        drag: &mut DragState<FakeDataOffer, &'static str>,
-        generation: u64,
-        data_offer: FakeDataOffer,
-        window: &'static str,
-    ) -> Option<(&'static str, PlatformInput)> {
-        drag.complete_uri_read(
-            generation,
-            data_offer,
-            window,
-            Point::default(),
-            gpui::ExternalPaths(SmallVec::from_vec(vec![PathBuf::from("/tmp/file")])),
-        )
-    }
-
-    fn record_entered(
-        input: Option<(&'static str, PlatformInput)>,
-        entered_windows: &mut Vec<&'static str>,
-    ) {
-        if let Some((window, PlatformInput::FileDrop(FileDropEvent::Entered { .. }))) = input {
-            entered_windows.push(window);
-        }
-    }
-
-    #[test]
-    fn leave_discards_pending_drag_uri_read() {
-        let mut drag = drag_state();
-        let data_offer = FakeDataOffer::new("A");
-        let generation = drag.begin_uri_read();
-        let mut entered_windows = Vec::new();
-
-        record_entered(drag.handle_leave(), &mut entered_windows);
-        record_entered(
-            complete_drag_uri_read(&mut drag, generation, data_offer.clone(), "window A"),
-            &mut entered_windows,
-        );
-
-        assert!(entered_windows.is_empty());
-        assert!(data_offer.destroyed.get());
-        assert!(drag.data_offer.is_none());
-        assert!(drag.window.is_none());
-    }
-
-    #[test]
-    fn drop_then_leave_discards_pending_drag_uri_read() {
-        let mut drag = drag_state();
-        let data_offer = FakeDataOffer::new("A");
-        let generation = drag.begin_uri_read();
-        let mut entered_windows = Vec::new();
-
-        record_entered(drag.handle_drop(), &mut entered_windows);
-        assert_ne!(drag.uri_read_generation, generation);
-        record_entered(drag.handle_leave(), &mut entered_windows);
-        record_entered(
-            complete_drag_uri_read(&mut drag, generation, data_offer.clone(), "window A"),
-            &mut entered_windows,
-        );
-
-        assert!(entered_windows.is_empty());
-        assert!(!data_offer.finished.get());
-        assert!(data_offer.destroyed.get());
-        assert!(drag.data_offer.is_none());
-        assert!(drag.window.is_none());
-    }
-
-    #[test]
-    fn stale_completion_preserves_newer_drag_destination() {
-        let mut drag = drag_state();
-        let data_offer_a = FakeDataOffer::new("A");
-        let generation_a = drag.begin_uri_read();
-        let mut entered_windows = Vec::new();
-        record_entered(drag.handle_leave(), &mut entered_windows);
-
-        let data_offer_b = FakeDataOffer::new("B");
-        let generation_b = drag.begin_uri_read();
-        record_entered(
-            complete_drag_uri_read(&mut drag, generation_b, data_offer_b.clone(), "window B"),
-            &mut entered_windows,
-        );
-        record_entered(
-            complete_drag_uri_read(&mut drag, generation_a, data_offer_a.clone(), "window A"),
-            &mut entered_windows,
-        );
-
-        assert_eq!(entered_windows, ["window B"]);
-        assert!(data_offer_a.destroyed.get());
-        assert!(!data_offer_b.destroyed.get());
-        assert_eq!(drag.data_offer.as_ref().map(|offer| offer.name), Some("B"));
-        assert_eq!(drag.window, Some("window B"));
-    }
-
-    #[derive(Default)]
-    struct FakeImeCursorRectangleSink {
-        cursor_rectangles: RefCell<Vec<(i32, i32, i32, i32)>>,
-        commit_count: Cell<usize>,
-    }
-
-    impl ImeCursorRectangleSink for FakeImeCursorRectangleSink {
-        fn set_ime_cursor_rectangle(&self, x: i32, y: i32, width: i32, height: i32) {
-            self.cursor_rectangles
-                .borrow_mut()
-                .push((x, y, width, height));
-        }
-
-        fn commit_ime_state(&self) {
-            self.commit_count.set(self.commit_count.get() + 1);
-        }
-    }
-
-    fn ime_cursor_bounds(x: f32) -> Bounds<Pixels> {
-        Bounds::new(point(px(x), px(20.25)), size(px(1.0), px(18.75)))
-    }
-
-    #[test]
-    fn caches_cursor_rectangle_committed_after_done() {
-        let text_input = FakeImeCursorRectangleSink::default();
-        let mut last_ime_cursor_rectangle = None;
-        let initial_bounds = ime_cursor_bounds(10.0);
-        let updated_bounds = ime_cursor_bounds(20.0);
-
-        update_ime_cursor_rectangle(&text_input, &mut last_ime_cursor_rectangle, initial_bounds);
-        set_ime_cursor_rectangle_after_done(
-            &text_input,
-            &mut last_ime_cursor_rectangle,
-            updated_bounds,
-            true,
-        );
-        update_ime_cursor_rectangle(&text_input, &mut last_ime_cursor_rectangle, updated_bounds);
-
-        assert_eq!(text_input.commit_count.get(), 2);
-        assert_eq!(text_input.cursor_rectangles.borrow().len(), 2);
-    }
-
-    #[test]
-    fn skips_unchanged_cursor_rectangle_after_done() {
-        let text_input = FakeImeCursorRectangleSink::default();
-        let mut last_ime_cursor_rectangle = None;
-        let bounds = ime_cursor_bounds(10.0);
-
-        update_ime_cursor_rectangle(&text_input, &mut last_ime_cursor_rectangle, bounds);
-        set_ime_cursor_rectangle_after_done(
-            &text_input,
-            &mut last_ime_cursor_rectangle,
-            bounds,
-            true,
-        );
-
-        assert_eq!(text_input.commit_count.get(), 1);
-        assert_eq!(text_input.cursor_rectangles.borrow().len(), 1);
-    }
-
-    #[test]
-    fn skips_cursor_rectangles_with_unchanged_protocol_coordinates() {
-        let text_input = FakeImeCursorRectangleSink::default();
-        let mut last_ime_cursor_rectangle = None;
-
-        update_ime_cursor_rectangle(
-            &text_input,
-            &mut last_ime_cursor_rectangle,
-            ime_cursor_bounds(10.25),
-        );
-        update_ime_cursor_rectangle(
-            &text_input,
-            &mut last_ime_cursor_rectangle,
-            ime_cursor_bounds(10.75),
-        );
-
-        assert_eq!(text_input.commit_count.get(), 1);
-        assert_eq!(
-            text_input.cursor_rectangles.borrow().as_slice(),
-            &[(10, 20, 1, 18)]
-        );
-    }
-}
+#[path = "client_tests.rs"]
+mod tests;

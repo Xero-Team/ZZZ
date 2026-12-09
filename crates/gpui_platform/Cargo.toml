@@ -46,7 +46,7 @@ gpui_macos.workspace = true
 gpui_ios.workspace = true
 
 [target.'cfg(target_os = "windows")'.dependencies]
-gpui_windows.workspace = true
+gpui_windows = { workspace = true, features = ["d3d11"] }
 gpui = { workspace = true, features = ["windows-manifest"] }
 
 [target.'cfg(any(target_os = "linux", target_os = "freebsd"))'.dependencies]

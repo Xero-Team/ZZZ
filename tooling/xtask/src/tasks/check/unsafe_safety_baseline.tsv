@@ -5,6 +5,10 @@
 # in the comment run directly above it; an `unsafe fn` also accepts a `# Safety`
 # doc section. A row is exact: documenting a block means lowering its number, and
 # a file that reaches zero loses its row.
+crates/gpui_d3d/src/d3d11/directx_atlas.rs	4
+crates/gpui_d3d/src/d3d11/directx_devices.rs	3
+crates/gpui_d3d/src/d3d11/directx_renderer.rs	46
+crates/gpui_d3d/src/direct_write.rs	111
 crates/askpass/src/encrypted_password.rs	2
 crates/bench_metrics/src/bench_metrics.rs	6
 crates/client/src/platform_info.rs	2
@@ -43,7 +47,7 @@ crates/gpui_macos/src/pasteboard.rs	20
 crates/gpui_macos/src/platform.rs	73
 crates/gpui_macos/src/screen_capture.rs	11
 crates/gpui_macos/src/window_appearance.rs	1
-crates/gpui_macos/src/window.rs	147
+crates/gpui_macos/src/window.rs	144
 crates/gpui/src/arena.rs	1
 crates/gpui/tests/frame_allocations.rs	5
 crates/gpui_web/src/dispatcher.rs	2
@@ -55,15 +59,11 @@ crates/gpui_windows/src/clipboard.rs	20
 crates/gpui_windows/src/destination_list.rs	10
 crates/gpui_windows/src/dialog.rs	12
 crates/gpui_windows/src/direct_manipulation.rs	7
-crates/gpui_windows/src/direct_write.rs	116
-crates/gpui_windows/src/directx_atlas.rs	4
-crates/gpui_windows/src/directx_devices.rs	6
-crates/gpui_windows/src/directx_renderer.rs	55
 crates/gpui_windows/src/dispatcher.rs	3
 crates/gpui_windows/src/display.rs	10
 crates/gpui_windows/src/events.rs	48
 crates/gpui_windows/src/keyboard.rs	4
-crates/gpui_windows/src/platform.rs	61
+crates/gpui_windows/src/platform.rs	60
 crates/gpui_windows/src/system_settings.rs	2
 crates/gpui_windows/src/util.rs	8
 crates/gpui_windows/src/vsync.rs	3

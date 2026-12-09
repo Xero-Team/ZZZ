@@ -1,7 +1,7 @@
 //! Requires the three hand-written gpui shader backends to stay in step.
 //!
 //! The same rendering primitives are implemented three times: `gpui_wgpu` in
-//! WGSL, `gpui_windows` in HLSL, and `gpui_apple` in MSL. MSL cannot drift on
+//! WGSL, `gpui_d3d` in HLSL, and `gpui_apple` in MSL. MSL cannot drift on
 //! layout, because its struct declarations come from a header generated out of
 //! the Rust types; the other two are written by hand against those same
 //! `#[repr(C)]` structs. Nothing compiled the three in one job, so a struct
@@ -24,7 +24,7 @@ use anyhow::{Result, bail};
 
 const WGSL: &str = "crates/gpui_wgpu/src/shaders.wgsl";
 const WGSL_SUBPIXEL: &str = "crates/gpui_wgpu/src/shaders_subpixel.wgsl";
-const HLSL: &str = "crates/gpui_windows/src/shaders.hlsl";
+const HLSL: &str = "crates/gpui_d3d/src/shaders.hlsl";
 const MSL: &str = "crates/gpui_apple/src/shaders.metal";
 const WGPU_PIPELINES: &str = "crates/gpui_wgpu/src/wgpu_renderer.rs";
 

@@ -19,6 +19,7 @@ mod inlay_hints;
 pub mod json_language_server_ext;
 pub mod log_store;
 pub mod lsp_ext_command;
+pub mod on_type_formatting;
 pub mod rust_analyzer_ext;
 mod semantic_tokens;
 pub mod vue_language_server_ext;
@@ -3577,25 +3578,32 @@ impl LocalLspStore {
         buffer_to_edit: Entity<Buffer>,
         edits: Vec<lsp::TextEdit>,
         push_to_history: bool,
+        preserved_line_cursor: Option<PointUtf16>,
         _: Arc<CachedLspAdapter>,
         language_server: Arc<LanguageServer>,
         cx: &mut AsyncApp,
     ) -> Result<Option<Transaction>> {
-        let edits = this
-            .update(cx, |this, cx| {
-                this.as_local_mut()
-                    .expect("should be a local instance")
-                    .edits_from_lsp(
-                        &buffer_to_edit,
-                        edits,
-                        language_server.server_id(),
-                        None,
-                        cx,
-                    )
-            })
-            .await?;
+        let (edits, version) = this.update(cx, |this, cx| {
+            let version = buffer_to_edit.read(cx).version();
+            let edits = this
+                .as_local_mut()
+                .expect("should be a local instance")
+                .edits_from_lsp_with_preserved_blank_line(
+                    &buffer_to_edit,
+                    edits,
+                    language_server.server_id(),
+                    None,
+                    preserved_line_cursor,
+                    cx,
+                );
+            (edits, version)
+        });
+        let edits = edits.await?;
 
         let transaction = buffer_to_edit.update(cx, |buffer, cx| {
+            if preserved_line_cursor.is_some() && buffer.version() != version {
+                return None;
+            }
             buffer.finalize_last_transaction();
             buffer.start_transaction();
             for (range, text) in edits {
@@ -3631,6 +3639,20 @@ impl LocalLspStore {
         version: Option<i32>,
         cx: &mut Context<LspStore>,
     ) -> Task<Result<Vec<(Range<Anchor>, Arc<str>)>>> {
+        self.edits_from_lsp_with_preserved_blank_line(
+            buffer, lsp_edits, server_id, version, None, cx,
+        )
+    }
+
+    fn edits_from_lsp_with_preserved_blank_line(
+        &mut self,
+        buffer: &Entity<Buffer>,
+        lsp_edits: impl 'static + Send + IntoIterator<Item = lsp::TextEdit>,
+        server_id: LanguageServerId,
+        version: Option<i32>,
+        preserved_line_cursor: Option<PointUtf16>,
+        cx: &mut Context<LspStore>,
+    ) -> Task<Result<Vec<(Range<Anchor>, Arc<str>)>>> {
         let snapshot = self.buffer_snapshot_for_lsp_version(buffer, server_id, version, cx);
         cx.background_spawn(async move {
             let snapshot = snapshot?;
@@ -3644,8 +3666,17 @@ impl LocalLspStore {
 
             lsp_edits.sort_by_key(|(range, _)| (range.start, range.end));
 
+            let preserved_line_cursor = preserved_line_cursor.filter(|_| {
+                lsp_edits.iter().all(|(range, _)| {
+                    snapshot.clip_point_utf16(range.start, Bias::Left) == range.start.0
+                        && snapshot.clip_point_utf16(range.end, Bias::Left) == range.end.0
+                })
+            });
+            let mut edits = preserved_line_cursor
+                .and_then(|cursor| Self::cursor_line_edits(&snapshot, &mut lsp_edits, cursor))
+                .unwrap_or_default();
+
             let mut lsp_edits = lsp_edits.into_iter().peekable();
-            let mut edits = Vec::new();
             while let Some((range, mut new_text)) = lsp_edits.next() {
                 // Clip invalid ranges provided by the language server.
                 let mut range = snapshot.clip_point_utf16(range.start, Bias::Left)

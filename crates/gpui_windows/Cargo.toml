@@ -12,9 +12,11 @@ workspace = true
 path = "src/gpui_windows.rs"
 
 [features]
-default = ["gpui/default"]
+default = ["gpui/default", "d3d11"]
+# Without a renderer, the Windows platform can run headless but cannot open windows.
+d3d11 = ["dep:gpui_d3d"]
 accessibility = ["gpui/accessibility", "dep:accesskit", "dep:accesskit_windows"]
-test-support = ["gpui/test-support"]
+test-support = ["gpui/test-support", "gpui_d3d?/test-support"]
 screen-capture = ["gpui/screen-capture", "scap"]
 
 [target.'cfg(target_os = "windows")'.dependencies]
@@ -24,6 +26,7 @@ anyhow.workspace = true
 collections.workspace = true
 futures.workspace = true
 gpui.workspace = true
+gpui_d3d = { workspace = true, optional = true }
 image.workspace = true
 itertools.workspace = true
 log.workspace = true
@@ -42,9 +45,6 @@ windows-registry = "0.101"
 [target.'cfg(target_os = "windows")'.dependencies.scap]
 workspace = true
 optional = true
-
-[target.'cfg(target_os = "windows")'.build-dependencies]
-windows-registry = "0.101"
 
 [target.'cfg(target_os = "windows")'.dev-dependencies]
 gpui = { workspace = true, features = ["test-support"] }

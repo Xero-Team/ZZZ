@@ -1,5 +1,5 @@
 use anyhow::Context as _;
-use language_core::{LanguageConfig, LanguageQueries, QUERY_FILENAME_PREFIXES};
+use language_core::{LanguageConfig, LanguageQueries, QueryFile, QueryFileContents};
 use rust_embed::RustEmbed;
 use std::borrow::Cow;
 use util::asset_str;
@@ -103,60 +103,56 @@ pub fn get_file(path: &str) -> Option<rust_embed::EmbeddedFile> {
     GrammarDir::get(path)
 }
 
-/// Load all `.scm` query files for a given language name into a `LanguageQueries`.
-///
-/// Multiple `.scm` files with the same prefix (e.g. `highlights.scm` and
-/// `highlights_extra.scm`) are concatenated together with their contents appended.
+/// Load all Tree-sitter query files for a given language name.
 pub fn load_queries(name: &str) -> LanguageQueries {
     load_queries_from_prefixes(&[name])
 }
 
 pub fn load_queries_for_config(name: &str, config: &LanguageConfig) -> LanguageQueries {
-    let mut prefixes = config
-        .query_layers
-        .iter()
-        .map(|layer| layer.as_ref())
-        .collect::<Vec<_>>();
-    prefixes.push(name);
-    load_queries_from_prefixes(&prefixes)
+    load_queries_from_prefixes(&query_prefixes(name, config))
 }
 
 pub fn load_queries_from_prefixes(prefixes: &[&str]) -> LanguageQueries {
-    let mut result = LanguageQueries::default();
+    LanguageQueries::from_files(load_query_files(prefixes))
+}
+
+fn query_prefixes<'a>(name: &'a str, config: &'a LanguageConfig) -> Vec<&'a str> {
+    config
+        .query_layers
+        .iter()
+        .map(|layer| layer.as_ref())
+        .chain(std::iter::once(name))
+        .collect()
+}
+
+/// Embedded query files for every supported query, with query layers
+/// concatenated in load order.
+fn load_query_files(prefixes: &[&str]) -> Vec<QueryFileContents> {
+    let mut files: Vec<QueryFileContents> = Vec::new();
     for prefix in prefixes {
-        append_queries_from_prefix(&mut result, prefix);
-    }
-    result
-}
-
-fn append_queries_from_prefix(result: &mut LanguageQueries, prefix: &str) {
-    for path in GrammarDir::iter() {
-        if let Some(remainder) = path.strip_prefix(prefix).and_then(|p| p.strip_prefix('/')) {
-            if !std::path::Path::new(remainder)
-                .extension()
-                .is_some_and(|ext| ext.eq_ignore_ascii_case("scm"))
-            {
+        for path in GrammarDir::iter() {
+            let Some(file_name) = path.strip_prefix(prefix).and_then(|p| p.strip_prefix('/'))
+            else {
                 continue;
-            }
-            for (query_prefix, query) in QUERY_FILENAME_PREFIXES {
-                if remainder.starts_with(query_prefix) {
-                    append_query(query(result), asset_str::<GrammarDir>(path.as_ref()));
-                }
+            };
+            let Ok(query_file) = file_name.parse::<QueryFile>() else {
+                continue;
+            };
+            let contents = asset_str::<GrammarDir>(path.as_ref());
+            match files.iter_mut().find(|file| file.query_file == query_file) {
+                Some(file) => append_query(&mut file.contents, contents),
+                None => files.push(QueryFileContents::new(query_file, contents)),
             }
         }
     }
+    files
 }
 
-fn append_query(target: &mut Option<Cow<'static, str>>, contents: Cow<'static, str>) {
-    match target {
-        None => *target = Some(contents),
-        Some(existing) => {
-            if !existing.is_empty() {
-                existing.to_mut().push('\n');
-            }
-            existing.to_mut().push_str(contents.as_ref());
-        }
+fn append_query(target: &mut Cow<'static, str>, contents: Cow<'static, str>) {
+    if !target.is_empty() {
+        target.to_mut().push('\n');
     }
+    target.to_mut().push_str(contents.as_ref());
 }
 
 #[cfg(test)]
@@ -363,14 +359,15 @@ mod tests {
             let Some(language) = grammars.get(grammar_name) else {
                 continue;
             };
-            let mut queries = load_queries_for_config(name, &config);
-            for (prefix, accessor) in QUERY_FILENAME_PREFIXES {
-                let Some(query) = accessor(&mut queries) else {
-                    continue;
-                };
+            let queries = load_query_files(&query_prefixes(name, &config));
+            for QueryFileContents {
+                query_file,
+                contents,
+            } in queries
+            {
                 checked += 1;
-                if let Err(error) = tree_sitter::Query::new(language, query) {
-                    failures.push(format!("{name}/{prefix}: {error}"));
+                if let Err(error) = tree_sitter::Query::new(language, &contents) {
+                    failures.push(format!("{name}/{}: {error}", query_file.file_name()));
                 }
             }
         }

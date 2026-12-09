@@ -2924,6 +2924,7 @@ impl LspCommand for OnTypeFormatting {
                 buffer,
                 edits,
                 self.push_to_history,
+                (self.trigger == "\n").then_some(self.position),
                 lsp_adapter,
                 lsp_server,
                 &mut cx,

@@ -1,5 +1,8 @@
+mod button;
 mod preview;
 mod repl_menu;
+
+use button::QuickActionBarButton;
 
 use agent_settings::AgentSettings;
 use editor::actions::{
@@ -11,9 +14,9 @@ use editor::actions::{
 use editor::code_context_menus::{CodeContextMenu, ContextMenuOrigin};
 use editor::{Editor, EditorSettings};
 use gpui::{
-    Action, Anchor, AnchoredPositionMode, ClickEvent, Context, ElementId, Entity, EventEmitter,
-    FocusHandle, Focusable, InteractiveElement, ParentElement, Render, Styled, Subscription,
-    WeakEntity, Window, anchored, deferred, point,
+    Action, Anchor, ClickEvent, Context, ElementId, Entity, EventEmitter, FocusHandle, Focusable,
+    InteractiveElement, ParentElement, Render, Styled, Subscription, WeakEntity, Window, anchored,
+    deferred,
 };
 use i18n::tr;
 use project::{DisableAiSettings, project_settings::DiagnosticSeverity};
@@ -217,13 +220,19 @@ impl Render for QuickActionBar {
                         }),
                 )
                 .children(code_action_element.map(|menu| {
-                    deferred(
-                        anchored()
-                            .position_mode(AnchoredPositionMode::Local)
-                            .position(point(px(20.), px(20.)))
-                            .anchor(Anchor::TopRight)
-                            .child(menu),
-                    )
+                    // Anchored uses its own layout origin; this zero-sized child pins that
+                    // origin to the button's bottom-right corner.
+                    div()
+                        .absolute()
+                        .top_full()
+                        .right_0()
+                        .size_0()
+                        .child(deferred(
+                            anchored()
+                                .anchor(Anchor::TopRight)
+                                .snap_to_window_with_margin(px(8.))
+                                .child(menu),
+                        ))
                 }))
         });
 
@@ -775,55 +784,6 @@ impl Render for QuickActionBar {
 }
 
 impl EventEmitter<ToolbarItemEvent> for QuickActionBar {}
-
-#[derive(IntoElement)]
-struct QuickActionBarButton {
-    id: ElementId,
-    icon: IconName,
-    toggled: bool,
-    action: Box<dyn Action>,
-    focus_handle: FocusHandle,
-    tooltip: SharedString,
-    on_click: Box<dyn Fn(&ClickEvent, &mut Window, &mut App)>,
-}
-
-impl QuickActionBarButton {
-    fn new(
-        id: impl Into<ElementId>,
-        icon: IconName,
-        toggled: bool,
-        action: Box<dyn Action>,
-        focus_handle: FocusHandle,
-        tooltip: impl Into<SharedString>,
-        on_click: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
-    ) -> Self {
-        Self {
-            id: id.into(),
-            icon,
-            toggled,
-            action,
-            focus_handle,
-            tooltip: tooltip.into(),
-            on_click: Box::new(on_click),
-        }
-    }
-}
-
-impl RenderOnce for QuickActionBarButton {
-    fn render(self, _window: &mut Window, _: &mut App) -> impl IntoElement {
-        let tooltip = self.tooltip.clone();
-        let action = self.action.boxed_clone();
-
-        IconButton::new(self.id.clone(), self.icon)
-            .icon_size(IconSize::Small)
-            .style(ButtonStyle::Subtle)
-            .toggle_state(self.toggled)
-            .tooltip(move |_window, cx| {
-                Tooltip::for_action_in(tooltip.clone(), &*action, &self.focus_handle, cx)
-            })
-            .on_click(move |event, window, cx| (self.on_click)(event, window, cx))
-    }
-}
 
 impl ToolbarItemView for QuickActionBar {
     fn set_active_pane_item(

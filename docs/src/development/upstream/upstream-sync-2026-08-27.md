@@ -323,7 +323,7 @@ queried live head.
 | 0cfb1ca1 | B     | cf89d27d     | Normalize Pyright and basedpyright analysis settings.                     |
 | 0a4a4a95 | B     | --           | Version follow to v1.18.0; superseded by the v1.19.0 follow `8ad9315d1e`. |
 | badd2157 | A     | 11aa380c     | Cherry-picked with `-x -s`.                                               |
-| 582e6a57 | C     | --           | Broad async language-loader and query API rewrite.                        |
+| 582e6a57 | C     | --           | Superseded: the 2026-12-09 sync absorbed the query model as `d0c75033a3`. |
 
 ### Applied work
 
@@ -369,7 +369,9 @@ commits.
   follow `8ad9315d1e`.
 - `582e6a57` adds public async language-loader and query-selection APIs across
   extension and grammar loading. It is an unisolatable architecture rewrite,
-  not a current ZZZ caller fix.
+  not a current ZZZ caller fix. Superseded 2026-12-09: the query model was
+  absorbed as `d0c75033a3`, first, so the compilation change that needed it
+  could follow as `0e467dbfd1`; the async loader chain stayed unported.
 
 ### Verification
 

@@ -4,10 +4,14 @@ use crate::{
     Interactivity, IntoElement, LayoutId, Length, ObjectFit, Pixels, RenderImage, Resource,
     SharedString, SharedUri, StyleRefinement, Styled, Task, Window, px,
 };
-use anyhow::Result;
+use anyhow::{Result, anyhow};
 
-use futures::Future;
+use futures::{AsyncReadExt as _, Future};
 use gpui_util::ResultExt;
+use http_client::{
+    AsyncBody, HttpClient, HttpRequestExt as _, RedirectPolicy, Request,
+    http::header::CONTENT_LENGTH,
+};
 use image::{
     AnimationDecoder, DynamicImage, Frame, ImageError, ImageFormat, Rgba,
     codecs::{gif::GifDecoder, webp::WebPDecoder},
@@ -16,7 +20,7 @@ use scheduler::Instant;
 use smallvec::SmallVec;
 use std::{
     fs,
-    io::{self, Cursor},
+    io::{self, Cursor, Read as _},
     ops::{Deref, DerefMut},
     path::{Path, PathBuf},
     str::FromStr,
@@ -29,6 +33,17 @@ use super::{Stateful, StatefulInteractiveElement};
 
 /// The delay before showing the loading state.
 pub const LOADING_DELAY: Duration = Duration::from_millis(200);
+
+const MAX_REMOTE_IMAGE_BYTES: u64 = 32 * 1024 * 1024; // 32 MiB
+
+/// Covers the whole request, from sending it to reading the last byte of the body.
+/// The app's `HttpClient` enforces it.
+const REMOTE_IMAGE_TIMEOUT: Duration = Duration::from_secs(60);
+
+const MAX_LOCAL_IMAGE_BYTES: u64 = 128 * 1024 * 1024; // 128 MiB
+
+/// The error only keeps the first line of a failure response body.
+const MAX_ERROR_BODY_BYTES: u64 = 1024; // 1 KiB
 
 /// A type alias to the resource loader that the `img()` element uses.
 ///
@@ -645,28 +660,9 @@ impl Asset for ImageAssetLoader {
         let asset_source = cx.asset_source().clone();
         async move {
             let bytes = match source.clone() {
-                Resource::Path(uri) => fs::read(uri.as_ref())?,
+                Resource::Path(path) => read_local_image(&path, MAX_LOCAL_IMAGE_BYTES)?,
                 Resource::Uri(uri) => {
-                    use anyhow::Context as _;
-                    use futures::AsyncReadExt as _;
-
-                    let mut response = client
-                        .get(uri.as_ref(), ().into(), true)
-                        .await
-                        .with_context(|| format!("loading image asset from {uri:?}"))?;
-                    let mut body = Vec::new();
-                    response.body_mut().read_to_end(&mut body).await?;
-                    if !response.status().is_success() {
-                        let mut body = String::from_utf8_lossy_owned(body);
-                        let first_line = body.lines().next().unwrap_or("").trim_end();
-                        body.truncate(first_line.len());
-                        return Err(ImageCacheError::BadStatus {
-                            uri,
-                            status: response.status(),
-                            body,
-                        });
-                    }
-                    body
+                    fetch_remote_image(client, &uri, MAX_REMOTE_IMAGE_BYTES).await?
                 }
                 Resource::Embedded(path) => {
                     let data = asset_source.load(&path).ok().flatten();
@@ -776,6 +772,109 @@ impl Asset for ImageAssetLoader {
     }
 }
 
+fn read_local_image(path: &Path, max_bytes: u64) -> Result<Vec<u8>, ImageCacheError> {
+    let too_large = || {
+        io::Error::new(
+            io::ErrorKind::FileTooLarge,
+            format!(
+                "image file {} exceeds the limit of {max_bytes} bytes",
+                path.display()
+            ),
+        )
+    };
+
+    // Opening a named pipe can block forever, so check the file type first.
+    let metadata = fs::metadata(path)?;
+    if !metadata.is_file() {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            format!("image path {} is not a regular file", path.display()),
+        )
+        .into());
+    }
+    if metadata.len() > max_bytes {
+        return Err(too_large().into());
+    }
+
+    // The file can grow after the metadata check, so cap the read too.
+    let file = fs::File::open(path)?;
+    let bytes = read_at_most(file, max_bytes, metadata.len() as usize)?.ok_or_else(too_large)?;
+    Ok(bytes)
+}
+
+/// Returns `None` if `reader` holds more than `max_bytes`. Reads at most one byte past the limit.
+fn read_at_most(
+    reader: impl io::Read,
+    max_bytes: u64,
+    capacity: usize,
+) -> io::Result<Option<Vec<u8>>> {
+    let mut bytes = Vec::with_capacity(capacity);
+    reader.take(max_bytes + 1).read_to_end(&mut bytes)?;
+    Ok((bytes.len() as u64 <= max_bytes).then_some(bytes))
+}
+
+async fn fetch_remote_image(
+    client: Arc<dyn HttpClient>,
+    uri: &SharedUri,
+    max_bytes: u64,
+) -> Result<Vec<u8>, ImageCacheError> {
+    use anyhow::Context as _;
+
+    let too_large = || {
+        ImageCacheError::from(anyhow!(
+            "image at {uri} exceeds the limit of {max_bytes} bytes"
+        ))
+    };
+
+    let request = Request::get(uri.as_ref())
+        .follow_redirects(RedirectPolicy::FollowAll)
+        .timeout(REMOTE_IMAGE_TIMEOUT)
+        .body(AsyncBody::default())
+        .with_context(|| format!("building image request for {uri:?}"))?;
+    let mut response = client
+        .send(request)
+        .await
+        .with_context(|| format!("loading image asset from {uri:?}"))?;
+
+    if !response.status().is_success() {
+        let mut body = Vec::new();
+        response
+            .body_mut()
+            .take(MAX_ERROR_BODY_BYTES)
+            .read_to_end(&mut body)
+            .await?;
+        let mut body = String::from_utf8_lossy(&body).into_owned();
+        let first_line = body.lines().next().unwrap_or("").trim_end();
+        body.truncate(first_line.len());
+        return Err(ImageCacheError::BadStatus {
+            uri: uri.clone(),
+            status: response.status(),
+            body,
+        });
+    }
+
+    // The header can be missing or wrong, so the capped read below still enforces the limit.
+    let content_length = response
+        .headers()
+        .get(CONTENT_LENGTH)
+        .and_then(|value| value.to_str().ok())
+        .and_then(|value| value.parse::<u64>().ok());
+    if content_length.is_some_and(|length| length > max_bytes) {
+        return Err(too_large());
+    }
+
+    let mut body = Vec::new();
+    response
+        .body_mut()
+        .take(max_bytes + 1)
+        .read_to_end(&mut body)
+        .await?;
+    if body.len() as u64 > max_bytes {
+        return Err(too_large());
+    }
+    Ok(body)
+}
+
 /// An error that can occur when interacting with the image cache.
 #[derive(Debug, Error, Clone)]
 pub enum ImageCacheError {
@@ -830,192 +929,8 @@ impl From<image::ImageError> for ImageCacheError {
     }
 }
 
+/// The unit tests live in a `*_tests.rs` file so `check file-size`,
+/// which skips those, does not count them against this file.
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::{ParentElement as _, TestAppContext, canvas, div, point, px, size};
-    use image::{Frame, ImageBuffer, Rgba};
-
-    const TEST_IMG_ID: &str = "test-img";
-
-    fn test_image(frame_count: usize) -> Arc<RenderImage> {
-        let frame = Frame::new(ImageBuffer::from_pixel(1, 1, Rgba([0, 0, 0, 0])));
-        Arc::new(RenderImage::new(SmallVec::from_iter(
-            (0..frame_count).map(|_| frame.clone()),
-        )))
-    }
-
-    fn test_image_with_size(width: u32, height: u32) -> Arc<RenderImage> {
-        let frame = Frame::new(ImageBuffer::from_pixel(width, height, Rgba([0, 0, 0, 0])));
-        Arc::new(RenderImage::new(SmallVec::from_elem(frame, 1)))
-    }
-
-    /// Overwrites the cached `frame_index` of the sibling `img` during paint.
-    fn seed_frame_index(frame_index: usize) -> impl IntoElement {
-        canvas(
-            |_, _, _| (),
-            move |_, _, window, _| {
-                window.with_global_id(TEST_IMG_ID.into(), |id, window| {
-                    window.with_element_state::<ImgState, _>(id, |state, _| {
-                        let mut state = state.expect("img state should be initialized");
-                        state.frame_index = frame_index;
-                        ((), state)
-                    });
-                });
-            },
-        )
-    }
-
-    #[gpui::test]
-    fn zero_frame_image_does_not_panic_on_paint(cx: &mut TestAppContext) {
-        cx.add_empty_window()
-            .draw(point(px(0.), px(0.)), size(px(100.), px(100.)), |_, _| {
-                img(ImageSource::Render(test_image(0))).into_any_element()
-            });
-    }
-
-    #[gpui::test]
-    fn image_object_fit_cover_crops_to_element_bounds(cx: &mut TestAppContext) {
-        let window = cx.add_empty_window();
-        let image = test_image_with_size(200, 100);
-        window.draw(point(px(0.), px(0.)), size(px(100.), px(100.)), |_, _| {
-            img(ImageSource::Render(image.clone()))
-                .size_full()
-                .object_fit(ObjectFit::Fill)
-                .into_any_element()
-        });
-        let full_tile = window.update(|window, _| {
-            window
-                .interaction
-                .rendered_frame
-                .scene
-                .polychrome_sprites
-                .last()
-                .expect("fill image should paint a sprite")
-                .tile
-        });
-
-        window.draw(point(px(10.), px(20.)), size(px(100.), px(100.)), |_, _| {
-            img(ImageSource::Render(image))
-                .size_full()
-                .object_fit(ObjectFit::Cover)
-                .into_any_element()
-        });
-
-        let (rendered_bounds, rendered_tile, scale_factor) = window.update(|window, _| {
-            let sprite = window
-                .interaction
-                .rendered_frame
-                .scene
-                .polychrome_sprites
-                .last()
-                .expect("cover image should paint a sprite");
-            (sprite.bounds, sprite.tile, window.scale_factor())
-        });
-        assert_eq!(
-            rendered_bounds,
-            Bounds {
-                origin: point(px(10.).scale(scale_factor), px(20.).scale(scale_factor)),
-                size: size(px(100.).scale(scale_factor), px(100.).scale(scale_factor)),
-            }
-        );
-        assert_eq!(
-            (
-                rendered_tile.bounds.origin.x.0 - full_tile.bounds.origin.x.0,
-                rendered_tile.bounds.origin.y.0 - full_tile.bounds.origin.y.0,
-                rendered_tile.bounds.size.width.0,
-                rendered_tile.bounds.size.height.0,
-            ),
-            (50, 0, 100, 100),
-        );
-        assert_eq!(rendered_tile.texture_id, full_tile.texture_id);
-        assert_eq!(rendered_tile.tile_id, full_tile.tile_id);
-        assert_eq!(rendered_tile.padding, full_tile.padding);
-        assert_eq!(rendered_tile.padding, 1);
-    }
-
-    #[gpui::test]
-    fn explicit_aspect_ratio_is_not_overridden_by_intrinsic_ratio(cx: &mut TestAppContext) {
-        let window = cx.add_empty_window();
-
-        // A portrait image in a square container
-        window.draw(point(px(0.), px(0.)), size(px(100.), px(100.)), |_, _| {
-            div()
-                .size(px(100.))
-                .overflow_hidden()
-                .child(
-                    img(ImageSource::Render(test_image_with_size(100, 200)))
-                        .size_full()
-                        .aspect_square()
-                        .object_fit(ObjectFit::Contain),
-                )
-                .into_any_element()
-        });
-
-        let (rendered_bounds, scale_factor) = window.update(|window, _| {
-            let sprite = window
-                .interaction
-                .rendered_frame
-                .scene
-                .polychrome_sprites
-                .last()
-                .expect("contained image should paint a sprite");
-            (sprite.bounds, window.scale_factor())
-        });
-
-        // The element stays 100x100, so the image is letterboxed horizontally
-        assert_eq!(
-            rendered_bounds,
-            Bounds {
-                origin: point(px(25.).scale(scale_factor), px(0.).scale(scale_factor)),
-                size: size(px(50.).scale(scale_factor), px(100.).scale(scale_factor)),
-            }
-        );
-    }
-
-    #[gpui::test]
-    fn image_object_fit_cover_clamps_corner_radii_to_visible_bounds(cx: &mut TestAppContext) {
-        let window = cx.add_empty_window();
-        window.draw(point(px(0.), px(0.)), size(px(100.), px(100.)), |_, _| {
-            img(ImageSource::Render(test_image_with_size(200, 100)))
-                .size_full()
-                .rounded(px(100.))
-                .object_fit(ObjectFit::Cover)
-                .into_any_element()
-        });
-
-        let (corner_radius, expected_corner_radius) = window.update(|window, _| {
-            (
-                window
-                    .interaction
-                    .rendered_frame
-                    .scene
-                    .polychrome_sprites
-                    .last()
-                    .map(|sprite| sprite.corner_radii.top_left),
-                px(50.).scale(window.scale_factor()),
-            )
-        });
-        assert_eq!(corner_radius, Some(expected_corner_radius));
-    }
-
-    #[gpui::test]
-    fn stale_frame_index_is_clamped_when_image_changes(cx: &mut TestAppContext) {
-        let window = cx.add_empty_window();
-
-        // Assert that a cached frame_index from a previous multi-frame image
-        // does not cause an out-of-bounds panic when the image is replaced
-        // with one that has fewer frames.
-        window.draw(point(px(0.), px(0.)), size(px(100.), px(100.)), |_, _| {
-            div()
-                .child(img(ImageSource::Render(test_image(5))).id(TEST_IMG_ID))
-                .child(seed_frame_index(4))
-                .into_any_element()
-        });
-        window.draw(point(px(0.), px(0.)), size(px(100.), px(100.)), |_, _| {
-            img(ImageSource::Render(test_image(1)))
-                .id(TEST_IMG_ID)
-                .into_any_element()
-        });
-    }
-}
+#[path = "img_tests.rs"]
+mod tests;
