@@ -39,7 +39,7 @@ render path that diverges here.
 | 3cf88a828b | C     | --           | Downloads binaries on the user's behalf behind a permissions and onboarding system across 108 files, including `crates/zed`; this fork carries no such surface.                                      |
 | fff0cda0b9 | B     | c04ec1d3be   | Stops a single oversized buffer from streaming past the search limit. Payload below.                                                                                                                 |
 | f6b2faf8e9 | C     | --           | Compiles tree-sitter queries in parallel through `QueryFile`, `QueryFiles` and `LanguageQueries::from_files`; the local `crates/language_core/src/queries.rs` is 31 lines and holds none of them.    |
-| b072420167 | C     | --           | Needs `set_app_id` on the Windows platform and an explicit app user model id; the local `gpui_windows` has neither.                                                                                  |
+| b072420167 | C     | --           | Sets a Windows-only app user model id on `app_id` so pinned shortcuts group in the taskbar; this tree's channel crate has no Windows branch and no installer ids to match.                           |
 | bbe809954b | A     | c3dfd52e50   | Clean cherry-pick that skips unneeded pre-paint work in the editor layout.                                                                                                                           |
 | d5223e3f34 | A     | cdb286a09d   | Clean cherry-pick of the Taffy 0.16 row-fill fix.                                                                                                                                                    |
 | b4711d491e | C     | --           | Rebuilds the deleted-line block cache in `crates/agent_ui/src/inline_assistant.rs`, which is absent here.                                                                                            |
@@ -49,7 +49,7 @@ render path that diverges here.
 | b4936249a8 | C     | --           | Publishing metadata that resolves git dependencies against existing `gpui` forks in `tooling/xtask/src/tasks/gpui/`, which is absent here.                                                           |
 | 76de8c1660 | C     | --           | Makes mermaid code selectable through an upstream render path that diverges here: the local `crates/markdown/src/mermaid.rs` draws code with `render_mermaid_code_view` and `StyledText`.            |
 | 1ea0c46595 | C     | --           | Adds two benchmark binaries and a comparison script for the GPUI platform bench harness; this tree carries no such harness.                                                                          |
-| c486b4eb19 | C     | --           | Bumps `rsa` to 0.10 and rewrites JWT signing in `crates/rpc/src/auth.rs`; no local crate depends on `rsa`.                                                                                           |
+| c486b4eb19 | C     | --           | Bumps `rsa` to 0.10 and rewrites the RPC handshake's asymmetric encryption for the new API; the local `crates/rpc` has no `auth.rs` and no `rsa` dependency.                                         |
 | 0b8d056a5f | B     | 155616050c   | Rebuilds the macOS view display link when a window becomes visible. Payload below.                                                                                                                   |
 | 36c5ebed81 | A     | a29680edf1   | Clean cherry-pick that skips fragments before the range in ranged edit queries.                                                                                                                      |
 | 56c528cfb6 | A     | c8989c03e0   | Clean cherry-pick that lists tasks once per buffer and language.                                                                                                                                     |
@@ -134,11 +134,16 @@ separate change, not a sync.
 
 ### b072420167 — Windows taskbar grouping (C)
 
-Rejected: it sets an explicit app user model id so pinned shortcuts group under
-one taskbar entry. Locally `crates/release_channel` exposes only `app_id()` and
-`app_identifier()` for the window title and config directory, and
-`crates/gpui_windows` has no `set_app_id` on its platform or window types.
-Both halves of the change would be new API rather than a port.
+Rejected: the commit changes one function, `app_id()` in
+`crates/release_channel/src/lib.rs`, so that Windows gets
+`ZedIndustries.Zed*` values while other platforms keep `dev.zed.Zed*`. Windows
+decides taskbar grouping from the process's app user model id and the
+shortcut's, and this tree supplies neither: locally `app_id()` returns
+`dev.zzz.ZZZ*` with no `target_os` branch, `crates/zzz/src/zzz.rs` hands that
+string to the window as an app id, and `crates/gpui_windows` never reads it —
+no `AppUserModelID` appears anywhere in the workspace, and no installer stamps
+shortcut ids. Porting the values alone would change a string the local Windows
+platform ignores.
 
 ### b4711d491e — deleted-line block cache (C)
 
@@ -163,9 +168,10 @@ Rejected: the fix is a claim/release protocol for decoded images. It adds
 and new `decode_static_image`/`decode_gif_image` entry points in
 `crates/gpui/src/platform.rs`, then rewrites `crates/image_viewer` and
 `crates/acp_thread` on top of them. Locally `Image` exposes only `remove_asset`
-and the decoders are private to `elements/img.rs`, so a three-way apply
-conflicts in 18 hunks across three crates and the result would be a new asset
-pipeline rather than the leak fix.
+and decoding is an `Asset` implementation inside
+`crates/gpui/src/elements/img.rs`, not the `platform.rs` functions the commit
+hooks into, so a three-way apply conflicts in 18 hunks across three crates and
+the result would be a new asset pipeline rather than the leak fix.
 
 ### b4936249a8 — publishing against existing forks (C)
 
@@ -197,11 +203,13 @@ infrastructure with nothing to compare against.
 
 ### c486b4eb19 — rsa 0.10 (C)
 
-Rejected: a dependency bump that rewrites the JWT signing in
-`crates/rpc/src/auth.rs` for the new `rsa` API. No local manifest lists `rsa`,
-and the local `crates/rpc/src/auth.rs` carries no signing code at all, so both
-the lockfile churn and the rewrite have no target. Dependency churn alone would
-be rejected regardless.
+Rejected: a dependency bump. It moves `rsa` to 0.10, replaces the
+`RsaRngCompat` shim with `rsa::PrivateKey`/`PublicKey` and `getrandom`'s
+`SysRng`, and drops the direct `sha2` dependency in
+`crates/rpc/src/auth.rs`. The local `crates/rpc` has no `auth.rs` at all and
+its manifest carries neither `rsa` nor `getrandom`, so the lockfile churn and
+the rewrite both have no target. Dependency churn alone would be rejected
+regardless.
 
 ### d21ee128d0 — visible runnables for run indicators (B)
 

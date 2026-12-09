@@ -712,7 +712,7 @@ aff99ecc32	C	absent-api	Adds `TimedTransformation` and animates SVG sprites with
 afff3d2616	C	absent-api	Debugger hover tree depends on an upstream hover-popover rewrite and point-diagnostics extraction that ZZZ has not absorbed.	upstream-sync-2026-10-20.md
 b0048cde74	C	upstream-infra	Browser-only Fetch path in the unshipped web target; also adds example and npm test scaffolding.	upstream-sync-2026-10-10.md
 b036368c	C	philosophy	Native agent sidebar UI, outside ACP-only scope.	upstream-sync-2026-08-07.md
-b072420167	C	absent-api	Needs `set_app_id` on the Windows platform and an explicit app user model id; the local `gpui_windows` has neither.	upstream-sync-2026-12-09.md
+b072420167	C	absent-api	Sets a Windows-only app user model id on `app_id` so pinned shortcuts group in the taskbar; this tree's channel crate has no Windows branch and no installer ids to match.	upstream-sync-2026-12-09.md
 b0cac499da	C	absent-api	Orders ACP v1 load responses and replays subagent history. The whole patch is in the absent `agent_servers/src/acp/v1.rs`.	upstream-sync-2026-10-27.md
 b0f1e1cb2f	C	untriaged	Preserves receipt sessions across authentication, which depends on the rejected ACP v2 receipt transport.	upstream-sync-2026-10-21.md
 b1962f7cd8	C	upstream-infra	Updates the Jupyter dependencies and adapts `crates/repl` to the new jupyter-protocol and runtimelib types. Lockfile and dependency churn with no independent ZZZ behaviour.	upstream-sync-2026-11-11.md
@@ -779,7 +779,7 @@ c32938c34c	C	absent-api	`open_ai` provider crate is absent locally.	upstream-syn
 c3ab5564f8	C	untriaged	Agent UI scrolling depends on v2 elicitation state and the excluded native-agent panel.	upstream-sync-2026-10-09.md
 c3b365d2	C	philosophy	Native Agent inline assistant is outside ZZZ's ACP-only boundary.	upstream-sync-2026-08-27.md
 c403bc6af6	C	absent-api	Routes ACP v2 permission and elicitation requests; ZZZ has no v2 protocol.	upstream-sync-2026-10-16.md
-c486b4eb19	C	philosophy	Bumps `rsa` to 0.10 and rewrites JWT signing in `crates/rpc/src/auth.rs`; no local crate depends on `rsa`.	upstream-sync-2026-12-09.md
+c486b4eb19	C	absent-api	Bumps `rsa` to 0.10 and rewrites the RPC handshake's asymmetric encryption for the new API; the local `crates/rpc` has no `auth.rs` and no `rsa` dependency.	upstream-sync-2026-12-09.md
 c4a82ab1ab	C	absent-api	Adds iOS display corner radii and `on_back_gesture`; no local caller, no `gpui_ios`, and it builds on the rejected scroll rename.	upstream-sync-2026-10-20.md
 c4bc69e5	C	upstream-infra	Corgi sandbox/glob and bootstrap configuration is upstream build infrastructure without independent ZZZ product behavior.	upstream-sync-2026-09-02.md
 c506354e4c	C	absent-api	Steers the Windows AppContainer sandbox away from packaged PowerShell; `crates/sandbox` and `crates/agent/src/sandboxing.rs` are absent.	upstream-sync-2026-11-27.md
