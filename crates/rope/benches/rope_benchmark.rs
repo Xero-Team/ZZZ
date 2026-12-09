@@ -268,7 +268,7 @@ fn rope_benchmarks(c: &mut Criterion) {
     group.finish();
 
     let mut group = c.benchmark_group("push_empty_shared");
-    for size in sizes.iter() {
+    for size in &sizes {
         group.bench_with_input(BenchmarkId::from_parameter(size), size, |b, &size| {
             let mut rng = StdRng::seed_from_u64(SEED);
             let rope = generate_random_rope(&mut rng, size);
