@@ -333,14 +333,7 @@ fn is_registry_agent(agent_id: impl Into<AgentId>, cx: &App) -> bool {
 }
 
 fn default_settings_for_agent() -> settings::CustomAgentServerSettings {
-    settings::CustomAgentServerSettings::Registry {
-        default_model: None,
-        default_mode: None,
-        env: Default::default(),
-        favorite_models: Vec::new(),
-        default_config_options: Default::default(),
-        favorite_config_option_values: Default::default(),
-    }
+    settings::CustomAgentServerSettings::registry_default()
 }
 
 #[cfg(test)]
@@ -437,6 +430,7 @@ mod tests {
                     favorite_models: Vec::new(),
                     default_config_options: HashMap::default(),
                     favorite_config_option_values: HashMap::default(),
+                    additional_instructions: None,
                 },
             )],
         );

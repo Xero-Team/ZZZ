@@ -4818,14 +4818,7 @@ mod tests {
                         .map(|agent_id| {
                             (
                                 (*agent_id).to_owned(),
-                                CustomAgentServerSettings::Registry {
-                                    env: HashMap::default(),
-                                    default_mode: None,
-                                    default_model: None,
-                                    favorite_models: Vec::new(),
-                                    default_config_options: HashMap::default(),
-                                    favorite_config_option_values: HashMap::default(),
-                                },
+                                CustomAgentServerSettings::registry_default(),
                             )
                         })
                         .collect(),

@@ -1,7 +1,6 @@
 use std::sync::Arc;
 
 use client::UserStore;
-use collections::HashMap;
 use fs::Fs;
 use gpui::{Action, App, Entity, IntoElement};
 use i18n::tr;
@@ -509,16 +508,9 @@ fn render_registry_agent_button(
             let agent_id = agent_id.clone();
             update_settings_file(fs.clone(), cx, move |settings, _| {
                 let agent_servers = settings.agent_servers.get_or_insert_default();
-                agent_servers.entry(agent_id).or_insert_with(|| {
-                    CustomAgentServerSettings::Registry {
-                        env: Default::default(),
-                        default_mode: None,
-                        default_model: None,
-                        favorite_models: Vec::new(),
-                        default_config_options: HashMap::default(),
-                        favorite_config_option_values: HashMap::default(),
-                    }
-                });
+                agent_servers
+                    .entry(agent_id)
+                    .or_insert_with(|| CustomAgentServerSettings::registry_default());
             });
         })
 }
