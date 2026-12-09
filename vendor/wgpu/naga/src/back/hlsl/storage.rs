@@ -60,8 +60,8 @@ use core::{fmt, mem};
 
 use super::{super::FunctionCtx, BackendResult, Error};
 use crate::{
-    Handle,
     proc::{Alignment, NameKey, TypeResolution},
+    Handle,
 };
 
 const STORE_TEMP_NAME: &str = "_value";
@@ -603,7 +603,7 @@ impl<W: fmt::Write> super::Writer<'_, W> {
                     (base, AccessIndex::Constant(index))
                 }
                 ref other => {
-                    return Err(Error::Unimplemented(format!("Pointer access of {other:?}")));
+                    return Err(Error::Unimplemented(format!("Pointer access of {other:?}")))
                 }
             };
 

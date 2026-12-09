@@ -1,6 +1,6 @@
 //! Code for formatting Naga IR types as WGSL source code.
 
-use super::{ToWgsl, TryToWgsl, address_space_str};
+use super::{address_space_str, ToWgsl, TryToWgsl};
 use crate::common;
 use crate::proc::TypeResolution;
 use crate::{Handle, Scalar, TypeInner};
@@ -395,6 +395,7 @@ where
             let caps = if vertex_return { "<vertex_return>" } else { "" };
             write!(out, "ray_query{caps}")?
         }
+        TypeInner::HitObject => write!(out, "hit_object")?,
     }
 
     Ok(())

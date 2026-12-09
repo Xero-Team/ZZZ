@@ -1,7 +1,6 @@
 [package]
 name = "naga-test"
 version.workspace = true
-authors.workspace = true
 edition.workspace = true
 description = "common code for naga tests"
 homepage.workspace = true
@@ -11,11 +10,11 @@ license.workspace = true
 rust-version.workspace = true
 publish = false
 
-
 [features]
 
 [dependencies]
 naga = { workspace = true, features = [
+    "fs",
     "serialize",
     "deserialize",
     "glsl-in",
@@ -32,9 +31,7 @@ spirv = { workspace = true, features = ["deserialize"] }
 ron.workspace = true
 toml.workspace = true
 bitflags.workspace = true
-serde_json.workspace = true
 serde.workspace = true
 
-[package.metadata.cargo-machete]
-# Vendored third-party crate; its unused deps are upstream's to decide.
-ignored = ["serde_json"]
+[lints]
+workspace = true

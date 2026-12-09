@@ -12,18 +12,18 @@ representing a type rule's conclusion.
 
 */
 
-use crate::UniqueArena;
 use crate::common::{DiagnosticDebug, ForDebugWithTypes};
 use crate::ir;
-use crate::proc::TypeResolution;
 use crate::proc::overloads::constructor_set::ConstructorSize;
+use crate::proc::TypeResolution;
+use crate::UniqueArena;
 
 use alloc::vec::Vec;
 use core::fmt;
 use core::result::Result;
 
 /// A single type rule.
-#[derive(Clone)]
+#[derive(Clone, Debug)]
 pub struct Rule {
     pub arguments: Vec<TypeResolution>,
     pub conclusion: Conclusion,

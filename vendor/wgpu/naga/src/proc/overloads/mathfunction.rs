@@ -1,12 +1,12 @@
 //! Overload sets for [`ir::MathFunction`].
 
-use crate::proc::overloads::OverloadSet;
 use crate::proc::overloads::any_overload_set::AnyOverloadSet;
 use crate::proc::overloads::list::List;
 use crate::proc::overloads::regular::regular;
 use crate::proc::overloads::utils::{
     float_scalars, float_scalars_unimplemented_abstract, list, pairs, rule, scalar_or_vecn, triples,
 };
+use crate::proc::overloads::OverloadSet;
 use crate::proc::type_methods::{concrete_int_scalars, vector_sizes};
 
 use crate::ir;
@@ -17,7 +17,8 @@ impl ir::MathFunction {
 
         let set: AnyOverloadSet = match self {
             // Component-wise unary numeric operations
-            Mf::Abs | Mf::Sign => regular!(1, SCALAR|VECN of NUMERIC).into(),
+            Mf::Abs => regular!(1, SCALAR|VECN of NUMERIC).into(),
+            Mf::Sign => regular!(1, SCALAR|VECN of SIGNED_NUMERIC).into(),
 
             // Component-wise binary numeric operations
             Mf::Min | Mf::Max => regular!(2, SCALAR|VECN of NUMERIC).into(),
@@ -26,6 +27,17 @@ impl ir::MathFunction {
             Mf::Clamp => regular!(3, SCALAR|VECN of NUMERIC).into(),
 
             // Component-wise unary floating-point operations
+            Mf::Saturate
+            | Mf::Ceil
+            | Mf::Floor
+            | Mf::Round
+            | Mf::Fract
+            | Mf::Trunc
+            | Mf::Sqrt
+            | Mf::InverseSqrt => regular!(1, SCALAR|VECN of FLOAT).into(),
+
+            // Component-wise unary floating-point operations without
+            // `f64` overloads
             Mf::Sin
             | Mf::Cos
             | Mf::Tan
@@ -38,23 +50,16 @@ impl ir::MathFunction {
             | Mf::Asinh
             | Mf::Acosh
             | Mf::Atanh
-            | Mf::Saturate
             | Mf::Radians
             | Mf::Degrees
-            | Mf::Ceil
-            | Mf::Floor
-            | Mf::Round
-            | Mf::Fract
-            | Mf::Trunc
             | Mf::Exp
             | Mf::Exp2
             | Mf::Log
-            | Mf::Log2
-            | Mf::Sqrt
-            | Mf::InverseSqrt => regular!(1, SCALAR|VECN of FLOAT).into(),
+            | Mf::Log2 => regular!(1, SCALAR|VECN of FLOAT_NOT_F64).into(),
 
             // Component-wise binary floating-point operations
-            Mf::Atan2 | Mf::Pow | Mf::Step => regular!(2, SCALAR|VECN of FLOAT).into(),
+            Mf::Step => regular!(2, SCALAR|VECN of FLOAT).into(),
+            Mf::Atan2 | Mf::Pow => regular!(2, SCALAR|VECN of FLOAT_NOT_F64).into(),
 
             // Component-wise ternary floating-point operations
             Mf::Fma | Mf::SmoothStep => regular!(3, SCALAR|VECN of FLOAT).into(),
@@ -97,8 +102,8 @@ impl ir::MathFunction {
             Mf::Distance => {
                 regular!(2, SCALAR|VECN of FLOAT_ABSTRACT_UNIMPLEMENTED -> Scalar).into()
             }
-            Mf::Length => regular!(1, SCALAR|VECN of FLOAT_ABSTRACT_UNIMPLEMENTED -> Scalar).into(),
-            Mf::Normalize => regular!(1, VECN of FLOAT_ABSTRACT_UNIMPLEMENTED).into(),
+            Mf::Length => regular!(1, SCALAR|VECN of FLOAT -> Scalar).into(),
+            Mf::Normalize => regular!(1, VECN of FLOAT).into(),
             Mf::FaceForward => regular!(3, VECN of FLOAT_ABSTRACT_UNIMPLEMENTED).into(),
             Mf::Reflect => regular!(2, VECN of FLOAT_ABSTRACT_UNIMPLEMENTED).into(),
             Mf::Refract => refract().into(),

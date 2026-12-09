@@ -2,7 +2,8 @@
 Frontend parsers that consume binary and text shaders and load them into [`Module`](super::Module)s.
 */
 
-mod interpolator;
+#[cfg(any(feature = "glsl-in", feature = "spv-in", feature = "wgsl-in"))]
+pub(crate) mod interpolator;
 mod type_gen;
 
 #[cfg(feature = "spv-in")]
@@ -18,9 +19,9 @@ use alloc::{boxed::Box, vec, vec::Vec};
 use core::ops;
 
 use crate::{
-    FastHashMap,
     arena::{Arena, Handle, HandleVec, UniqueArena},
     proc::{ResolveContext, ResolveError, TypeResolution},
+    FastHashMap,
 };
 
 /// A table of types for an `Arena<Expression>`.

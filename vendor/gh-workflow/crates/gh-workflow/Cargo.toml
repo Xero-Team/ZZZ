@@ -1,6 +1,6 @@
 [package]
 name = "gh-workflow"
-version = "0.8.1"
+version = "0.9.0"
 edition = "2021"
 
 description = "A type-safe GitHub Actions workflow generator"
@@ -19,9 +19,9 @@ indexmap = { workspace = true }
 merge = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
-serde_yml = { workspace = true }
+serde_norway = { workspace = true }
 strum_macros = { workspace = true }
-gh-workflow-macros = { path = "../gh-workflow-macros", version = "0.8.1" }
+gh-workflow-macros = { path = "../gh-workflow-macros", version = "0.9.0" }
 
 [dev-dependencies]
 insta = { workspace = true }

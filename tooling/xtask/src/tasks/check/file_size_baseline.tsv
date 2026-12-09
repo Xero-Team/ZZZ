@@ -175,7 +175,7 @@ crates/gpui/src/window/methods.rs	2278
 crates/gpui/src/window.rs	3130
 crates/gpui_web/src/window.rs	879
 crates/gpui_wgpu/src/cosmic_text_system.rs	1832
-crates/gpui_wgpu/src/wgpu_renderer.rs	1632
+crates/gpui_wgpu/src/wgpu_renderer.rs	1511
 crates/gpui_d3d/src/direct_write.rs	2502
 crates/gpui_d3d/src/d3d11/directx_renderer.rs	1927
 crates/gpui_windows/src/events.rs	1738

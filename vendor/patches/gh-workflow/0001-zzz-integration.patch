@@ -1,6 +1,6 @@
-diff -ruN a/Cargo.toml b/Cargo.toml
---- a/Cargo.toml	2026-07-22 08:43:23.000000000 +0200
-+++ b/Cargo.toml	2026-11-03 02:02:51.670650720 +0100
+diff -ruN ghsrc/Cargo.toml ghdst/Cargo.toml
+--- a/Cargo.toml	2026-12-09 06:46:41.000000000 +0100
++++ b/Cargo.toml	2026-12-09 21:46:36.939197783 +0100
 @@ -10,7 +10,7 @@
  derive_setters = "0.1.8"
  heck = "0.5.0"
@@ -10,9 +10,9 @@ diff -ruN a/Cargo.toml b/Cargo.toml
  quote = "1.0.42"
  serde = { version = "1.0.228", features = ["derive"] }
  serde_json = "1.0.145"
-diff -ruN a/crates/gh-workflow/src/concurrency.rs b/crates/gh-workflow/src/concurrency.rs
---- a/crates/gh-workflow/src/concurrency.rs	2026-07-22 08:43:23.000000000 +0200
-+++ b/crates/gh-workflow/src/concurrency.rs	2026-11-03 02:03:07.199941418 +0100
+diff -ruN ghsrc/crates/gh-workflow/src/concurrency.rs ghdst/crates/gh-workflow/src/concurrency.rs
+--- a/crates/gh-workflow/src/concurrency.rs	2026-12-09 06:46:41.000000000 +0100
++++ b/crates/gh-workflow/src/concurrency.rs	2026-12-09 21:47:09.582949298 +0100
 @@ -23,6 +23,9 @@
  impl Concurrency {
      pub fn new(group: impl Into<Expression>) -> Self {
@@ -24,9 +24,9 @@ diff -ruN a/crates/gh-workflow/src/concurrency.rs b/crates/gh-workflow/src/concu
 +        }
      }
  }
-diff -ruN a/crates/gh-workflow/src/ctx.rs b/crates/gh-workflow/src/ctx.rs
---- a/crates/gh-workflow/src/ctx.rs	2026-07-22 08:43:23.000000000 +0200
-+++ b/crates/gh-workflow/src/ctx.rs	2026-11-03 02:03:07.200941425 +0100
+diff -ruN ghsrc/crates/gh-workflow/src/ctx.rs ghdst/crates/gh-workflow/src/ctx.rs
+--- a/crates/gh-workflow/src/ctx.rs	2026-12-09 06:46:41.000000000 +0100
++++ b/crates/gh-workflow/src/ctx.rs	2026-12-09 21:47:09.583949291 +0100
 @@ -43,7 +43,10 @@
  
  impl<A> Context<A> {
@@ -39,10 +39,10 @@ diff -ruN a/crates/gh-workflow/src/ctx.rs b/crates/gh-workflow/src/ctx.rs
      }
  
      fn select<B>(&self, path: impl Into<String>) -> Context<B> {
-diff -ruN a/crates/gh-workflow/src/event.rs b/crates/gh-workflow/src/event.rs
---- a/crates/gh-workflow/src/event.rs	2026-07-22 08:43:23.000000000 +0200
-+++ b/crates/gh-workflow/src/event.rs	2026-11-03 02:03:07.204941453 +0100
-@@ -9,107 +9,116 @@
+diff -ruN ghsrc/crates/gh-workflow/src/event.rs ghdst/crates/gh-workflow/src/event.rs
+--- a/crates/gh-workflow/src/event.rs	2026-12-09 06:46:41.000000000 +0100
++++ b/crates/gh-workflow/src/event.rs	2026-12-09 21:51:04.060043980 +0100
+@@ -10,107 +10,116 @@
  
  /// Represents all possible webhook events that can trigger a workflow
  /// See: https://docs.github.com/en/actions/using-workflows/events-that-trigger-workflows
@@ -192,7 +192,7 @@ diff -ruN a/crates/gh-workflow/src/event.rs b/crates/gh-workflow/src/event.rs
  impl Event {
      pub fn add_schedule(mut self, schedule: impl Into<Schedule>) -> Self {
          if let Some(list) = self.schedule.as_mut() {
-@@ -844,7 +853,9 @@
+@@ -845,7 +854,9 @@
  
  impl Schedule {
      pub fn new(cron: impl ToString) -> Self {
@@ -203,7 +203,7 @@ diff -ruN a/crates/gh-workflow/src/event.rs b/crates/gh-workflow/src/event.rs
      }
  }
  
-@@ -937,6 +948,13 @@
+@@ -940,6 +951,13 @@
      pub inputs: IndexMap<String, WorkflowDispatchInput>,
  }
  
@@ -217,7 +217,7 @@ diff -ruN a/crates/gh-workflow/src/event.rs b/crates/gh-workflow/src/event.rs
  /// Configuration for workflow dispatch input
  #[derive(Debug, Clone, Default, Deserialize, Serialize, Setters, PartialEq, Eq)]
  #[setters(strip_option, into)]
-@@ -962,7 +980,10 @@
+@@ -965,7 +983,10 @@
  
  impl WorkflowDispatchInput {
      pub fn set_default(self, value: impl Into<String>) -> Self {
@@ -229,9 +229,9 @@ diff -ruN a/crates/gh-workflow/src/event.rs b/crates/gh-workflow/src/event.rs
      }
  
      pub fn options<T: ToString, I: IntoIterator<Item = T>>(self, iter: I) -> Self {
-diff -ruN a/crates/gh-workflow/src/generate.rs b/crates/gh-workflow/src/generate.rs
---- a/crates/gh-workflow/src/generate.rs	2026-07-22 08:43:23.000000000 +0200
-+++ b/crates/gh-workflow/src/generate.rs	2026-11-03 02:03:07.205941460 +0100
+diff -ruN ghsrc/crates/gh-workflow/src/generate.rs ghdst/crates/gh-workflow/src/generate.rs
+--- a/crates/gh-workflow/src/generate.rs	2026-12-09 06:46:41.000000000 +0100
++++ b/crates/gh-workflow/src/generate.rs	2026-12-09 21:47:09.588949253 +0100
 @@ -6,8 +6,8 @@
  
  use derive_setters::Setters;
@@ -254,9 +254,9 @@ diff -ruN a/crates/gh-workflow/src/generate.rs b/crates/gh-workflow/src/generate
      }
  
      fn check_file(&self, path: &PathBuf, content: &str) -> Result<()> {
-diff -ruN a/crates/gh-workflow/src/lib.rs b/crates/gh-workflow/src/lib.rs
---- a/crates/gh-workflow/src/lib.rs	2026-07-22 08:43:23.000000000 +0200
-+++ b/crates/gh-workflow/src/lib.rs	2026-11-03 02:02:51.670608240 +0100
+diff -ruN ghsrc/crates/gh-workflow/src/lib.rs ghdst/crates/gh-workflow/src/lib.rs
+--- a/crates/gh-workflow/src/lib.rs	2026-12-09 06:46:41.000000000 +0100
++++ b/crates/gh-workflow/src/lib.rs	2026-12-09 21:51:54.986919230 +0100
 @@ -1,5 +1,11 @@
  extern crate proc_macro;
  
@@ -269,9 +269,9 @@ diff -ruN a/crates/gh-workflow/src/lib.rs b/crates/gh-workflow/src/lib.rs
  mod artifacts;
  mod cargo;
  mod concurrency;
-diff -ruN a/crates/gh-workflow/src/step.rs b/crates/gh-workflow/src/step.rs
---- a/crates/gh-workflow/src/step.rs	2026-07-22 08:43:23.000000000 +0200
-+++ b/crates/gh-workflow/src/step.rs	2026-11-03 02:03:07.179941278 +0100
+diff -ruN ghsrc/crates/gh-workflow/src/step.rs ghdst/crates/gh-workflow/src/step.rs
+--- a/crates/gh-workflow/src/step.rs	2026-12-09 06:46:41.000000000 +0100
++++ b/crates/gh-workflow/src/step.rs	2026-12-09 21:51:04.060697089 +0100
 @@ -8,7 +8,7 @@
  use serde_json::Value;
  
@@ -440,9 +440,9 @@ diff -ruN a/crates/gh-workflow/src/step.rs b/crates/gh-workflow/src/step.rs
          self
      }
  }
-diff -ruN a/crates/gh-workflow/src/toolchain.rs b/crates/gh-workflow/src/toolchain.rs
---- a/crates/gh-workflow/src/toolchain.rs	2026-07-22 08:43:23.000000000 +0200
-+++ b/crates/gh-workflow/src/toolchain.rs	2026-11-03 02:03:07.177941264 +0100
+diff -ruN ghsrc/crates/gh-workflow/src/toolchain.rs ghdst/crates/gh-workflow/src/toolchain.rs
+--- a/crates/gh-workflow/src/toolchain.rs	2026-12-09 06:46:41.000000000 +0100
++++ b/crates/gh-workflow/src/toolchain.rs	2026-12-09 21:47:09.487950022 +0100
 @@ -5,7 +5,7 @@
  
  use derive_setters::Setters;
@@ -466,9 +466,9 @@ diff -ruN a/crates/gh-workflow/src/toolchain.rs b/crates/gh-workflow/src/toolcha
          self
      }
  }
-diff -ruN a/crates/gh-workflow/src/workflow.rs b/crates/gh-workflow/src/workflow.rs
---- a/crates/gh-workflow/src/workflow.rs	2026-07-22 08:43:23.000000000 +0200
-+++ b/crates/gh-workflow/src/workflow.rs	2026-11-03 02:03:07.169941208 +0100
+diff -ruN ghsrc/crates/gh-workflow/src/workflow.rs ghdst/crates/gh-workflow/src/workflow.rs
+--- a/crates/gh-workflow/src/workflow.rs	2026-12-09 06:46:41.000000000 +0100
++++ b/crates/gh-workflow/src/workflow.rs	2026-12-09 21:47:09.472950136 +0100
 @@ -9,12 +9,12 @@
  use crate::concurrency::Concurrency;
  use crate::defaults::Defaults;
@@ -495,8 +495,8 @@ diff -ruN a/crates/gh-workflow/src/workflow.rs b/crates/gh-workflow/src/workflow
      }
  
      /// Converts the `Workflow` to a YAML string representation.
-diff -ruN a/crates/gh-workflow-macros/Cargo.lock b/crates/gh-workflow-macros/Cargo.lock
---- a/crates/gh-workflow-macros/Cargo.lock	2026-07-22 08:43:23.000000000 +0200
+diff -ruN ghsrc/crates/gh-workflow-macros/Cargo.lock ghdst/crates/gh-workflow-macros/Cargo.lock
+--- a/crates/gh-workflow-macros/Cargo.lock	2026-12-09 06:46:41.000000000 +0100
 +++ b/crates/gh-workflow-macros/Cargo.lock	1970-01-01 01:00:00.000000000 +0100
 @@ -1,53 +0,0 @@
 -# This file is automatically @generated by Cargo.
@@ -552,9 +552,9 @@ diff -ruN a/crates/gh-workflow-macros/Cargo.lock b/crates/gh-workflow-macros/Car
 -version = "1.0.14"
 -source = "registry+https://github.com/rust-lang/crates.io-index"
 -checksum = "adb9e6ca4f869e1180728b7950e35922a7fc6397f7b641499e8f3ef06e50dc83"
-diff -ruN a/crates/gh-workflow-macros/src/lib.rs b/crates/gh-workflow-macros/src/lib.rs
---- a/crates/gh-workflow-macros/src/lib.rs	2026-07-22 08:43:23.000000000 +0200
-+++ b/crates/gh-workflow-macros/src/lib.rs	2026-11-03 02:03:07.232941649 +0100
+diff -ruN ghsrc/crates/gh-workflow-macros/src/lib.rs ghdst/crates/gh-workflow-macros/src/lib.rs
+--- a/crates/gh-workflow-macros/src/lib.rs	2026-12-09 06:46:41.000000000 +0100
++++ b/crates/gh-workflow-macros/src/lib.rs	2026-12-09 21:47:09.834947380 +0100
 @@ -1,7 +1,7 @@
  use heck::ToSnakeCase;
  use proc_macro::TokenStream;
@@ -564,12 +564,15 @@ diff -ruN a/crates/gh-workflow-macros/src/lib.rs b/crates/gh-workflow-macros/src
  
  #[proc_macro_derive(Context)]
  pub fn derive_expr(input: TokenStream) -> TokenStream {
-diff -ruN a/crates/gh-workflow-tailcall/tests/ci.rs b/crates/gh-workflow-tailcall/tests/ci.rs
---- a/crates/gh-workflow-tailcall/tests/ci.rs	2026-07-22 08:43:23.000000000 +0200
-+++ b/crates/gh-workflow-tailcall/tests/ci.rs	2026-11-03 02:03:07.224941593 +0100
-@@ -1,4 +1,4 @@
--use gh_workflow_tailcall::{generate_release_drafter, generate_release_publish, StandardWorkflow};
-+use gh_workflow_tailcall::{StandardWorkflow, generate_release_drafter, generate_release_publish};
+diff -ruN ghsrc/crates/gh-workflow-tailcall/tests/ci.rs ghdst/crates/gh-workflow-tailcall/tests/ci.rs
+--- a/crates/gh-workflow-tailcall/tests/ci.rs	2026-12-09 06:46:41.000000000 +0100
++++ b/crates/gh-workflow-tailcall/tests/ci.rs	2026-12-09 21:47:09.781947784 +0100
+@@ -6,7 +6,7 @@
  
- #[test]
- fn generate() {
+ use gh_workflow_tailcall::generate::Generate;
+ use gh_workflow_tailcall::{
+-    release_drafter_workflow, release_publish_workflow, StandardWorkflow, Workflow,
++    StandardWorkflow, Workflow, release_drafter_workflow, release_publish_workflow,
+ };
+ 
+ const RUNNER_LABEL: &str = "sccache";

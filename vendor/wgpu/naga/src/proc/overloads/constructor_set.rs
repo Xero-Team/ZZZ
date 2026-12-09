@@ -75,8 +75,8 @@ impl ConstructorSet {
     ///
     /// Panic if `self` is not a singleton.
     pub fn size(self) -> ConstructorSize {
-        use ConstructorSize as Cs;
         use ir::VectorSize as Vs;
+        use ConstructorSize as Cs;
 
         match self {
             ConstructorSet::SCALAR => Cs::Scalar,
@@ -125,7 +125,7 @@ impl ConstructorSet {
 }
 
 /// The sizes a member of [`ConstructorSet`] might have.
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Debug)]
 pub enum ConstructorSize {
     /// The constructor is [`SCALAR`].
     ///

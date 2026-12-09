@@ -2,29 +2,31 @@ use alloc::{boxed::Box, string::String, vec::Vec};
 use core::{fmt, num::NonZeroU32};
 
 use crate::{
-    DOWNLEVEL_ERROR_MESSAGE, Label, binding_model,
+    binding_model,
     ray_tracing::BlasCompactReadyPendingClosure,
     resource::{
-        Buffer, BufferAccessError, BufferAccessResult, BufferMapOperation, Labeled,
+        Buffer, BufferAccessError, BufferAccessResult, BufferMapCallback, Labeled,
         RawResourceAccess, ResourceErrorIdent,
     },
     snatch::SnatchGuard,
+    Label, DOWNLEVEL_ERROR_MESSAGE,
 };
 
 use arrayvec::ArrayVec;
 use smallvec::SmallVec;
 use thiserror::Error;
 use wgt::{
-    BufferAddress, DeviceLostReason, TextureFormat,
     error::{ErrorType, WebGpuError},
+    BufferAddress, DeviceLostReason, MapMode, TextureFormat,
 };
 
 pub(crate) mod bgl;
-pub mod global;
 mod life;
 pub mod queue;
 pub mod ray_tracing;
 pub mod resource;
+mod stage_compiler;
+pub(crate) mod surface_config;
 #[cfg(any(feature = "trace", feature = "replay"))]
 pub mod trace;
 pub use {life::WaitIdleError, resource::Device};
@@ -37,14 +39,7 @@ pub(crate) const ZERO_BUFFER_SIZE: BufferAddress = 512 << 10;
 pub(crate) const ENTRYPOINT_FAILURE_ERROR: &str = "The given EntryPoint is Invalid";
 
 pub type DeviceDescriptor<'a> = wgt::DeviceDescriptor<Label<'a>>;
-
-#[repr(C)]
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
-pub enum HostMap {
-    Read,
-    Write,
-}
+pub type QueueDescriptor<'a> = wgt::QueueDescriptor<Label<'a>>;
 
 #[derive(Clone, Debug, Hash, PartialEq)]
 #[cfg_attr(feature = "serde", derive(serde::Deserialize, serde::Serialize))]
@@ -62,11 +57,26 @@ pub(crate) struct RenderPassContext {
     pub sample_count: u32,
     pub multiview_mask: Option<NonZeroU32>,
 }
+
+impl Default for RenderPassContext {
+    fn default() -> Self {
+        Self {
+            attachments: AttachmentData {
+                colors: ArrayVec::new(),
+                resolves: ArrayVec::new(),
+                depth_stencil: None,
+            },
+            sample_count: Default::default(),
+            multiview_mask: Default::default(),
+        }
+    }
+}
+
 #[derive(Clone, Debug, Error)]
 #[non_exhaustive]
 pub enum RenderPassCompatibilityError {
     #[error(
-        "Incompatible color attachments at indices {indices:?}: the RenderPass uses textures with formats {expected:?} but the {res} uses attachments with formats {actual:?}"
+        "Incompatible color attachments at indices {indices:?}: the RenderPass uses textures with formats {expected:?} but the {res} uses attachments with formats {actual:?}",
     )]
     IncompatibleColorAttachment {
         indices: Vec<usize>,
@@ -75,7 +85,7 @@ pub enum RenderPassCompatibilityError {
         res: ResourceErrorIdent,
     },
     #[error(
-        "Incompatible depth-stencil attachment format: the RenderPass uses a texture with format {expected:?} but the {res} uses an attachment with format {actual:?}"
+        "Incompatible depth-stencil attachment format: the RenderPass uses a texture with format {expected:?} but the {res} uses an attachment with format {actual:?}",
     )]
     IncompatibleDepthStencilAttachment {
         expected: Option<TextureFormat>,
@@ -83,16 +93,14 @@ pub enum RenderPassCompatibilityError {
         res: ResourceErrorIdent,
     },
     #[error(
-        "Incompatible sample count: the RenderPass uses textures with sample count {expected:?} but the {res} uses attachments with format {actual:?}"
+        "Incompatible sample count: the RenderPass uses textures with sample count {expected:?} but the {res} uses attachments with format {actual:?}",
     )]
     IncompatibleSampleCount {
         expected: u32,
         actual: u32,
         res: ResourceErrorIdent,
     },
-    #[error(
-        "Incompatible multiview setting: the RenderPass uses setting {expected:?} but the {res} uses setting {actual:?}"
-    )]
+    #[error("Incompatible multiview setting: the RenderPass uses setting {expected:?} but the {res} uses setting {actual:?}")]
     IncompatibleMultiview {
         expected: Option<NonZeroU32>,
         actual: Option<NonZeroU32>,
@@ -156,8 +164,9 @@ impl RenderPassContext {
     }
 }
 
-pub type BufferMapPendingClosure = (BufferMapOperation, BufferAccessResult);
+pub type BufferMapPendingClosure = (Option<BufferMapCallback>, BufferAccessResult);
 
+#[must_use]
 #[derive(Default)]
 pub struct UserClosures {
     pub mappings: Vec<BufferMapPendingClosure>,
@@ -167,7 +176,7 @@ pub struct UserClosures {
 }
 
 impl UserClosures {
-    fn extend(&mut self, other: Self) {
+    pub(crate) fn extend(&mut self, other: Self) {
         self.mappings.extend(other.mappings);
         self.blas_compact_ready.extend(other.blas_compact_ready);
         self.submissions.extend(other.submissions);
@@ -175,14 +184,14 @@ impl UserClosures {
             .extend(other.device_lost_invocations);
     }
 
-    fn fire(self) {
+    pub(crate) fn fire(self) {
         // Note: this logic is specifically moved out of `handle_mapping()` in order to
         // have nothing locked by the time we execute users callback code.
 
         // Mappings _must_ be fired before submissions, as the spec requires all mapping callbacks that are registered before
         // a on_submitted_work_done callback to be fired before the on_submitted_work_done callback.
-        for (mut operation, status) in self.mappings {
-            if let Some(callback) = operation.callback.take() {
+        for (mut callback, status) in self.mappings {
+            if let Some(callback) = callback.take() {
                 callback(status);
             }
         }
@@ -215,7 +224,7 @@ pub(crate) fn map_buffer(
     buffer: &Buffer,
     offset: BufferAddress,
     size: BufferAddress,
-    kind: HostMap,
+    kind: MapMode,
     snatch_guard: &SnatchGuard,
 ) -> Result<hal::BufferMapping, BufferAccessError> {
     let raw_device = buffer.device.raw();
@@ -226,7 +235,7 @@ pub(crate) fn map_buffer(
             .map_err(|e| buffer.device.handle_hal_error(e))?
     };
 
-    if !mapping.is_coherent && kind == HostMap::Read {
+    if !mapping.is_coherent && kind == MapMode::Read {
         #[allow(clippy::single_range_in_vec_init)]
         unsafe {
             raw_device.invalidate_mapped_ranges(raw_buffer, &[offset..offset + size]);
@@ -253,7 +262,7 @@ pub(crate) fn map_buffer(
 
     // We can't call flush_mapped_ranges in this case, so we can't drain the uninitialized ranges either
     if !mapping.is_coherent
-        && kind == HostMap::Read
+        && kind == MapMode::Read
         && !buffer.usage.contains(wgt::BufferUsages::MAP_WRITE)
     {
         for uninitialized in buffer
@@ -281,7 +290,7 @@ pub(crate) fn map_buffer(
 
             // NOTE: This is only possible when MAPPABLE_PRIMARY_BUFFERS is enabled.
             if !mapping.is_coherent
-                && kind == HostMap::Read
+                && kind == MapMode::Read
                 && buffer.usage.contains(wgt::BufferUsages::MAP_WRITE)
             {
                 unsafe { raw_device.flush_mapped_ranges(raw_buffer, &[uninitialized]) };
@@ -370,7 +379,7 @@ impl WebGpuError for MissingFeatures {
 
 #[derive(Clone, Debug, Error)]
 #[error(
-    "Downlevel flags {0:?} are required but not supported on the device.\n{DOWNLEVEL_ERROR_MESSAGE}"
+    "Downlevel flags {0:?} are required but not supported on the device.\n{DOWNLEVEL_ERROR_MESSAGE}",
 )]
 pub struct MissingDownlevelFlags(pub wgt::DownlevelFlags);
 

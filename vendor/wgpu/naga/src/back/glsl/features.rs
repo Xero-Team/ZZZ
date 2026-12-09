@@ -2,9 +2,9 @@ use core::fmt::Write;
 
 use super::{BackendResult, Error, Version, Writer};
 use crate::{
+    back::glsl::{Options, WriterFlags},
     AddressSpace, Binding, Expression, Handle, ImageClass, ImageDimension, Interpolation,
     SampleLevel, Sampling, Scalar, ScalarKind, ShaderStage, StorageFormat, Type, TypeInner,
-    back::glsl::{Options, WriterFlags},
 };
 
 bitflags::bitflags! {
@@ -59,6 +59,13 @@ bitflags::bitflags! {
         const SHADER_BARYCENTRICS = 1 << 26;
         /// Primitive index builtin
         const PRIMITIVE_INDEX = 1 << 27;
+    }
+}
+
+impl core::fmt::Display for Features {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        // `Debug` would print this as `Features(A | B)`; we only want `A | B`.
+        bitflags::parser::to_writer(self, f)
     }
 }
 
@@ -134,7 +141,7 @@ impl FeaturesManager {
         };
         // Only available on glsl core, this means that opengl es can't query the number
         // of samples nor levels in a image and neither do bound checks on the sample nor
-        // the level argument of texelFecth
+        // the level argument of texelFetch
         check_feature!(TEXTURE_SAMPLES, 150);
         check_feature!(TEXTURE_LEVELS, 130);
         check_feature!(IMAGE_SIZE, 430, 310);
@@ -144,7 +151,7 @@ impl FeaturesManager {
         if missing.is_empty() {
             Ok(())
         } else {
-            Err(Error::MissingFeatures(missing))
+            Err(Error::MissingFeatures(missing, version))
         }
     }
 
@@ -418,32 +425,44 @@ impl<W> Writer<'_, W> {
                                 self.features.request(Features::MULTISAMPLED_TEXTURE_ARRAYS);
                             }
                         }
-                        ImageClass::Storage { format, .. } => match format {
-                            StorageFormat::R8Unorm
-                            | StorageFormat::R8Snorm
-                            | StorageFormat::R8Uint
-                            | StorageFormat::R8Sint
-                            | StorageFormat::R16Uint
-                            | StorageFormat::R16Sint
-                            | StorageFormat::R16Float
-                            | StorageFormat::Rg8Unorm
-                            | StorageFormat::Rg8Snorm
-                            | StorageFormat::Rg8Uint
-                            | StorageFormat::Rg8Sint
-                            | StorageFormat::Rg16Uint
-                            | StorageFormat::Rg16Sint
-                            | StorageFormat::Rg16Float
-                            | StorageFormat::Rgb10a2Uint
-                            | StorageFormat::Rgb10a2Unorm
-                            | StorageFormat::Rg11b10Ufloat
-                            | StorageFormat::R64Uint
-                            | StorageFormat::Rg32Uint
-                            | StorageFormat::Rg32Sint
-                            | StorageFormat::Rg32Float => {
-                                self.features.request(Features::FULL_IMAGE_FORMATS)
+                        ImageClass::Storage { format, .. } => {
+                            // Storage images require `image_load_store`; the extension write
+                            // (and the `NV_image_formats` write nested under it) is otherwise
+                            // never emitted on targets that need it.
+                            self.features.request(Features::IMAGE_LOAD_STORE);
+                            match format {
+                                StorageFormat::R8Unorm
+                                | StorageFormat::R8Snorm
+                                | StorageFormat::R8Uint
+                                | StorageFormat::R8Sint
+                                | StorageFormat::R16Uint
+                                | StorageFormat::R16Sint
+                                | StorageFormat::R16Float
+                                | StorageFormat::R16Unorm
+                                | StorageFormat::R16Snorm
+                                | StorageFormat::Rg8Unorm
+                                | StorageFormat::Rg8Snorm
+                                | StorageFormat::Rg8Uint
+                                | StorageFormat::Rg8Sint
+                                | StorageFormat::Rg16Uint
+                                | StorageFormat::Rg16Sint
+                                | StorageFormat::Rg16Float
+                                | StorageFormat::Rg16Unorm
+                                | StorageFormat::Rg16Snorm
+                                | StorageFormat::Rgba16Unorm
+                                | StorageFormat::Rgba16Snorm
+                                | StorageFormat::Rgb10a2Uint
+                                | StorageFormat::Rgb10a2Unorm
+                                | StorageFormat::Rg11b10Ufloat
+                                | StorageFormat::R64Uint
+                                | StorageFormat::Rg32Uint
+                                | StorageFormat::Rg32Sint
+                                | StorageFormat::Rg32Float => {
+                                    self.features.request(Features::FULL_IMAGE_FORMATS)
+                                }
+                                _ => {}
                             }
-                            _ => {}
-                        },
+                        }
                         ImageClass::Sampled { multi: false, .. }
                         | ImageClass::Depth { multi: false }
                         | ImageClass::External => {}
@@ -523,15 +542,13 @@ impl<W> Writer<'_, W> {
                 // or level argument since this requires a feature
                 Expression::ImageLoad {
                     sample, level, ..
-                } => {
-                    if policies.image_load != crate::proc::BoundsCheckPolicy::Unchecked {
-                        if sample.is_some() {
-                            features.request(Features::TEXTURE_SAMPLES)
-                        }
+                } if policies.image_load != crate::proc::BoundsCheckPolicy::Unchecked => {
+                    if sample.is_some() {
+                        features.request(Features::TEXTURE_SAMPLES)
+                    }
 
-                        if level.is_some() {
-                            features.request(Features::TEXTURE_LEVELS)
-                        }
+                    if level.is_some() {
+                        features.request(Features::TEXTURE_LEVELS)
                     }
                 }
                 Expression::ImageSample { image, level, offset, .. } => {
@@ -618,7 +635,7 @@ impl<W> Writer<'_, W> {
         } else if let Some(binding) = binding {
             match *binding {
                 Binding::BuiltIn(built_in) => match built_in {
-                    crate::BuiltIn::ClipDistance => self.features.request(Features::CLIP_DISTANCE),
+                    crate::BuiltIn::ClipDistances => self.features.request(Features::CLIP_DISTANCE),
                     crate::BuiltIn::CullDistance => self.features.request(Features::CULL_DISTANCE),
                     crate::BuiltIn::SampleIndex => {
                         self.features.request(Features::SAMPLE_VARIABLES)

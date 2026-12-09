@@ -3,17 +3,18 @@
 use wgt::BlendState;
 
 use crate::{
-    AddressMode, BindGroupDescriptor, BindGroupEntry, BindGroupLayout, BindGroupLayoutDescriptor,
-    BindGroupLayoutEntry, BindingType, ColorTargetState, ColorWrites, CommandEncoder, Device,
-    FilterMode, FragmentState, FrontFace, LoadOp, MultisampleState, PipelineCompilationOptions,
-    PipelineLayoutDescriptor, PrimitiveState, PrimitiveTopology, RenderPassDescriptor,
-    RenderPipeline, RenderPipelineDescriptor, Sampler, SamplerBindingType, SamplerDescriptor,
-    ShaderStages, StoreOp, TextureFormat, TextureSampleType, TextureView, TextureViewDimension,
-    VertexState, include_wgsl,
+    include_wgsl, AddressMode, BindGroupDescriptor, BindGroupEntry, BindGroupLayout,
+    BindGroupLayoutDescriptor, BindGroupLayoutEntry, BindingType, ColorTargetState, ColorWrites,
+    CommandEncoder, Device, FilterMode, FragmentState, FrontFace, LoadOp, MultisampleState,
+    PipelineCompilationOptions, PipelineLayoutDescriptor, PrimitiveState, PrimitiveTopology,
+    RenderPassDescriptor, RenderPipeline, RenderPipelineDescriptor, Sampler, SamplerBindingType,
+    SamplerDescriptor, ShaderStages, StoreOp, TextureFormat, TextureSampleType, TextureView,
+    TextureViewDimension, VertexState,
 };
 
 /// A builder for the [`TextureBlitter`] utility.
 /// If you want the default [`TextureBlitter`] use [`TextureBlitter::new`] instead.
+#[derive(Debug)]
 pub struct TextureBlitterBuilder<'a> {
     device: &'a Device,
     format: TextureFormat,
@@ -56,6 +57,7 @@ impl<'a> TextureBlitterBuilder<'a> {
             address_mode_v: AddressMode::ClampToEdge,
             address_mode_w: AddressMode::ClampToEdge,
             mag_filter: self.sample_type,
+            // Note: blitting employs `textureSampleLevel` which unconditionally uses mag_filter, so we don't need to set min_filter
             ..Default::default()
         });
 
@@ -148,6 +150,7 @@ impl<'a> TextureBlitterBuilder<'a> {
 /// - Textures are in incompatible formats.
 /// - Textures are of different sizes.
 /// - Your copy destination is the surface texture and does not have the `COPY_DST` usage.
+#[derive(Debug)]
 pub struct TextureBlitter {
     pipeline: RenderPipeline,
     bind_group_layout: BindGroupLayout,

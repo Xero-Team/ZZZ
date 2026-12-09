@@ -1,8 +1,11 @@
-use alloc::{format, string::String};
+use alloc::{
+    format,
+    string::{String, ToString as _},
+};
 
 use super::{
-    ExpressionError, FunctionInfo, ModuleInfo,
     analyzer::{UniformityDisruptor, UniformityRequirements},
+    ExpressionError, FunctionInfo, ModuleInfo,
 };
 use crate::arena::{Arena, UniqueArena};
 use crate::arena::{Handle, HandleSet};
@@ -85,6 +88,10 @@ pub enum LocalVariableError {
     InitializerType,
     #[error("Initializer is not a const or override expression")]
     NonConstOrOverrideInitializer,
+    #[error("Local variable has a type `ray_query` and so cannot be initialized.")]
+    RayQueryWithInitializeExpression,
+    #[error("Local variable has a type `hit_object` and so cannot be initialized.")]
+    HitObjectWithInitializeExpression,
 }
 
 #[derive(Clone, Debug, thiserror::Error)]
@@ -107,9 +114,7 @@ pub enum FunctionError {
     InvalidArgumentType { index: usize, name: String },
     #[error("The function's given return type cannot be returned from functions")]
     NonConstructibleReturnType,
-    #[error(
-        "Argument '{name}' at index {index} is a pointer of space {space:?}, which can't be passed into functions."
-    )]
+    #[error("Argument '{name}' at index {index} is a pointer of space {space:?}, which can't be passed into functions.")]
     InvalidArgumentPointerSpace {
         index: usize,
         name: String,
@@ -121,9 +126,7 @@ pub enum FunctionError {
     ContinueOutsideOfLoop,
     #[error("The `return` is called within a `continuing` block")]
     InvalidReturnSpot,
-    #[error(
-        "The `return` expression {expression:?} does not match the declared return type {expected_ty:?}"
-    )]
+    #[error("The `return` expression {expression:?} does not match the declared return type {expected_ty:?}")]
     InvalidReturnType {
         expression: Option<Handle<crate::Expression>>,
         expected_ty: Option<Handle<crate::Type>>,
@@ -202,13 +205,9 @@ pub enum FunctionError {
         Handle<crate::Expression>,
         UniformityDisruptor,
     ),
-    #[error(
-        "Functions that are not entry points cannot have `@location` or `@builtin` attributes on their arguments: \"{name}\" has attributes"
-    )]
+    #[error("Functions that are not entry points cannot have `@location` or `@builtin` attributes on their arguments: \"{name}\" has attributes")]
     PipelineInputRegularFunction { name: String },
-    #[error(
-        "Functions that are not entry points cannot have `@location` or `@builtin` attributes on their return value types"
-    )]
+    #[error("Functions that are not entry points cannot have `@location` or `@builtin` attributes on their return value types")]
     PipelineOutputRegularFunction,
     #[error("Required uniformity for WorkGroupUniformLoad is not fulfilled because of {0:?}")]
     // The actual load statement will be "pointed to" by the span
@@ -216,9 +215,7 @@ pub enum FunctionError {
     // This is only possible with a misbehaving frontend
     #[error("The expression {0:?} for a WorkGroupUniformLoad isn't a WorkgroupUniformLoadResult")]
     WorkgroupUniformLoadExpressionMismatch(Handle<crate::Expression>),
-    #[error(
-        "The expression {0:?} is not valid as a WorkGroupUniformLoad argument. It should be a Pointer in Workgroup address space"
-    )]
+    #[error("The expression {0:?} is not valid as a WorkGroupUniformLoad argument. It should be a Pointer in Workgroup address space")]
     WorkgroupUniformLoadInvalidPointer(Handle<crate::Expression>),
     #[error("Subgroup operation is invalid")]
     InvalidSubgroup(#[from] SubgroupError),
@@ -230,9 +227,7 @@ pub enum FunctionError {
     EmitResult(Handle<crate::Expression>),
     #[error("Expression not visited by the appropriate statement")]
     UnvisitedExpression(Handle<crate::Expression>),
-    #[error(
-        "Expression {0:?} in mesh shader intrinsic call should be `u32` (is the expression a signed integer?)"
-    )]
+    #[error("Expression {0:?} in mesh shader intrinsic call should be `u32` (is the expression a signed integer?)")]
     InvalidMeshFunctionCall(Handle<crate::Expression>),
     #[error("Mesh output types differ from {0:?} to {1:?}")]
     ConflictingMeshOutputTypes(Handle<crate::Expression>, Handle<crate::Expression>),
@@ -242,12 +237,32 @@ pub enum FunctionError {
     InvalidMeshShaderOutputType(Handle<crate::Expression>),
     #[error("The payload type passed to `traceRay` must be a pointer")]
     InvalidPayloadType,
-    #[error(
-        "The payload type passed to `traceRay` must be a pointer with an address space of `ray_payload` or `incoming_ray_payload`, instead got {0:?}"
-    )]
+    #[error("The payload type passed to `traceRay` must be a pointer with an address space of `ray_payload` or `incoming_ray_payload`, instead got {0:?}")]
     InvalidPayloadAddressSpace(crate::AddressSpace),
     #[error("The payload type ({0:?}) passed to `traceRay` does not match the previous one {1:?}")]
     MismatchedPayloadType(Handle<crate::Type>, Handle<crate::Type>),
+    #[error("The payload passed to `traceRay` must be a pointer directly to a global variable")]
+    PayloadPointerNotGlobal,
+    #[error("Argument {argument:?} for `debugPrintf` has type {actual}, which does not match format specifier %{specifier}")]
+    InvalidDebugPrintfArgument {
+        argument: Handle<crate::Expression>,
+        specifier: String,
+        actual: String,
+    },
+    #[error("Invalid format specifier %{0} for `debugPrintf`")]
+    InvalidDebugPrintfSpecifier(String),
+    #[error("Number of `debugPrintf` arguments ({0}) does not match number of specifiers ({1})")]
+    WrongDebugPrintfArgumentCount(usize, usize),
+    #[error("Tried to store to pointer {0:?} which is a ray query and so cannot be assigned to")]
+    RayQueryStore(Handle<crate::Expression>),
+    #[error("Tried to store to pointer {0:?} which is a hit object and so cannot be assigned to")]
+    HitObjectStore(Handle<crate::Expression>),
+    #[error("Hit object {0:?} is not a local variable")]
+    InvalidHitObjectExpression(Handle<crate::Expression>),
+    #[error("Hit object {0:?} does not have a matching type")]
+    InvalidHitObjectType(Handle<crate::Type>),
+    #[error("Expression {0:?} passed to a reordering operation should be a `u32`")]
+    InvalidReorderOperand(Handle<crate::Expression>),
 }
 
 bitflags::bitflags! {
@@ -279,6 +294,7 @@ struct BlockContext<'a> {
     prev_infos: &'a [FunctionInfo],
     return_type: Option<Handle<crate::Type>>,
     local_expr_kind: &'a crate::proc::ExpressionKindTracker,
+    gctx: crate::proc::GlobalCtx<'a>,
 }
 
 impl<'a> BlockContext<'a> {
@@ -301,6 +317,7 @@ impl<'a> BlockContext<'a> {
             prev_infos,
             return_type: fun.result.as_ref().map(|fr| fr.ty),
             local_expr_kind,
+            gctx: module.to_ctx(),
         }
     }
 
@@ -402,7 +419,7 @@ impl super::Validator {
                 }
                 _ => {
                     return Err(CallError::ExpressionMismatch(result)
-                        .with_span_handle(expr, context.expressions));
+                        .with_span_handle(expr, context.expressions))
                 }
             }
         } else if fun.result.is_some() {
@@ -682,7 +699,9 @@ impl super::Validator {
         match (scalar.kind, *op) {
             (sk::Bool, sg::All | sg::Any) if is_scalar => {}
             (sk::Sint | sk::Uint | sk::Float, sg::Add | sg::Mul | sg::Min | sg::Max) => {}
-            (sk::Sint | sk::Uint, sg::And | sg::Or | sg::Xor) => {}
+            // Subgroup bitwise ops require >= 32-bit integers because HLSL's
+            // WaveActiveBitAnd/Or/Xor don't support 16-bit types.
+            (sk::Sint | sk::Uint, sg::And | sg::Or | sg::Xor) if scalar.width >= 4 => {}
 
             (_, _) => {
                 log::error!("Subgroup operand type {argument_inner:?}");
@@ -720,7 +739,7 @@ impl super::Validator {
             _ => {
                 return Err(SubgroupError::ResultTypeMismatch(result)
                     .with_span_handle(result, context.expressions)
-                    .into_other());
+                    .into_other())
             }
         }
         Ok(())
@@ -756,12 +775,12 @@ impl super::Validator {
             crate::GatherMode::QuadSwap(_) => {}
         }
         match *mode {
-            crate::GatherMode::Broadcast(index) | crate::GatherMode::QuadBroadcast(index) => {
-                if !context.local_expr_kind.is_const(index) {
-                    return Err(SubgroupError::InvalidInvocationIdExprType(index)
-                        .with_span_handle(index, context.expressions)
-                        .into_other());
-                }
+            crate::GatherMode::Broadcast(index) | crate::GatherMode::QuadBroadcast(index)
+                if !context.local_expr_kind.is_const(index) =>
+            {
+                return Err(SubgroupError::InvalidInvocationIdExprType(index)
+                    .with_span_handle(index, context.expressions)
+                    .into_other());
             }
             _ => {}
         }
@@ -783,12 +802,50 @@ impl super::Validator {
             _ => {
                 return Err(SubgroupError::ResultTypeMismatch(result)
                     .with_span_handle(result, context.expressions)
-                    .into_other());
+                    .into_other())
+            }
+        }
+        Ok(())
+    }
+    fn validate_subgroup_ballot_find_bit(
+        &mut self,
+        argument: Handle<crate::Expression>,
+        result: Handle<crate::Expression>,
+        context: &BlockContext,
+    ) -> Result<(), WithSpan<FunctionError>> {
+        let argument_inner = context.resolve_type_inner(argument, &self.valid_expression_set)?;
+        if !matches!(
+            *argument_inner,
+            crate::TypeInner::Vector {
+                size: crate::VectorSize::Quad,
+                scalar: crate::Scalar {
+                    kind: crate::ScalarKind::Uint,
+                    width: 4,
+                },
+            }
+        ) {
+            log::error!(
+                "Subgroup ballot find-bit operand type {argument_inner:?}, expected vec4<u32>"
+            );
+            return Err(SubgroupError::InvalidOperand(argument)
+                .with_span_handle(argument, context.expressions)
+                .into_other());
+        }
+
+        self.emit_expression(result, context)?;
+        match context.expressions[result] {
+            crate::Expression::SubgroupOperationResult { ty }
+                if context.types[ty].inner == crate::TypeInner::Scalar(crate::Scalar::U32) => {}
+            _ => {
+                return Err(SubgroupError::ResultTypeMismatch(result)
+                    .with_span_handle(result, context.expressions)
+                    .into_other())
             }
         }
         Ok(())
     }
 
+    #[allow(clippy::large_stack_frames)] // TODO(https://github.com/gfx-rs/wgpu/issues/9456)
     fn validate_block_impl(
         &mut self,
         statements: &crate::Block,
@@ -825,9 +882,11 @@ impl super::Validator {
                             | Ex::Relational { .. }
                             | Ex::Math { .. }
                             | Ex::As { .. }
+                            | Ex::Bitcast { .. }
                             | Ex::ArrayLength(_)
                             | Ex::RayQueryGetIntersection { .. }
                             | Ex::RayQueryVertexPositions { .. }
+                            | Ex::HitObjectQuery { .. }
                             | Ex::CooperativeLoad { .. }
                             | Ex::CooperativeMultiplyAdd { .. } => {
                                 self.emit_expression(handle, context)?
@@ -860,7 +919,7 @@ impl super::Validator {
                         }) => {}
                         _ => {
                             return Err(FunctionError::InvalidIfType(condition)
-                                .with_span_handle(condition, context.expressions));
+                                .with_span_handle(condition, context.expressions))
                         }
                     }
                     stages &= self.validate_block(accept, context)?.stages;
@@ -878,7 +937,7 @@ impl super::Validator {
                         Some(crate::ScalarKind::Sint) => false,
                         _ => {
                             return Err(FunctionError::InvalidSwitchType(selector)
-                                .with_span_handle(selector, context.expressions));
+                                .with_span_handle(selector, context.expressions))
                         }
                     };
                     self.switch_values.clear();
@@ -975,7 +1034,7 @@ impl super::Validator {
                             }) => {}
                             _ => {
                                 return Err(FunctionError::InvalidIfType(condition)
-                                    .with_span_handle(condition, context.expressions));
+                                    .with_span_handle(condition, context.expressions))
                             }
                         }
                     }
@@ -1074,7 +1133,7 @@ impl super::Validator {
                             | crate::Expression::FunctionArgument(_) => break,
                             _ => {
                                 return Err(FunctionError::InvalidStorePointer(current)
-                                    .with_span_handle(pointer, context.expressions));
+                                    .with_span_handle(pointer, context.expressions))
                             }
                         }
                     }
@@ -1104,6 +1163,20 @@ impl super::Validator {
                     let good = if let Some(&Ti::Atomic(ref scalar)) = pointer_base_ty {
                         // The Naga IR allows storing a scalar to an atomic.
                         *value_ty == Ti::Scalar(*scalar)
+                    } else if let Some(&Ti::RayQuery { .. }) = pointer_base_ty {
+                        return Err(FunctionError::RayQueryStore(pointer)
+                            .with_span_context((
+                                context.expressions.get_span(pointer),
+                                format!("this pointer has a base type of {pointer_base_ty:?} which cannot be stored to"),
+                            ))
+                            .with_span(span, "store to a type which is not allowed to be stored to"));
+                    } else if let Some(&Ti::HitObject) = pointer_base_ty {
+                        return Err(FunctionError::HitObjectStore(pointer)
+                            .with_span_context((
+                                context.expressions.get_span(pointer),
+                                format!("this pointer has a base type of {pointer_base_ty:?} which cannot be stored to"),
+                            ))
+                            .with_span(span, "store to a type which is not allowed to be stored to"));
                     } else if let Some(tr) = pointer_base_tr {
                         context.compare_types(value_tr, &tr)
                     } else {
@@ -1172,7 +1245,7 @@ impl super::Validator {
                             return Err(FunctionError::InvalidImageStore(
                                 ExpressionError::ExpectedGlobalVariable,
                             )
-                            .with_span_handle(image, context.expressions));
+                            .with_span_handle(image, context.expressions))
                         }
                     };
 
@@ -1271,7 +1344,7 @@ impl super::Validator {
                         return Err(error.and_then(|error| {
                             FunctionError::InvalidCall { function, error }
                                 .with_span_static(span, "invalid function call")
-                        }));
+                        }))
                     }
                 },
                 S::Atomic {
@@ -1304,7 +1377,7 @@ impl super::Validator {
                                     return Err(FunctionError::InvalidImageAtomic(
                                         ExpressionError::ExpectedGlobalVariable,
                                     )
-                                    .with_span_handle(image, context.expressions));
+                                    .with_span_handle(image, context.expressions))
                                 }
                             }
                         }
@@ -1312,7 +1385,7 @@ impl super::Validator {
                             return Err(FunctionError::InvalidImageAtomic(
                                 ExpressionError::ExpectedGlobalVariable,
                             )
-                            .with_span_handle(image, context.expressions));
+                            .with_span_handle(image, context.expressions))
                         }
                     };
 
@@ -1458,7 +1531,7 @@ impl super::Validator {
                             )
                             .with_span()
                             .with_handle(var.ty, context.types)
-                            .with_handle(image, context.expressions));
+                            .with_handle(image, context.expressions))
                         }
                     };
 
@@ -1482,7 +1555,7 @@ impl super::Validator {
                         } => {}
                         _ => {
                             return Err(FunctionError::WorkgroupUniformLoadInvalidPointer(pointer)
-                                .with_span_static(span, "WorkGroupUniformLoad"));
+                                .with_span_static(span, "WorkGroupUniformLoad"))
                         }
                     }
                     self.emit_expression(result, context)?;
@@ -1521,22 +1594,7 @@ impl super::Validator {
                     }
                 }
                 S::RayQuery { query, ref fun } => {
-                    let query_var = match *context.get_expression(query) {
-                        crate::Expression::LocalVariable(var) => &context.local_vars[var],
-                        ref other => {
-                            log::error!("Unexpected ray query expression {other:?}");
-                            return Err(FunctionError::InvalidRayQueryExpression(query)
-                                .with_span_static(span, "invalid query expression"));
-                        }
-                    };
-                    let rq_vertex_return = match context.types[query_var.ty].inner {
-                        Ti::RayQuery { vertex_return } => vertex_return,
-                        ref other => {
-                            log::error!("Unexpected ray query type {other:?}");
-                            return Err(FunctionError::InvalidRayQueryType(query_var.ty)
-                                .with_span_static(span, "invalid query type"));
-                        }
-                    };
+                    let rq_vertex_return = Self::validate_ray_query_variable(query, context, span)?;
                     match *fun {
                         crate::RayQueryFunction::Initialize {
                             acceleration_structure,
@@ -1555,7 +1613,7 @@ impl super::Validator {
                                     return Err(FunctionError::InvalidAccelerationStructure(
                                         acceleration_structure,
                                     )
-                                    .with_span_static(span, "invalid acceleration structure"));
+                                    .with_span_static(span, "invalid acceleration structure"))
                                 }
                             }
                             let desc_ty_given = context
@@ -1580,12 +1638,13 @@ impl super::Validator {
                                 }) => {}
                                 _ => {
                                     return Err(FunctionError::InvalidHitDistanceType(hit_t)
-                                        .with_span_static(span, "invalid hit_t"));
+                                        .with_span_static(span, "invalid hit_t"))
                                 }
                             }
                         }
                         crate::RayQueryFunction::ConfirmIntersection => {}
                         crate::RayQueryFunction::Terminate => {}
+                        crate::RayQueryFunction::Begin => {}
                     }
                 }
                 S::SubgroupBallot { result, predicate } => {
@@ -1667,6 +1726,31 @@ impl super::Validator {
                     }
                     self.validate_subgroup_gather(mode, argument, result, context)?;
                 }
+                S::SubgroupBallotFindBit {
+                    order: _,
+                    argument,
+                    result,
+                } => {
+                    stages &= self.subgroup_stages;
+                    if !self.capabilities.contains(super::Capabilities::SUBGROUP) {
+                        return Err(FunctionError::MissingCapability(
+                            super::Capabilities::SUBGROUP,
+                        )
+                        .with_span_static(span, "missing capability for this operation"));
+                    }
+                    if !self
+                        .subgroup_operations
+                        .contains(super::SubgroupOperationSet::BALLOT)
+                    {
+                        return Err(FunctionError::InvalidSubgroup(
+                            SubgroupError::UnsupportedOperation(
+                                super::SubgroupOperationSet::BALLOT,
+                            ),
+                        )
+                        .with_span_static(span, "support for this operation is not present"));
+                    }
+                    self.validate_subgroup_ballot_find_bit(argument, result, context)?;
+                }
                 S::CooperativeStore { target, ref data } => {
                     stages &= super::ShaderStages::COMPUTE;
 
@@ -1704,78 +1788,356 @@ impl super::Validator {
                         descriptor,
                         payload,
                     } => {
-                        match *context.resolve_type_inner(
+                        self.validate_trace_ray_acceleration_structure(
                             acceleration_structure,
-                            &self.valid_expression_set,
-                        )? {
-                            crate::TypeInner::AccelerationStructure { vertex_return } => {
-                                if !vertex_return {
-                                    self.trace_rays_vertex_return =
-                                        super::TraceRayVertexReturnState::NoVertexReturn(span);
-                                } else if let super::TraceRayVertexReturnState::NoTraceRays =
-                                    self.trace_rays_vertex_return
-                                {
-                                    self.trace_rays_vertex_return =
-                                        super::TraceRayVertexReturnState::VertexReturn;
-                                }
-                            }
-                            _ => {
-                                return Err(FunctionError::InvalidAccelerationStructure(
-                                    acceleration_structure,
-                                )
-                                .with_span_handle(acceleration_structure, context.expressions));
-                            }
-                        }
-
-                        let current_payload_ty = match *context
-                            .resolve_type_inner(payload, &self.valid_expression_set)?
+                            context,
+                            span,
+                        )?;
+                        self.validate_ray_payload(payload, context)?;
+                        self.validate_ray_descriptor(descriptor, context, span)?;
+                    }
+                    crate::RayPipelineFunction::ReorderThread { hint, bits } => {
+                        stages &= super::ShaderStages::RAY_GENERATION;
+                        // Unlike every other invocation reordering operation,
+                        // this one doesn't mention a `hit_object`, so there is
+                        // no type to carry the capability requirement for us.
+                        if !self
+                            .capabilities
+                            .contains(super::Capabilities::RAY_TRACING_INVOCATION_REORDER)
                         {
-                            crate::TypeInner::Pointer { base, space } => {
-                                match space {
-                                    AddressSpace::RayPayload | AddressSpace::IncomingRayPayload => {
-                                    }
-                                    space => {
-                                        return Err(FunctionError::InvalidPayloadAddressSpace(
-                                            space,
-                                        )
-                                        .with_span_handle(payload, context.expressions));
-                                    }
-                                }
-                                base
-                            }
-                            _ => {
-                                return Err(FunctionError::InvalidPayloadType
-                                    .with_span_handle(payload, context.expressions));
-                            }
-                        };
-
-                        let ty = *self
-                            .trace_rays_payload_type
-                            .get_or_insert(current_payload_ty);
-
-                        if ty != current_payload_ty {
-                            return Err(FunctionError::MismatchedPayloadType(
-                                current_payload_ty,
-                                ty,
+                            return Err(FunctionError::MissingCapability(
+                                super::Capabilities::RAY_TRACING_INVOCATION_REORDER,
                             )
-                            .with_span_handle(ty, context.types));
+                            .with_span_static(span, "missing capability for this operation"));
                         }
-
-                        let desc_ty_given =
-                            context.resolve_type_inner(descriptor, &self.valid_expression_set)?;
-                        let desc_ty_expected = context
-                            .special_types
-                            .ray_desc
-                            .map(|handle| &context.types[handle].inner);
-                        if Some(desc_ty_given) != desc_ty_expected {
-                            return Err(FunctionError::InvalidRayDescriptor(descriptor)
-                                .with_span_static(span, "invalid ray descriptor"));
-                        }
+                        self.validate_reorder_operand(hint, context)?;
+                        self.validate_reorder_operand(bits, context)?;
                     }
                 },
+                S::HitObject {
+                    hit_object,
+                    ref fun,
+                } => {
+                    stages &= super::ShaderStages::RAY_GENERATION
+                        | super::ShaderStages::CLOSEST_HIT
+                        | super::ShaderStages::MISS;
+
+                    let hit_object_var = match *context.get_expression(hit_object) {
+                        crate::Expression::LocalVariable(var) => &context.local_vars[var],
+                        ref other => {
+                            log::error!("Unexpected hit object expression {other:?}");
+                            return Err(FunctionError::InvalidHitObjectExpression(hit_object)
+                                .with_span_static(span, "invalid hit object expression"));
+                        }
+                    };
+                    match context.types[hit_object_var.ty].inner {
+                        Ti::HitObject => {}
+                        ref other => {
+                            log::error!("Unexpected hit object type {other:?}");
+                            return Err(FunctionError::InvalidHitObjectType(hit_object_var.ty)
+                                .with_span_static(span, "invalid hit object type"));
+                        }
+                    }
+
+                    match *fun {
+                        crate::HitObjectFunction::TraceRay {
+                            acceleration_structure,
+                            descriptor,
+                            payload,
+                        } => {
+                            self.validate_trace_ray_acceleration_structure(
+                                acceleration_structure,
+                                context,
+                                span,
+                            )?;
+                            self.validate_ray_payload(payload, context)?;
+                            self.validate_ray_descriptor(descriptor, context, span)?;
+                        }
+                        crate::HitObjectFunction::RecordMiss { descriptor } => {
+                            self.validate_ray_descriptor(descriptor, context, span)?;
+                        }
+                        crate::HitObjectFunction::RecordFromQuery { query } => {
+                            // The `ray_query` type carries the
+                            // `Capabilities::RAY_QUERY` requirement for us.
+                            Self::validate_ray_query_variable(query, context, span)?;
+                        }
+                        crate::HitObjectFunction::RecordEmpty => {}
+                        crate::HitObjectFunction::ExecuteShader { payload } => {
+                            self.validate_ray_payload(payload, context)?;
+                        }
+                        crate::HitObjectFunction::Reorder { hint } => {
+                            stages &= super::ShaderStages::RAY_GENERATION;
+                            self.validate_reorder_hint(hint, context)?;
+                        }
+                    }
+                }
+
+                S::DebugPrintf {
+                    ref format,
+                    ref arguments,
+                } => {
+                    if !self
+                        .capabilities
+                        .contains(super::Capabilities::DEBUG_PRINTF)
+                    {
+                        return Err(FunctionError::MissingCapability(
+                            super::Capabilities::DEBUG_PRINTF,
+                        )
+                        .with_span_static(
+                            span,
+                            "`debugPrintf` requires the DEBUG_PRINTF capability",
+                        ));
+                    }
+
+                    let mut specifiers = alloc::vec::Vec::new();
+                    let mut chars = format.chars().peekable();
+                    while let Some(chr) = chars.next() {
+                        if chr != '%' {
+                            continue;
+                        }
+
+                        // %%
+                        if chars.next_if_eq(&'%').is_some() {
+                            continue;
+                        }
+
+                        let mut specifier = String::new();
+
+                        // Consume [width]
+                        while let Some(chr) = chars.next_if(char::is_ascii_digit) {
+                            specifier.push(chr);
+                        }
+
+                        // Consume [.precision]
+                        if let Some(dot) = chars.next_if_eq(&'.') {
+                            specifier.push(dot);
+                            while let Some(chr) = chars.next_if(char::is_ascii_digit) {
+                                specifier.push(chr);
+                            }
+                        }
+
+                        let Some(chr) = chars.next() else {
+                            return Err(FunctionError::InvalidDebugPrintfSpecifier(specifier)
+                                .with_span_static(span, "debugPrintf format string"));
+                        };
+                        specifier.push(chr);
+
+                        let expected_type = match chr {
+                            'd' | 'i' => crate::Scalar::I32,
+                            'o' | 'u' | 'x' | 'X' => crate::Scalar::U32,
+                            'e' | 'E' | 'f' | 'F' | 'g' | 'G' => crate::Scalar::F64, // Actually all floats
+                            'l' => {
+                                let next = chars.next();
+                                specifier.extend(next);
+                                match next {
+                                    Some('u' | 'x') => crate::Scalar::U64,
+                                    Some('d') => crate::Scalar::I64,
+                                    _ => {
+                                        return Err(FunctionError::InvalidDebugPrintfSpecifier(
+                                            specifier,
+                                        )
+                                        .with_span_static(span, "debugPrintf format string"));
+                                    }
+                                }
+                            }
+                            _ => {
+                                return Err(FunctionError::InvalidDebugPrintfSpecifier(specifier)
+                                    .with_span_static(span, "debugPrintf format string"));
+                            }
+                        };
+                        specifiers.push((specifier, expected_type));
+                    }
+
+                    if arguments.len() != specifiers.len() {
+                        return Err(FunctionError::WrongDebugPrintfArgumentCount(
+                            arguments.len(),
+                            specifiers.len(),
+                        )
+                        .with_span_static(span, "debugPrintf format string"));
+                    }
+
+                    for (&argument, (specifier, expected_type)) in arguments.iter().zip(specifiers)
+                    {
+                        let resolution =
+                            context.resolve_type(argument, &self.valid_expression_set)?;
+                        match (resolution.inner_with(context.types), expected_type) {
+                            // Only scalar arguments are supported for now. Vector and
+                            // matrix arguments could be supported in the future by
+                            // splatting them into their components in the backends.
+                            (&Ti::Scalar(actual_type), expected_type)
+                                if actual_type == expected_type => {}
+                            // All floating point sizes are supported by e.g. %f.
+                            (
+                                &Ti::Scalar(crate::Scalar {
+                                    kind: crate::ScalarKind::Float,
+                                    ..
+                                }),
+                                crate::Scalar {
+                                    kind: crate::ScalarKind::Float,
+                                    ..
+                                },
+                            ) => {}
+                            _ => {
+                                return Err(FunctionError::InvalidDebugPrintfArgument {
+                                    argument,
+                                    specifier,
+                                    actual: crate::common::DiagnosticDisplay((
+                                        resolution,
+                                        context.gctx,
+                                    ))
+                                    .to_string(),
+                                }
+                                .with_span_handle(argument, context.expressions));
+                            }
+                        }
+                    }
+                }
             }
         }
         Ok(BlockInfo { stages })
+    }
+
+    /// Check that `query` is a local variable of a `ray_query` type, and return
+    /// whether that type provides vertex positions.
+    fn validate_ray_query_variable(
+        query: Handle<crate::Expression>,
+        context: &BlockContext,
+        span: crate::Span,
+    ) -> Result<bool, WithSpan<FunctionError>> {
+        let query_var = match *context.get_expression(query) {
+            crate::Expression::LocalVariable(var) => &context.local_vars[var],
+            ref other => {
+                log::error!("Unexpected ray query expression {other:?}");
+                return Err(FunctionError::InvalidRayQueryExpression(query)
+                    .with_span_static(span, "invalid query expression"));
+            }
+        };
+        match context.types[query_var.ty].inner {
+            crate::TypeInner::RayQuery { vertex_return } => Ok(vertex_return),
+            ref other => {
+                log::error!("Unexpected ray query type {other:?}");
+                Err(FunctionError::InvalidRayQueryType(query_var.ty)
+                    .with_span_static(span, "invalid query type"))
+            }
+        }
+    }
+
+    /// Validate the acceleration structure operand of a ray tracing pipeline
+    /// operation, and record whether it provides vertex positions.
+    fn validate_trace_ray_acceleration_structure(
+        &mut self,
+        acceleration_structure: Handle<crate::Expression>,
+        context: &BlockContext,
+        span: crate::Span,
+    ) -> Result<(), WithSpan<FunctionError>> {
+        match *context.resolve_type_inner(acceleration_structure, &self.valid_expression_set)? {
+            crate::TypeInner::AccelerationStructure { vertex_return } => {
+                if !vertex_return {
+                    self.trace_rays_vertex_return =
+                        super::TraceRayVertexReturnState::NoVertexReturn(span);
+                } else if let super::TraceRayVertexReturnState::NoTraceRays =
+                    self.trace_rays_vertex_return
+                {
+                    self.trace_rays_vertex_return = super::TraceRayVertexReturnState::VertexReturn;
+                }
+                Ok(())
+            }
+            _ => Err(
+                FunctionError::InvalidAccelerationStructure(acceleration_structure)
+                    .with_span_handle(acceleration_structure, context.expressions),
+            ),
+        }
+    }
+
+    /// Validate a ray payload pointer operand, and check that every ray tracing
+    /// pipeline operation in the module agrees on the payload type.
+    fn validate_ray_payload(
+        &mut self,
+        payload: Handle<crate::Expression>,
+        context: &BlockContext,
+    ) -> Result<(), WithSpan<FunctionError>> {
+        let current_payload_ty = match *context
+            .resolve_type_inner(payload, &self.valid_expression_set)?
+        {
+            crate::TypeInner::Pointer { base, space } => {
+                match space {
+                    crate::AddressSpace::RayPayload | crate::AddressSpace::IncomingRayPayload => {}
+                    space => {
+                        return Err(FunctionError::InvalidPayloadAddressSpace(space)
+                            .with_span_handle(payload, context.expressions))
+                    }
+                }
+                base
+            }
+            _ => {
+                return Err(FunctionError::InvalidPayloadType
+                    .with_span_handle(payload, context.expressions))
+            }
+        };
+
+        // spir-v requires a direct reference to a global variable.
+        let crate::Expression::GlobalVariable(_) = context.expressions[payload] else {
+            return Err(FunctionError::PayloadPointerNotGlobal
+                .with_span_handle(payload, context.expressions));
+        };
+
+        let ty = *self
+            .trace_rays_payload_type
+            .get_or_insert(current_payload_ty);
+
+        if ty != current_payload_ty {
+            return Err(FunctionError::MismatchedPayloadType(current_payload_ty, ty)
+                .with_span_handle(ty, context.types));
+        }
+
+        Ok(())
+    }
+
+    /// Validate that `descriptor` has the module's `RayDesc` type.
+    fn validate_ray_descriptor(
+        &self,
+        descriptor: Handle<crate::Expression>,
+        context: &BlockContext,
+        span: crate::Span,
+    ) -> Result<(), WithSpan<FunctionError>> {
+        let desc_ty_given = context.resolve_type_inner(descriptor, &self.valid_expression_set)?;
+        let desc_ty_expected = context
+            .special_types
+            .ray_desc
+            .map(|handle| &context.types[handle].inner);
+        if Some(desc_ty_given) != desc_ty_expected {
+            return Err(FunctionError::InvalidRayDescriptor(descriptor)
+                .with_span_static(span, "invalid ray descriptor"));
+        }
+        Ok(())
+    }
+
+    /// Validate the optional user-supplied hint of an invocation reordering
+    /// operation.
+    fn validate_reorder_hint(
+        &self,
+        hint: Option<crate::ReorderHint>,
+        context: &BlockContext,
+    ) -> Result<(), WithSpan<FunctionError>> {
+        if let Some(crate::ReorderHint { hint, bits }) = hint {
+            self.validate_reorder_operand(hint, context)?;
+            self.validate_reorder_operand(bits, context)?;
+        }
+        Ok(())
+    }
+
+    /// Validate that `expr` is a `u32` scalar, as required by the operands of
+    /// the invocation reordering operations.
+    fn validate_reorder_operand(
+        &self,
+        expr: Handle<crate::Expression>,
+        context: &BlockContext,
+    ) -> Result<(), WithSpan<FunctionError>> {
+        match *context.resolve_type_inner(expr, &self.valid_expression_set)? {
+            crate::TypeInner::Scalar(crate::Scalar::U32) => Ok(()),
+            _ => Err(FunctionError::InvalidReorderOperand(expr)
+                .with_span_handle(expr, context.expressions)),
+        }
     }
 
     fn validate_block(
@@ -1815,6 +2177,14 @@ impl super::Validator {
             if !local_expr_kind.is_const_or_override(init) {
                 return Err(LocalVariableError::NonConstOrOverrideInitializer);
             }
+
+            if matches!(gctx.types[var.ty].inner, crate::TypeInner::RayQuery { .. }) {
+                return Err(LocalVariableError::RayQueryWithInitializeExpression);
+            }
+
+            if matches!(gctx.types[var.ty].inner, crate::TypeInner::HitObject) {
+                return Err(LocalVariableError::HitObjectWithInitializeExpression);
+            }
         }
 
         Ok(())
@@ -1842,6 +2212,16 @@ impl super::Validator {
                     .with_span_handle(var.ty, &module.types)
                     .with_handle(var_handle, &fun.local_variables)
                 })?;
+
+            // Hit objects exist only in the ray tracing pipeline stages that can
+            // hold a hit. The type check cannot enforce this since types are
+            // module-wide, and an unreferenced variable has no expression or
+            // statement to carry the restriction, so apply it here.
+            if let crate::TypeInner::HitObject = module.types[var.ty].inner {
+                info.available_stages &= super::ShaderStages::RAY_GENERATION
+                    | super::ShaderStages::CLOSEST_HIT
+                    | super::ShaderStages::MISS;
+            }
         }
 
         for (index, argument) in fun.arguments.iter().enumerate() {
@@ -1853,7 +2233,7 @@ impl super::Validator {
                         name: argument.name.clone().unwrap_or_default(),
                         space: other,
                     }
-                    .with_span_handle(argument.ty, &module.types));
+                    .with_span_handle(argument.ty, &module.types))
                 }
             }
             // Check for the least informative error last.
@@ -1880,6 +2260,7 @@ impl super::Validator {
             if !self.types[result.ty.index()]
                 .flags
                 .contains(super::TypeFlags::CONSTRUCTIBLE)
+                || matches!(module.types[result.ty].inner, crate::TypeInner::HitObject)
             {
                 return Err(FunctionError::NonConstructibleReturnType
                     .with_span_handle(result.ty, &module.types));
@@ -1919,7 +2300,7 @@ impl super::Validator {
                     Ok(stages) => info.available_stages &= stages,
                     Err(source) => {
                         return Err(FunctionError::Expression { handle, source }
-                            .with_span_handle(handle, &fun.expressions));
+                            .with_span_handle(handle, &fun.expressions))
                     }
                 }
             }

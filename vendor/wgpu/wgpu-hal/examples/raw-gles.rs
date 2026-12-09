@@ -150,11 +150,10 @@ fn main() {
             // Destroy the GL Surface and un-current the GL Context before ndk-glue releases
             // the window back to the system.
             if let Some((gl_context, ..)) = self.state.take() {
-                assert!(
-                    self.not_current_gl_context
-                        .replace(gl_context.make_not_current().unwrap())
-                        .is_none()
-                );
+                assert!(self
+                    .not_current_gl_context
+                    .replace(gl_context.make_not_current().unwrap())
+                    .is_none());
             }
         }
 
@@ -176,15 +175,13 @@ fn main() {
                         },
                     ..
                 } => event_loop.exit(),
-                WindowEvent::Resized(size) => {
-                    if size.width != 0 && size.height != 0 {
-                        // Some platforms like EGL require resizing GL surface to update the size.
-                        // Notable platforms here are Wayland and macOS, other don't require it
-                        // and the function is no-op, but it's wise to resize it for portability
-                        // reasons.
-                        if let Some((gl_context, gl_surface, window)) = &self.state {
-                            window.resize_surface(gl_surface, gl_context);
-                        }
+                WindowEvent::Resized(size) if size.width != 0 && size.height != 0 => {
+                    // Some platforms like EGL require resizing GL surface to update the size.
+                    // Notable platforms here are Wayland and macOS, other don't require it
+                    // and the function is no-op, but it's wise to resize it for portability
+                    // reasons.
+                    if let Some((gl_context, gl_surface, window)) = &self.state {
+                        window.resize_surface(gl_surface, gl_context);
                     }
                 }
                 WindowEvent::RedrawRequested => {
@@ -349,6 +346,7 @@ fn fill_screen(exposed: &hal::ExposedAdapter<hal::api::Gles>, width: u32, height
                     dimension: wgpu_types::TextureViewDimension::D2,
                     usage: wgpu_types::TextureUses::COLOR_TARGET,
                     range: wgpu_types::ImageSubresourceRange::default(),
+                    swizzle: wgpu_types::TextureComponentSwizzle::default(),
                 },
             )
             .unwrap()

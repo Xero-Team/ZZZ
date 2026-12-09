@@ -18,7 +18,7 @@ pub use token::TokenValue;
 
 use alloc::{string::String, vec::Vec};
 
-use crate::{FastHashMap, FastHashSet, Handle, Module, ShaderStage, Span, Type, proc::Layouter};
+use crate::{proc::Layouter, FastHashMap, FastHashSet, Handle, Module, ShaderStage, Span, Type};
 use ast::{EntryArg, FunctionDeclaration, GlobalLookup};
 use parser::ParsingContext;
 

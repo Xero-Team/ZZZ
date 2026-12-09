@@ -16,24 +16,25 @@ pub use parse::directive::enable_extension::{
 };
 
 pub use crate::front::wgsl::error::ParseError;
-pub use crate::front::wgsl::parse::Options;
 pub use crate::front::wgsl::parse::directive::language_extension::{
     ImplementedLanguageExtension, LanguageExtension, UnimplementedLanguageExtension,
 };
+pub use crate::front::wgsl::parse::Options;
 
 use alloc::boxed::Box;
 use thiserror::Error;
 
-use crate::Scalar;
 use crate::front::wgsl::error::Error;
 use crate::front::wgsl::lower::Lowerer;
 use crate::front::wgsl::parse::Parser;
+use crate::Scalar;
 
 #[cfg(test)]
 use std::println;
 
 pub(crate) type Result<'a, T> = core::result::Result<T, Box<Error<'a>>>;
 
+#[derive(Debug)]
 pub struct Frontend {
     parser: Parser,
     options: Options,

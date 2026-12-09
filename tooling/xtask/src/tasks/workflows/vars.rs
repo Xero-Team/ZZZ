@@ -300,7 +300,10 @@ impl WorkflowInput {
             description: self.name.to_owned(),
             required: self.default.is_none(),
             input_type: self.input_type.to_owned(),
-            default: self.default.clone(),
+            // `WorkflowCallInput` types its default as a JSON value so a call
+            // site can pass a boolean or number; this helper only ever holds a
+            // stringified default.
+            default: self.default.clone().map(serde_json::Value::String),
         }
     }
 

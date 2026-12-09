@@ -63,7 +63,7 @@ impl Iterator for Lexer<'_> {
                         tokens: extension.tokens,
                     }),
                     meta,
-                });
+                })
             }
             PPTokenValue::Float(float) => TokenValue::FloatConstant(float),
             PPTokenValue::Ident(ident) => {
@@ -179,7 +179,7 @@ impl Iterator for Lexer<'_> {
                         tokens: pragma.tokens,
                     }),
                     meta,
-                });
+                })
             }
             PPTokenValue::Version(version) => {
                 return Some(LexerResult {
@@ -190,7 +190,7 @@ impl Iterator for Lexer<'_> {
                         tokens: version.tokens,
                     }),
                     meta,
-                });
+                })
             }
         };
 

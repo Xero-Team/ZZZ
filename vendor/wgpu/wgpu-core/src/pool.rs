@@ -1,11 +1,11 @@
 use alloc::sync::{Arc, Weak};
 use core::hash::Hash;
 
-use hashbrown::{HashMap, hash_map::Entry};
-use once_cell::sync::OnceCell;
+use hashbrown::{hash_map::Entry, HashMap};
+use wgpu_sync::OnceCell;
 
+use crate::lock::{rank, Mutex};
 use crate::FastHashMap;
-use crate::lock::{Mutex, rank};
 
 type SlotInner<V> = Weak<V>;
 type ResourcePoolSlot<V> = Arc<OnceCell<SlotInner<V>>>;

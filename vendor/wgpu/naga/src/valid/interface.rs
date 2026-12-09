@@ -3,8 +3,8 @@ use alloc::vec::Vec;
 use bit_set::BitSet;
 
 use super::{
-    Capabilities, Disalignment, FunctionError, ImmediateError, ModuleInfo,
     analyzer::{FunctionInfo, GlobalUse},
+    Capabilities, Disalignment, FunctionError, ImmediateError, ModuleInfo,
 };
 use crate::arena::{Handle, UniqueArena};
 use crate::span::{AddSpan as _, MapErrWithSpan as _, SpanProvider as _, WithSpan};
@@ -47,9 +47,7 @@ pub enum GlobalVariableError {
     InvalidImmediateType(#[source] ImmediateError),
     #[error("Task payload must not be zero-sized")]
     ZeroSizedTaskPayload,
-    #[error(
-        "Memory decorations (`@coherent`, `@volatile`) are only valid for variables in the `storage` address space"
-    )]
+    #[error("Memory decorations (`@coherent`, `@volatile`) are only valid for variables in the `storage` address space")]
     InvalidMemoryDecorationsAddressSpace,
     #[error("`@coherent` requires the MEMORY_DECORATION_COHERENT capability")]
     CoherentNotSupported,
@@ -67,8 +65,6 @@ pub enum VaryingError {
         Only numeric scalars and vectors are allowed."
     )]
     NotIOShareableType(Handle<crate::Type>),
-    #[error("Interpolation is not valid")]
-    InvalidInterpolation,
     #[error("Interpolation {0:?} is only valid for stage {1:?}")]
     InvalidInterpolationInStage(crate::Interpolation, crate::ShaderStage),
     #[error("Cannot combine {interpolation:?} interpolation with the {sampling:?} sample type")]
@@ -76,6 +72,8 @@ pub enum VaryingError {
         interpolation: crate::Interpolation,
         sampling: crate::Sampling,
     },
+    #[error("`@interpolate(flat)` must be explicitly specified for integer I/O")]
+    InvalidInterpolationForInteger,
     #[error("Interpolation must be specified on vertex shader outputs and fragment shader inputs")]
     MissingInterpolation,
     #[error("Built-in {0:?} is not available at this stage")]
@@ -98,9 +96,7 @@ pub enum VaryingError {
     InvalidInputAttributeInStage(&'static str, crate::ShaderStage),
     #[error("The attribute {0:?} is not valid for stage {1:?}")]
     InvalidAttributeInStage(&'static str, crate::ShaderStage),
-    #[error(
-        "`@blend_src` can only be used at location 0, indices 0 and 1. Found `@location({location}) @blend_src({blend_src})`."
-    )]
+    #[error("`@blend_src` can only be used at location 0, indices 0 and 1. Found `@location({location}) @blend_src({blend_src})`.")]
     InvalidBlendSrcIndex { location: u32, blend_src: u32 },
     #[error(
         "`@blend_src` structure must specify two sources. \
@@ -108,33 +104,25 @@ pub enum VaryingError {
         absent_blend_src = if *present_blend_src == 0 { 1 } else { 0 },
     )]
     IncompleteBlendSrcUsage { present_blend_src: u32 },
-    #[error(
-        "Structure using `@blend_src` may not specify `@location` on any other members. Found a binding at `@location({location})`."
-    )]
+    #[error("Structure using `@blend_src` may not specify `@location` on any other members. Found a binding at `@location({location})`.")]
     InvalidBlendSrcWithOtherBindings { location: u32 },
-    #[error(
-        "Both `@blend_src` structure members must have the same type. `blend_src(0)` has type {blend_src_0_type:?} and `blend_src(1)` has type {blend_src_1_type:?}."
-    )]
+    #[error("Both `@blend_src` structure members must have the same type. `blend_src(0)` has type {blend_src_0_type:?} and `blend_src(1)` has type {blend_src_1_type:?}.")]
     BlendSrcOutputTypeMismatch {
         blend_src_0_type: Handle<crate::Type>,
         blend_src_1_type: Handle<crate::Type>,
     },
     #[error("`@blend_src` can only be used on struct members, not directly on entry point I/O")]
     BlendSrcNotOnStructMember,
-    #[error(
-        "Workgroup size is multi dimensional, `@builtin(subgroup_id)` and `@builtin(subgroup_invocation_id)` are not supported."
-    )]
+    #[error("Workgroup size is multi dimensional, `@builtin(subgroup_id)` and `@builtin(subgroup_invocation_id)` are not supported.")]
     InvalidMultiDimensionalSubgroupBuiltIn,
-    #[error(
-        "The `@per_primitive` attribute can only be used in fragment shader inputs or mesh shader primitive outputs"
-    )]
+    #[error("The `@per_primitive` attribute can only be used in fragment shader inputs or mesh shader primitive outputs")]
     InvalidPerPrimitive,
-    #[error(
-        "Non-builtin members of a mesh primitive output struct must be decorated with `@per_primitive`"
-    )]
+    #[error("Non-builtin members of a mesh primitive output struct must be decorated with `@per_primitive`")]
     MissingPerPrimitive,
     #[error("Per vertex fragment inputs must be an array of length 3.")]
     PerVertexNotArrayOfThree,
+    #[error("Per vertex can only have Center sampling or no sampling modifier")]
+    InvalidPerVertexSampling,
 }
 
 #[derive(Clone, Debug, thiserror::Error)]
@@ -162,8 +150,6 @@ pub enum EntryPointError {
     Argument(u32, #[source] VaryingError),
     #[error(transparent)]
     Result(#[from] VaryingError),
-    #[error("Location {location} interpolation of an integer has to be flat")]
-    InvalidIntegerInterpolation { location: u32 },
     #[error(transparent)]
     Function(#[from] FunctionError),
     #[error("Capability {0:?} is not supported")]
@@ -187,9 +173,7 @@ pub enum EntryPointError {
         "Mesh shader output variable must be a struct with fields that are all allowed builtins"
     )]
     BadMeshOutputVariableType,
-    #[error(
-        "Mesh shader output variable fields must have types that are in accordance with the mesh shader spec"
-    )]
+    #[error("Mesh shader output variable fields must have types that are in accordance with the mesh shader spec")]
     BadMeshOutputVariableField,
     #[error("Mesh shader entry point cannot have a return type")]
     UnexpectedMeshShaderEntryResult,
@@ -197,22 +181,18 @@ pub enum EntryPointError {
         "Mesh output type must be a user-defined struct with fields in alignment with the mesh shader spec"
     )]
     InvalidMeshOutputType,
-    #[error(
-        "Mesh primitive outputs must have exactly one of `@builtin(triangle_indices)`, `@builtin(line_indices)`, or `@builtin(point_index)`"
-    )]
+    #[error("Mesh primitive outputs must have exactly one of `@builtin(triangle_indices)`, `@builtin(line_indices)`, or `@builtin(point_index)`")]
     InvalidMeshPrimitiveOutputType,
     #[error("Mesh output global variable must live in the workgroup address space")]
     WrongMeshOutputAddressSpace,
     #[error("Task payload must be at least 4 bytes, but is {0} bytes")]
     TaskPayloadTooSmall(u32),
-    #[error(
-        "Only the `ray_generation`, `closest_hit`, and `any_hit` shader stages can access a global variable in the `ray_payload` address space"
-    )]
+    #[error("Only the `ray_generation`, `closest_hit`, and `any_hit` shader stages can access a global variable in the `ray_payload` address space")]
     RayPayloadInInvalidStage(crate::ShaderStage),
-    #[error(
-        "Only the `closest_hit`, `any_hit`, and `miss` shader stages can access a global variable in the `incoming_ray_payload` address space"
-    )]
+    #[error("Only the `closest_hit`, `any_hit`, and `miss` shader stages can access a global variable in the `incoming_ray_payload` address space")]
     IncomingRayPayloadInInvalidStage(crate::ShaderStage),
+    #[error("Compute shader entry point cannot have a return type")]
+    UnexpectedComputeShaderEntryResult,
 }
 
 fn storage_usage(access: crate::StorageAccess) -> GlobalUse {
@@ -280,7 +260,7 @@ impl VaryingContext<'_> {
                 self.built_ins.insert(canonical);
 
                 let required = match built_in {
-                    Bi::ClipDistance => Capabilities::CLIP_DISTANCE,
+                    Bi::ClipDistances => Capabilities::CLIP_DISTANCES,
                     Bi::CullDistance => Capabilities::CULL_DISTANCE,
                     // Primitive index is allowed w/o any other extensions in any- and closest-hit shaders
                     Bi::PrimitiveIndex if !matches!(ep.stage, St::AnyHit | St::ClosestHit) => {
@@ -326,7 +306,7 @@ impl VaryingContext<'_> {
                             && !self.output,
                         *ty_inner == Ti::Scalar(crate::Scalar::U32),
                     ),
-                    Bi::ClipDistance | Bi::CullDistance => (
+                    Bi::ClipDistances | Bi::CullDistance => (
                         (self.stage == St::Vertex || self.stage == St::Mesh) && self.output,
                         match *ty_inner {
                             Ti::Array { base, size, .. } => {
@@ -660,6 +640,23 @@ impl VaryingContext<'_> {
                         },
                         *ty_inner == Ti::Scalar(crate::Scalar::U32),
                     ),
+                    Bi::HitBarycentrics => (
+                        match self.stage {
+                            St::RayGeneration
+                            | St::Miss
+                            | St::Vertex
+                            | St::Fragment
+                            | St::Compute
+                            | St::Mesh
+                            | St::Task => false,
+                            St::AnyHit | St::ClosestHit => !self.output,
+                        },
+                        *ty_inner
+                            == Ti::Vector {
+                                size: Vs::Bi,
+                                scalar: crate::Scalar::F32,
+                            },
+                    ),
                     // Validated elsewhere, shouldn't be here
                     Bi::VertexCount | Bi::PrimitiveCount | Bi::Vertices | Bi::Primitives => {
                         (false, true)
@@ -674,12 +671,12 @@ impl VaryingContext<'_> {
                     | Bi::VertexCount
                     | Bi::PrimitiveCount
                     | Bi::Vertices
-                    | Bi::Primitives => {
-                        if !self.capabilities.contains(Capabilities::MESH_SHADER) {
-                            return Err(VaryingError::UnsupportedCapability(
-                                Capabilities::MESH_SHADER,
-                            ));
-                        }
+                    | Bi::Primitives
+                        if !self.capabilities.contains(Capabilities::MESH_SHADER) =>
+                    {
+                        return Err(VaryingError::UnsupportedCapability(
+                            Capabilities::MESH_SHADER,
+                        ));
                     }
                     _ => (),
                 }
@@ -714,6 +711,9 @@ impl VaryingContext<'_> {
                         return Err(VaryingError::UnsupportedCapability(
                             Capabilities::PER_VERTEX,
                         ));
+                    }
+                    if sampling.is_some_and(|e| e != crate::Sampling::Center) {
+                        return Err(VaryingError::InvalidPerVertexSampling);
                     }
                 }
                 // If this is per-vertex, we change the type we validate to the inner type, otherwise we leave it be.
@@ -804,29 +804,37 @@ impl VaryingContext<'_> {
                 // qualifiers, so we won't complain about that here.
                 let _ = sampling;
 
-                let required = match sampling {
+                let mut required = match sampling {
                     Some(crate::Sampling::Sample) => Capabilities::MULTISAMPLED_SHADING,
                     _ => Capabilities::empty(),
                 };
+                if interpolation == Some(crate::Interpolation::Linear) {
+                    required |= Capabilities::LINEAR_INTERPOLATION;
+                }
                 if !self.capabilities.contains(required) {
-                    return Err(VaryingError::UnsupportedCapability(required));
+                    return Err(VaryingError::UnsupportedCapability(
+                        required - self.capabilities,
+                    ));
                 }
 
                 if interpolation != Some(crate::Interpolation::PerVertex) {
                     match ty_inner.scalar_kind() {
                         Some(crate::ScalarKind::Float) => {
+                            // Default interpolation is applied in the front end.
                             if needs_interpolation && interpolation.is_none() {
                                 return Err(VaryingError::MissingInterpolation);
                             }
                         }
-                        Some(_) => {
+                        Some(crate::ScalarKind::Sint | crate::ScalarKind::Uint) => {
+                            // Integers do not have a default interpolation; `flat` must be
+                            // specified explicitly.
                             if needs_interpolation
                                 && interpolation != Some(crate::Interpolation::Flat)
                             {
-                                return Err(VaryingError::InvalidInterpolation);
+                                return Err(VaryingError::InvalidInterpolationForInteger);
                             }
                         }
-                        None => return Err(VaryingError::InvalidType(ty)),
+                        Some(_) | None => return Err(VaryingError::InvalidType(ty)),
                     }
                 }
             }
@@ -974,29 +982,29 @@ impl super::Validator {
                                 unreachable!("binding arrays of external images are not supported");
                             }
                         },
-                        crate::TypeInner::Sampler { .. } => {
+                        crate::TypeInner::Sampler { .. }
                             if !self
                                 .capabilities
-                                .contains(Capabilities::TEXTURE_AND_SAMPLER_BINDING_ARRAY)
-                            {
-                                return Err(GlobalVariableError::UnsupportedCapability(
-                                    Capabilities::TEXTURE_AND_SAMPLER_BINDING_ARRAY,
-                                ));
-                            }
+                                .contains(Capabilities::TEXTURE_AND_SAMPLER_BINDING_ARRAY) =>
+                        {
+                            return Err(GlobalVariableError::UnsupportedCapability(
+                                Capabilities::TEXTURE_AND_SAMPLER_BINDING_ARRAY,
+                            ));
                         }
-                        crate::TypeInner::AccelerationStructure { .. } => {
+                        crate::TypeInner::AccelerationStructure { .. }
                             if !self
                                 .capabilities
-                                .contains(Capabilities::ACCELERATION_STRUCTURE_BINDING_ARRAY)
-                            {
-                                return Err(GlobalVariableError::UnsupportedCapability(
-                                    Capabilities::ACCELERATION_STRUCTURE_BINDING_ARRAY,
-                                ));
-                            }
+                                .contains(Capabilities::ACCELERATION_STRUCTURE_BINDING_ARRAY) =>
+                        {
+                            return Err(GlobalVariableError::UnsupportedCapability(
+                                Capabilities::ACCELERATION_STRUCTURE_BINDING_ARRAY,
+                            ));
                         }
-                        crate::TypeInner::RayQuery { .. } => {
+                        crate::TypeInner::RayQuery { .. } | crate::TypeInner::HitObject => {
                             // This should have been rejected in `validate_type`.
-                            unreachable!("binding arrays of ray queries are not supported");
+                            unreachable!(
+                                "binding arrays of ray queries or hit objects are not supported"
+                            );
                         }
                         _ => {
                             // Fall through to the regular validation, which will reject `base`
@@ -1011,9 +1019,15 @@ impl super::Validator {
         };
         let type_info = &self.types[inner_ty.index()];
 
+        // Hit objects may only be local variables, so reject them in every
+        // address space.
+        if matches!(gctx.types[inner_ty].inner, crate::TypeInner::HitObject) {
+            return Err(GlobalVariableError::InvalidType(var.space));
+        }
+
         let (required_type_flags, is_resource) = match var.space {
             crate::AddressSpace::Function => {
-                return Err(GlobalVariableError::InvalidUsage(var.space));
+                return Err(GlobalVariableError::InvalidUsage(var.space))
             }
             crate::AddressSpace::Storage { access } => {
                 if let Err((ty_handle, disalignment)) = type_info.storage_layout {
@@ -1064,21 +1078,21 @@ impl super::Validator {
                                 | crate::StorageFormat::Rgba16Unorm
                                 | crate::StorageFormat::Rgba16Snorm,
                             ..
-                        } => {
-                            if !self
-                                .capabilities
-                                .contains(Capabilities::STORAGE_TEXTURE_16BIT_NORM_FORMATS)
-                            {
-                                return Err(GlobalVariableError::UnsupportedCapability(
-                                    Capabilities::STORAGE_TEXTURE_16BIT_NORM_FORMATS,
-                                ));
-                            }
+                        } if !self
+                            .capabilities
+                            .contains(Capabilities::STORAGE_TEXTURE_16BIT_NORM_FORMATS) =>
+                        {
+                            return Err(GlobalVariableError::UnsupportedCapability(
+                                Capabilities::STORAGE_TEXTURE_16BIT_NORM_FORMATS,
+                            ));
                         }
                         _ => {}
                     },
+                    crate::TypeInner::RayQuery { .. } => {
+                        return Err(GlobalVariableError::InvalidBinding);
+                    }
                     crate::TypeInner::Sampler { .. }
-                    | crate::TypeInner::AccelerationStructure { .. }
-                    | crate::TypeInner::RayQuery { .. } => {}
+                    | crate::TypeInner::AccelerationStructure { .. } => {}
                     _ => {
                         return Err(GlobalVariableError::InvalidType(var.space));
                     }
@@ -1396,6 +1410,36 @@ impl super::Validator {
             };
             ctx.validate(ep, fa.ty, fa.binding.as_ref())
                 .map_err_inner(|e| EntryPointError::Argument(index as u32, e).with_span())?;
+            match ep.stage {
+                nt::ShaderStage::Compute | nt::ShaderStage::Mesh | nt::ShaderStage::Task => {
+                    let reject_location_binding = |binding| {
+                        if let Some(&crate::ir::Binding::Location { .. }) = binding {
+                            return Err(EntryPointError::Argument(
+                                index as u32,
+                                VaryingError::InvalidAttributeInStage("location", ep.stage),
+                            )
+                            .with_span());
+                        }
+                        Ok(())
+                    };
+                    reject_location_binding(fa.binding.as_ref())?;
+
+                    if let &crate::TypeInner::Struct { ref members, .. } =
+                        &module.types[fa.ty].inner
+                    {
+                        members
+                            .iter()
+                            .map(|m| m.binding.as_ref())
+                            .try_for_each(reject_location_binding)?;
+                    }
+                }
+                nt::ShaderStage::Vertex
+                | nt::ShaderStage::Fragment
+                | nt::ShaderStage::RayGeneration
+                | nt::ShaderStage::Miss
+                | nt::ShaderStage::AnyHit
+                | nt::ShaderStage::ClosestHit => {}
+            }
         }
 
         self.location_mask.make_empty();
@@ -1416,29 +1460,50 @@ impl super::Validator {
             };
             ctx.validate(ep, fr.ty, fr.binding.as_ref())
                 .map_err_inner(|e| EntryPointError::Result(e).with_span())?;
-            if ep.stage == crate::ShaderStage::Vertex
-                && !result_built_ins.contains(&crate::BuiltIn::Position { invariant: false })
-            {
-                return Err(EntryPointError::MissingVertexOutputPosition.with_span());
-            }
-            if ep.stage == crate::ShaderStage::Mesh {
-                return Err(EntryPointError::UnexpectedMeshShaderEntryResult.with_span());
-            }
-            // Task shaders must have a single `MeshTaskSize` output, and nothing else.
-            if ep.stage == crate::ShaderStage::Task {
-                let ok = module.types[fr.ty].inner
-                    == crate::TypeInner::Vector {
-                        size: crate::VectorSize::Tri,
-                        scalar: crate::Scalar::U32,
-                    };
-                if !ok {
-                    return Err(EntryPointError::WrongTaskShaderEntryResult.with_span());
+            match ep.stage {
+                nt::ShaderStage::Vertex => {
+                    if !result_built_ins.contains(&crate::BuiltIn::Position { invariant: false }) {
+                        return Err(EntryPointError::MissingVertexOutputPosition.with_span());
+                    }
                 }
+                nt::ShaderStage::Mesh => {
+                    return Err(EntryPointError::UnexpectedMeshShaderEntryResult.with_span())
+                }
+                nt::ShaderStage::Task => {
+                    let ok = module.types[fr.ty].inner
+                        == crate::TypeInner::Vector {
+                            size: crate::VectorSize::Tri,
+                            scalar: crate::Scalar::U32,
+                        };
+                    if !ok {
+                        return Err(EntryPointError::WrongTaskShaderEntryResult.with_span());
+                    }
+                }
+                nt::ShaderStage::Compute => {
+                    return Err(EntryPointError::UnexpectedComputeShaderEntryResult.with_span())
+                }
+                nt::ShaderStage::Fragment
+                | nt::ShaderStage::RayGeneration
+                | nt::ShaderStage::Miss
+                | nt::ShaderStage::AnyHit
+                | nt::ShaderStage::ClosestHit => {}
             }
-        } else if ep.stage == crate::ShaderStage::Vertex {
-            return Err(EntryPointError::MissingVertexOutputPosition.with_span());
-        } else if ep.stage == crate::ShaderStage::Task {
-            return Err(EntryPointError::WrongTaskShaderEntryResult.with_span());
+        } else {
+            match ep.stage {
+                nt::ShaderStage::Vertex => {
+                    return Err(EntryPointError::MissingVertexOutputPosition.with_span())
+                }
+                nt::ShaderStage::Task => {
+                    return Err(EntryPointError::WrongTaskShaderEntryResult.with_span())
+                }
+                nt::ShaderStage::Mesh
+                | nt::ShaderStage::Fragment
+                | nt::ShaderStage::Compute
+                | nt::ShaderStage::RayGeneration
+                | nt::ShaderStage::Miss
+                | nt::ShaderStage::AnyHit
+                | nt::ShaderStage::ClosestHit => {}
+            }
         }
 
         {

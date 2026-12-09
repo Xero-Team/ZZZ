@@ -33,6 +33,7 @@ impl OffscreenTarget {
             format: renderer.surface_config.format,
             usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
             view_formats: &[],
+            texture_binding_view_dimension: None,
         });
         let view = texture.create_view(&wgpu::TextureViewDescriptor::default());
         let readback = resources.device.create_buffer(&wgpu::BufferDescriptor {
@@ -155,7 +156,11 @@ impl WgpuHeadlessRenderer {
         let width = target.size.width.0 as u32;
         let height = target.size.height.0 as u32;
         let bytes_per_row = width * 4;
-        let mapped = target.readback.slice(..).get_mapped_range();
+        let mapped = target
+            .readback
+            .slice(..)
+            .get_mapped_range()
+            .map_err(|error| anyhow::anyhow!("failed to read mapped headless readback: {error}"))?;
         let mut pixels = Vec::with_capacity(bytes_per_row as usize * height as usize);
         for row in mapped.chunks_exact(target.padded_bytes_per_row as usize) {
             pixels.extend_from_slice(&row[..bytes_per_row as usize]);

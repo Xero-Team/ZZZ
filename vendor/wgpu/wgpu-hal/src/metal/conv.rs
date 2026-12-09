@@ -3,14 +3,15 @@ use objc2_foundation::{NSArray, NSRange};
 use objc2_metal::{
     MTLAccelerationStructureBoundingBoxGeometryDescriptor, MTLAccelerationStructureDescriptor,
     MTLAccelerationStructureGeometryDescriptor, MTLAccelerationStructureInstanceDescriptorType,
-    MTLAccelerationStructureTriangleGeometryDescriptor, MTLAccelerationStructureUsage,
-    MTLAttributeFormat, MTLBlendFactor, MTLBlendOperation, MTLBlitOption, MTLClearColor,
-    MTLColorWriteMask, MTLCompareFunction, MTLCullMode, MTLIndexType,
+    MTLAccelerationStructureInstanceOptions, MTLAccelerationStructureTriangleGeometryDescriptor,
+    MTLAccelerationStructureUsage, MTLAttributeFormat, MTLBlendFactor, MTLBlendOperation,
+    MTLBlitOption, MTLClearColor, MTLColorWriteMask, MTLCompareFunction, MTLCullMode, MTLIndexType,
     MTLInstanceAccelerationStructureDescriptor, MTLOrigin,
     MTLPrimitiveAccelerationStructureDescriptor, MTLPrimitiveTopologyClass, MTLPrimitiveType,
     MTLRenderStages, MTLResourceUsage, MTLSamplerAddressMode, MTLSamplerBorderColor,
-    MTLSamplerMinMagFilter, MTLSize, MTLStencilOperation, MTLStoreAction, MTLTextureType,
-    MTLTextureUsage, MTLVertexFormat, MTLVertexStepFunction, MTLWinding,
+    MTLSamplerMinMagFilter, MTLSize, MTLStencilOperation, MTLStoreAction, MTLTextureSwizzle,
+    MTLTextureSwizzleChannels, MTLTextureType, MTLTextureUsage, MTLVertexFormat,
+    MTLVertexStepFunction, MTLWinding,
 };
 
 pub fn map_texture_usage(format: wgt::TextureFormat, usage: wgt::TextureUses) -> MTLTextureUsage {
@@ -20,13 +21,17 @@ pub fn map_texture_usage(format: wgt::TextureFormat, usage: wgt::TextureUses) ->
 
     mtl_usage.set(
         MTLTextureUsage::RenderTarget,
-        usage.intersects(Tu::COLOR_TARGET | Tu::DEPTH_STENCIL_READ | Tu::DEPTH_STENCIL_WRITE),
+        usage.intersects(
+            Tu::COLOR_TARGET
+                | Tu::DEPTH_READ
+                | Tu::DEPTH_WRITE
+                | Tu::STENCIL_READ
+                | Tu::STENCIL_WRITE,
+        ),
     );
     mtl_usage.set(
         MTLTextureUsage::ShaderRead,
-        usage.intersects(
-            Tu::RESOURCE | Tu::DEPTH_STENCIL_READ | Tu::STORAGE_READ_ONLY | Tu::STORAGE_READ_WRITE,
-        ),
+        usage.intersects(Tu::RESOURCE | Tu::STORAGE_READ_ONLY | Tu::STORAGE_READ_WRITE),
     );
     mtl_usage.set(
         MTLTextureUsage::ShaderWrite,
@@ -48,8 +53,8 @@ pub fn map_texture_usage(format: wgt::TextureFormat, usage: wgt::TextureUses) ->
 }
 
 pub fn map_texture_view_dimension(dim: wgt::TextureViewDimension) -> MTLTextureType {
-    use MTLTextureType as MTL;
     use wgt::TextureViewDimension as Tvd;
+    use MTLTextureType as MTL;
     match dim {
         Tvd::D1 => MTL::Type1D,
         Tvd::D2 => MTL::Type2D,
@@ -61,8 +66,8 @@ pub fn map_texture_view_dimension(dim: wgt::TextureViewDimension) -> MTLTextureT
 }
 
 pub fn map_compare_function(fun: wgt::CompareFunction) -> MTLCompareFunction {
-    use MTLCompareFunction as MTL;
     use wgt::CompareFunction as Cf;
+    use MTLCompareFunction as MTL;
     match fun {
         Cf::Never => MTL::Never,
         Cf::Less => MTL::Less,
@@ -84,8 +89,8 @@ pub fn map_filter_mode(filter: wgt::FilterMode) -> MTLSamplerMinMagFilter {
 }
 
 pub fn map_address_mode(address: wgt::AddressMode) -> MTLSamplerAddressMode {
-    use MTLSamplerAddressMode as MTL;
     use wgt::AddressMode as Fm;
+    use MTLSamplerAddressMode as MTL;
     match address {
         Fm::Repeat => MTL::Repeat,
         Fm::MirrorRepeat => MTL::MirrorRepeat,
@@ -144,8 +149,8 @@ pub fn map_color_write(mask: wgt::ColorWrites) -> MTLColorWriteMask {
 }
 
 pub fn map_blend_factor(factor: wgt::BlendFactor) -> MTLBlendFactor {
-    use MTLBlendFactor as MTL;
     use wgt::BlendFactor as Bf;
+    use MTLBlendFactor as MTL;
 
     match factor {
         Bf::Zero => MTL::Zero,
@@ -169,8 +174,8 @@ pub fn map_blend_factor(factor: wgt::BlendFactor) -> MTLBlendFactor {
 }
 
 pub fn map_blend_op(operation: wgt::BlendOperation) -> MTLBlendOperation {
-    use MTLBlendOperation as MTL;
     use wgt::BlendOperation as Bo;
+    use MTLBlendOperation as MTL;
 
     match operation {
         Bo::Add => MTL::Add,
@@ -192,8 +197,8 @@ pub fn map_blend_component(
 }
 
 pub fn map_vertex_format(format: wgt::VertexFormat) -> MTLVertexFormat {
-    use MTLVertexFormat as MTL;
     use wgt::VertexFormat as Vf;
+    use MTLVertexFormat as MTL;
 
     match format {
         Vf::Unorm8 => MTL::UCharNormalized,
@@ -236,6 +241,7 @@ pub fn map_vertex_format(format: wgt::VertexFormat) -> MTLVertexFormat {
         Vf::Sint32x4 => MTL::Int4,
         Vf::Float32x4 => MTL::Float4,
         Vf::Unorm10_10_10_2 => MTL::UInt1010102Normalized,
+        Vf::Snorm10_10_10_2 => MTL::Int1010102Normalized,
         Vf::Unorm8x4Bgra => MTL::UChar4Normalized_BGRA,
         Vf::Float64 | Vf::Float64x2 | Vf::Float64x3 | Vf::Float64x4 => unimplemented!(),
     }
@@ -256,8 +262,8 @@ pub fn map_step_mode(mode: wgt::VertexStepMode) -> MTLVertexStepFunction {
 }
 
 pub fn map_stencil_op(op: wgt::StencilOperation) -> MTLStencilOperation {
-    use MTLStencilOperation as MTL;
     use wgt::StencilOperation as So;
+    use MTLStencilOperation as MTL;
 
     match op {
         So::Keep => MTL::Keep,
@@ -365,6 +371,13 @@ pub fn map_resource_usage(ty: &wgt::BindingType) -> MTLResourceUsage {
             }
         },
         wgt::BindingType::Sampler(..) => MTLResourceUsage::empty(),
+        wgt::BindingType::Buffer { ty, .. } => match ty {
+            wgt::BufferBindingType::Uniform
+            | wgt::BufferBindingType::Storage { read_only: true } => MTLResourceUsage::Read,
+            wgt::BufferBindingType::Storage { read_only: false } => {
+                MTLResourceUsage::Read | MTLResourceUsage::Write
+            }
+        },
         _ => unreachable!(),
     }
 }
@@ -428,11 +441,11 @@ pub fn map_acceleration_structure_descriptor<'a>(
                             .flags
                             .contains(wgt::AccelerationStructureGeometryFlags::OPAQUE),
                     );
-                    if !triangles.flags.contains(
+                    let no_duplicate_any_hit = triangles.flags.contains(
                         wgt::AccelerationStructureGeometryFlags::NO_DUPLICATE_ANY_HIT_INVOCATION,
-                    ) {
-                        descriptor.allowDuplicateIntersectionFunctionInvocation();
-                    }
+                    );
+                    descriptor
+                        .setAllowDuplicateIntersectionFunctionInvocation(!no_duplicate_any_hit);
                     // descriptor.setIntersectionFunctionTableOffset(offset);
                     descriptor.into_super()
                 })
@@ -459,11 +472,11 @@ pub fn map_acceleration_structure_descriptor<'a>(
                             .flags
                             .contains(wgt::AccelerationStructureGeometryFlags::OPAQUE),
                     );
-                    if !aabbs.flags.contains(
+                    let no_duplicate_any_hit = aabbs.flags.contains(
                         wgt::AccelerationStructureGeometryFlags::NO_DUPLICATE_ANY_HIT_INVOCATION,
-                    ) {
-                        descriptor.allowDuplicateIntersectionFunctionInvocation();
-                    }
+                    );
+                    descriptor
+                        .setAllowDuplicateIntersectionFunctionInvocation(!no_duplicate_any_hit);
                     // descriptor.setIntersectionFunctionTableOffset(offset);
                     descriptor.into_super()
                 })
@@ -484,4 +497,46 @@ pub fn map_acceleration_structure_descriptor<'a>(
     }
     descriptor.setUsage(usage);
     descriptor
+}
+
+pub fn map_component_swizzle(swizzle: wgt::ComponentSwizzle) -> MTLTextureSwizzle {
+    match swizzle {
+        wgt::ComponentSwizzle::Zero => MTLTextureSwizzle::Zero,
+        wgt::ComponentSwizzle::One => MTLTextureSwizzle::One,
+        wgt::ComponentSwizzle::R => MTLTextureSwizzle::Red,
+        wgt::ComponentSwizzle::G => MTLTextureSwizzle::Green,
+        wgt::ComponentSwizzle::B => MTLTextureSwizzle::Blue,
+        wgt::ComponentSwizzle::A => MTLTextureSwizzle::Alpha,
+    }
+}
+
+pub fn map_texture_component_swizzle(
+    swizzle: wgt::TextureComponentSwizzle,
+) -> MTLTextureSwizzleChannels {
+    MTLTextureSwizzleChannels {
+        red: map_component_swizzle(swizzle.r),
+        green: map_component_swizzle(swizzle.g),
+        blue: map_component_swizzle(swizzle.b),
+        alpha: map_component_swizzle(swizzle.a),
+    }
+}
+
+pub fn map_acceleration_structure_instance_flags(
+    flags: wgt::AccelerationStructureInstanceFlags,
+) -> MTLAccelerationStructureInstanceOptions {
+    let mut base = MTLAccelerationStructureInstanceOptions::None;
+
+    if flags.contains(wgt::AccelerationStructureInstanceFlags::FRONT_FACE_CCW) {
+        base |= MTLAccelerationStructureInstanceOptions::TriangleFrontFacingWindingCounterClockwise;
+    }
+
+    if flags.contains(wgt::AccelerationStructureInstanceFlags::FORCE_OPAQUE) {
+        base |= MTLAccelerationStructureInstanceOptions::Opaque;
+    }
+
+    if flags.contains(wgt::AccelerationStructureInstanceFlags::FORCE_NO_OPAQUE) {
+        base |= MTLAccelerationStructureInstanceOptions::NonOpaque;
+    }
+
+    base
 }

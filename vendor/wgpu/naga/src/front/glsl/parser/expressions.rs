@@ -2,15 +2,15 @@ use alloc::{vec, vec::Vec};
 use core::num::NonZeroU32;
 
 use crate::{
-    ArraySize, BinaryOperator, Handle, Literal, Type, TypeInner, UnaryOperator,
     front::glsl::{
-        Error, Frontend, Result, Span,
         ast::{FunctionCall, FunctionCallKind, HirExpr, HirExprKind},
         context::{Context, StmtContext},
         error::{ErrorKind, ExpectedToken},
         parser::ParsingContext,
         token::{Token, TokenValue},
+        Error, Frontend, Result, Span,
     },
+    ArraySize, BinaryOperator, Handle, Literal, Type, TypeInner, UnaryOperator,
 };
 
 impl ParsingContext<'_> {
@@ -197,7 +197,7 @@ impl ParsingContext<'_> {
                         return Err(Error {
                             kind: ErrorKind::UnknownVariable(name),
                             meta,
-                        });
+                        })
                     }
                 };
 

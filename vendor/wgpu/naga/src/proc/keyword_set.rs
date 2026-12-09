@@ -1,7 +1,7 @@
 use core::{fmt, hash};
 
-use crate::FastHashSet;
 use crate::racy_lock::RacyLock;
+use crate::FastHashSet;
 
 /// A case-sensitive set of strings,
 /// for use with [`Namer`][crate::proc::Namer] to avoid collisions with keywords and other reserved

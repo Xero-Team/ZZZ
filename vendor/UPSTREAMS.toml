@@ -54,8 +54,8 @@ patches = [
 [[package]]
 name = "gh-workflow"
 repository = "https://github.com/tailcallhq/gh-workflow.git"
-source_ref = "refs/tags/v0.9.0"
-revision = "4073ed328d759ecc6c47c56fa794c16dde8f5573"
+source_ref = "refs/tags/v0.10.0"
+revision = "7c0a39f5e16240c245ed5aaabc3f73d31951f491"
 include = ["CHANGELOG.md", "Cargo.toml", "LICENSE", "README.md", "crates"]
 patches = [
     "vendor/patches/gh-workflow/0001-zzz-integration.patch",
@@ -166,8 +166,8 @@ patches = ["vendor/patches/trash/0001-restore-and-delete-metadata.patch"]
 [[package]]
 name = "wgpu"
 repository = "https://github.com/gfx-rs/wgpu.git"
-source_ref = "refs/heads/v29"
-revision = "e99f5305ded96ff7006f0714d043a7f735bd45c2"
+source_ref = "refs/heads/v31"
+revision = "c1581b33f57e9fa48a2fa9dcaa2f7d367abd4951"
 include = [
     "Cargo.toml",
     "LICENSE.APACHE",
@@ -185,10 +185,12 @@ include = [
     "naga/build.rs",
     "naga/hlsl-snapshots",
     "naga/src",
+    "naga-types",
+    "rustfmt.toml",
     "wgpu-core",
     "wgpu-hal",
-    "wgpu-macros",
     "wgpu-naga-bridge",
+    "wgpu-sync",
     "wgpu-types",
     "wgpu",
 ]

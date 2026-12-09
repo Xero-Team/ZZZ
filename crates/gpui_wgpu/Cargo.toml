@@ -55,5 +55,8 @@ serde_json.workspace = true
 web-sys = { version = "0.3", features = ["HtmlCanvasElement"] }
 
 [target.'cfg(any(target_os = "linux", target_os = "freebsd"))'.dev-dependencies]
+# The surface tests hand Wayland pointers to `raw-window-handle`, and only the
+# `libwayland` backend exposes them; the pure-Rust backend keeps its IDs opaque.
+wayland-backend = { version = "0.3.17", features = ["client_system", "dlopen"] }
 wayland-client = "0.31.15"
 wayland-protocols = { version = "0.32.13", features = ["client"] }

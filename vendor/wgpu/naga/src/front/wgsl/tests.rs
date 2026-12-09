@@ -40,13 +40,11 @@ fn parse_type_inference() {
         }",
     )
     .unwrap();
-    assert!(
-        parse_str(
-            "
+    assert!(parse_str(
+        "
         fn foo() { let c : i32 = 2.0; }",
-        )
-        .is_err()
-    );
+    )
+    .is_err());
 }
 
 #[test]
@@ -78,16 +76,14 @@ fn parse_type_cast() {
     ",
     )
     .unwrap();
-    assert!(
-        parse_str(
-            "
+    assert!(parse_str(
+        "
         fn main() {
             let x: vec2<i32> = vec2<i32>(0.0, 0.0);
         }
     ",
-        )
-        .is_err()
-    );
+    )
+    .is_err());
 }
 
 #[test]
@@ -101,17 +97,15 @@ fn parse_type_coercion() {
     ",
     )
     .unwrap();
-    assert!(
-        parse_str(
-            "
+    assert!(parse_str(
+        "
         fn foo(bar: i32) {}
         fn main() {
             foo(0.0);
         }
     ",
-        )
-        .is_err()
-    );
+    )
+    .is_err());
 }
 
 #[test]
@@ -733,8 +727,8 @@ fn parse_texture_load_store_expecting_four_args() {
 #[test]
 fn parse_repeated_attributes() {
     use crate::{
+        front::wgsl::{error::Error, Frontend},
         Span,
-        front::wgsl::{Frontend, error::Error},
     };
 
     let template_vs = "@vertex fn vs() -> __REPLACE__ vec4<f32> { return vec4<f32>(0.0); }";
@@ -773,8 +767,8 @@ fn parse_repeated_attributes() {
 #[test]
 fn parse_missing_workgroup_size() {
     use crate::{
+        front::wgsl::{error::Error, Frontend},
         Span,
-        front::wgsl::{Frontend, error::Error},
     };
 
     let shader = "@compute fn vs() -> vec4<f32> { return vec4<f32>(0.0); }";
@@ -787,6 +781,86 @@ fn parse_missing_workgroup_size() {
 
 mod diagnostic_filter {
     use crate::front::wgsl::assert_parse_err;
+
+    #[test]
+    fn invalid_unary_operand_negative_unsigned_integer() {
+        let shader = "
+fn myfunc() {
+    _ = -(2u);
+}
+";
+        assert_parse_err(
+            shader,
+            "\
+error: unary operator `-` is not defined for operand type `u32`
+  ┌─ wgsl:3:9
+  │
+3 │     _ = -(2u);
+  │         ^^^^^ invalid operand type for this operator
+
+",
+        );
+    }
+
+    #[test]
+    fn invalid_unary_operand_negative_neither_scalar_nor_vector() {
+        let shader = "
+fn myfunc() {
+    _ = -mat2x2f();
+}
+";
+        assert_parse_err(
+            shader,
+            "\
+error: unary operator `-` is not defined for operand type `mat2x2<f32>`
+  ┌─ wgsl:3:9
+  │
+3 │     _ = -mat2x2f();
+  │         ^^^^^^^^^^ invalid operand type for this operator
+
+",
+        );
+    }
+
+    #[test]
+    fn invalid_unary_operand_logical_not() {
+        let shader = "
+fn myfunc() {
+    _ = !1;
+}
+";
+        assert_parse_err(
+            shader,
+            "\
+error: unary operator `!` is not defined for operand type `{AbstractInt}`
+  ┌─ wgsl:3:9
+  │
+3 │     _ = !1;
+  │         ^^ invalid operand type for this operator
+
+",
+        );
+    }
+
+    #[test]
+    fn invalid_unary_operand_bitwise_not() {
+        let shader = "
+fn myfunc() {
+    _ = ~(1.0f);
+}
+";
+        assert_parse_err(
+            shader,
+            "\
+error: unary operator `~` is not defined for operand type `f32`
+  ┌─ wgsl:3:9
+  │
+3 │     _ = ~(1.0f);
+  │         ^^^^^^^ invalid operand type for this operator
+
+",
+        );
+    }
 
     #[test]
     fn intended_global_directive() {

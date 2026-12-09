@@ -1,4 +1,4 @@
-use super::{FunctionInfo, ModuleInfo, ShaderStages, TypeFlags, compose::validate_compose};
+use super::{compose::validate_compose, FunctionInfo, ModuleInfo, ShaderStages, TypeFlags};
 use crate::arena::UniqueArena;
 use crate::{
     arena::Handle,
@@ -6,12 +6,13 @@ use crate::{
     proc::{IndexableLengthError, ResolveError},
 };
 
+#[cfg(test)]
+use alloc::boxed::Box;
+
 #[derive(Clone, Debug, thiserror::Error)]
 #[cfg_attr(test, derive(PartialEq))]
 pub enum ExpressionError {
-    #[error(
-        "Used by a statement before it was introduced into the scope by any of the dominating blocks"
-    )]
+    #[error("Used by a statement before it was introduced into the scope by any of the dominating blocks")]
     NotInScope,
     #[error("Base type {0:?} is not compatible with this expression")]
     InvalidBaseType(Handle<crate::Expression>),
@@ -29,6 +30,8 @@ pub enum ExpressionError {
     InvalidArrayType(Handle<crate::Expression>),
     #[error("Get intersection of {0:?} can't be done")]
     InvalidRayQueryType(Handle<crate::Expression>),
+    #[error("Hit object {0:?} is not a pointer to a hit object in the function address space")]
+    InvalidHitObjectType(Handle<crate::Expression>),
     #[error("Splatting {0:?} can't be done")]
     InvalidSplatType(Handle<crate::Expression>),
     #[error("Swizzling {0:?} can't be done")]
@@ -58,9 +61,7 @@ pub enum ExpressionError {
         rhs_expr: Handle<crate::Expression>,
         rhs_type: crate::TypeInner,
     },
-    #[error(
-        "Expected selection argument types to match, but reject value of type {reject:?} does not match accept value of value {accept:?}"
-    )]
+    #[error("Expected selection argument types to match, but reject value of type {reject:?} does not match accept value of value {accept:?}")]
     SelectValuesTypeMismatch {
         accept: crate::TypeInner,
         reject: crate::TypeInner,
@@ -107,9 +108,7 @@ pub enum ExpressionError {
     InvalidImageOtherIndexType(Handle<crate::Expression>),
     #[error("Image coordinate type of {1:?} does not match dimension {0:?}")]
     InvalidImageCoordinateType(crate::ImageDimension, Handle<crate::Expression>),
-    #[error(
-        "Comparison sampling mismatch: image has class {image:?}, but the sampler is comparison={sampler}, and the reference was provided={has_ref}"
-    )]
+    #[error("Comparison sampling mismatch: image has class {image:?}, but the sampler is comparison={sampler}, and the reference was provided={has_ref}")]
     ComparisonSamplingMismatch {
         image: crate::ImageClass,
         sampler: bool,
@@ -141,6 +140,8 @@ pub enum ExpressionError {
     InvalidSampleClampCoordinateToEdge(alloc::string::String),
     #[error("Unable to cast")]
     InvalidCastArgument,
+    #[error("Unable to bitcast the argument to {0:?}")]
+    InvalidBitcast(Handle<crate::Type>),
     #[error("Invalid argument count for {0:?}")]
     WrongArgumentCount(crate::MathFunction),
     #[error("Argument [{1}] to {0:?} as expression {2:?} has an invalid type.")]
@@ -153,9 +154,7 @@ pub enum ExpressionError {
     MissingCapabilities(super::Capabilities),
     #[error(transparent)]
     Literal(#[from] LiteralError),
-    #[error(
-        "{0:?} is not supported for Width {2} {1:?} arguments yet, see https://github.com/gfx-rs/wgpu/issues/5276"
-    )]
+    #[error("{0:?} is not supported for Width {2} {1:?} arguments yet, see https://github.com/gfx-rs/wgpu/issues/5276")]
     UnsupportedWidth(crate::MathFunction, crate::ScalarKind, crate::Bytes),
     #[error("Invalid operand for cooperative op")]
     InvalidCooperativeOperand(Handle<crate::Expression>),
@@ -164,6 +163,8 @@ pub enum ExpressionError {
         lhs_type: crate::TypeInner,
         rhs_expr: Handle<crate::Expression>,
     },
+    #[error("Division by zero")]
+    DivideByZero,
 }
 
 #[derive(Clone, Debug, thiserror::Error)]
@@ -250,7 +251,7 @@ impl super::Validator {
                 _ => return Err(ConstExpressionError::InvalidSplatType(value)),
             },
             _ if global_expr_kind.is_const(handle) || self.overrides_resolved => {
-                return Err(ConstExpressionError::NonFullyEvaluatedConst);
+                return Err(ConstExpressionError::NonFullyEvaluatedConst)
             }
             // the constant evaluator will report errors about override-expressions
             _ => {}
@@ -327,6 +328,60 @@ impl super::Validator {
         }
     }
 
+    /// Return an error if a constant divisor in `right` evaluates to zero for
+    /// an integer division or remainder operation.
+    ///
+    /// This function promises to return an error in cases where (1) the
+    /// expression is well-typed, (2) `left_ty` is a concrete integer or a
+    /// vector, and (3) `right` is a const-expression that evaluates to zero.
+    /// It does not return an error in cases where the expression is not
+    /// well-typed (e.g. vector dimension mismatch), because those will be
+    /// rejected elsewhere.
+    fn validate_constant_divisor(
+        left_ty: &crate::TypeInner,
+        right: Handle<crate::Expression>,
+        module: &crate::Module,
+        function: &crate::Function,
+    ) -> Result<(), ExpressionError> {
+        fn contains_zero(
+            handle: Handle<crate::Expression>,
+            expressions: &crate::Arena<crate::Expression>,
+            module: &crate::Module,
+        ) -> bool {
+            match expressions[handle] {
+                crate::Expression::Literal(_) | crate::Expression::ZeroValue(_) => module
+                    .to_ctx()
+                    .get_const_val_from::<u32, _>(handle, expressions)
+                    .ok()
+                    .is_some_and(|v| v == 0),
+                crate::Expression::Splat { value, .. } => contains_zero(value, expressions, module),
+                crate::Expression::Compose { ref components, .. } => components
+                    .iter()
+                    .any(|&comp| contains_zero(comp, expressions, module)),
+                crate::Expression::Constant(c) => {
+                    contains_zero(module.constants[c].init, &module.global_expressions, module)
+                }
+                _ => false,
+            }
+        }
+
+        let Some((_, scalar)) = left_ty.vector_size_and_scalar() else {
+            return Ok(());
+        };
+        if !matches!(
+            scalar.kind,
+            crate::ScalarKind::Sint | crate::ScalarKind::Uint
+        ) {
+            return Ok(());
+        }
+
+        if contains_zero(right, &function.expressions, module) {
+            Err(ExpressionError::DivideByZero)
+        } else {
+            Ok(())
+        }
+    }
+
     #[allow(clippy::too_many_arguments)]
     pub(super) fn validate_expression(
         &self,
@@ -393,11 +448,11 @@ impl super::Validator {
                         }
                     }
                     Err(crate::proc::ConstValueError::Negative) => {
-                        return Err(ExpressionError::NegativeIndex(base));
+                        return Err(ExpressionError::NegativeIndex(base))
                     }
                     Err(crate::proc::ConstValueError::NonConst) => {}
                     Err(crate::proc::ConstValueError::InvalidType) => {
-                        return Err(ExpressionError::InvalidIndexType(index));
+                        return Err(ExpressionError::InvalidIndexType(index))
                     }
                 }
 
@@ -435,7 +490,7 @@ impl super::Validator {
 
                 let limit = resolve_index_limit(module, base, &resolver[base], true)?;
                 if index >= limit {
-                    return Err(ExpressionError::IndexOutOfBounds(base, limit));
+                    return Err(ExpressionError::IndexOutOfBounds(base, index));
                 }
                 ShaderStages::all()
             }
@@ -474,6 +529,14 @@ impl super::Validator {
                 if !mod_info[ty].contains(TypeFlags::CONSTRUCTIBLE) {
                     return Err(ExpressionError::InvalidZeroValue(ty));
                 }
+                // Opaque handle types cannot be constructed, even though their
+                // `CONSTRUCTIBLE` flag lets them be declared as locals.
+                if matches!(
+                    module.types[ty].inner,
+                    crate::TypeInner::RayQuery { .. } | crate::TypeInner::HitObject
+                ) {
+                    return Err(ExpressionError::InvalidZeroValue(ty));
+                }
                 ShaderStages::all()
             }
             E::Compose { ref components, ty } => {
@@ -497,7 +560,8 @@ impl super::Validator {
                     Ti::Pointer { base, .. }
                         if self.types[base.index()]
                             .flags
-                            .contains(TypeFlags::SIZED | TypeFlags::DATA) => {}
+                            .contains(TypeFlags::SIZED | TypeFlags::DATA)
+                            && !matches!(module.types[base].inner, Ti::HitObject) => {}
                     Ti::ValuePointer { .. } => {}
                     ref other => {
                         log::debug!("Loading {other:?}");
@@ -628,7 +692,7 @@ impl super::Validator {
                     match dim {
                         crate::ImageDimension::D2 | crate::ImageDimension::Cube => {}
                         crate::ImageDimension::D1 | crate::ImageDimension::D3 => {
-                            return Err(ExpressionError::InvalidGatherDimension(dim));
+                            return Err(ExpressionError::InvalidGatherDimension(dim))
                         }
                     };
                     let max_component = match class {
@@ -707,7 +771,7 @@ impl super::Validator {
                                     ..
                                 }) => {}
                                 _ => {
-                                    return Err(ExpressionError::InvalidSampleLevelExactType(expr));
+                                    return Err(ExpressionError::InvalidSampleLevelExactType(expr))
                                 }
                             },
                             _ => match resolver[expr] {
@@ -715,7 +779,7 @@ impl super::Validator {
                                     kind: Sk::Float, ..
                                 }) => {}
                                 _ => {
-                                    return Err(ExpressionError::InvalidSampleLevelExactType(expr));
+                                    return Err(ExpressionError::InvalidSampleLevelExactType(expr))
                                 }
                             },
                         }
@@ -756,9 +820,7 @@ impl super::Validator {
                                     },
                             } if size as u32 == num_components => {}
                             _ => {
-                                return Err(ExpressionError::InvalidSampleLevelGradientType(
-                                    dim, x,
-                                ));
+                                return Err(ExpressionError::InvalidSampleLevelGradientType(dim, x))
                             }
                         }
                         match resolver[y] {
@@ -773,9 +835,7 @@ impl super::Validator {
                                     },
                             } if size as u32 == num_components => {}
                             _ => {
-                                return Err(ExpressionError::InvalidSampleLevelGradientType(
-                                    dim, y,
-                                ));
+                                return Err(ExpressionError::InvalidSampleLevelGradientType(dim, y))
                             }
                         }
                         ShaderStages::all()
@@ -858,7 +918,7 @@ impl super::Validator {
                                     _ => {
                                         return Err(ExpressionError::InvalidImageOtherIndexType(
                                             level,
-                                        ));
+                                        ))
                                     }
                                 }
                                 class.is_mipmapped()
@@ -1083,6 +1143,10 @@ impl super::Validator {
                 if matches!(op, Bo::ShiftLeft | Bo::ShiftRight) {
                     Self::validate_constant_shift_amounts(left_inner, right, module, function)?;
                 }
+                // For integer division or remainder, check if the constant divisor is zero
+                if matches!(op, Bo::Divide | Bo::Modulo) {
+                    Self::validate_constant_divisor(left_inner, right, module, function)?;
+                }
                 ShaderStages::all()
             }
             E::Select {
@@ -1134,18 +1198,13 @@ impl super::Validator {
                 ShaderStages::all()
             }
             E::Derivative { expr, .. } => {
-                match resolver[expr] {
-                    Ti::Scalar(Sc {
-                        kind: Sk::Float, ..
-                    })
-                    | Ti::Vector {
-                        scalar:
-                            Sc {
-                                kind: Sk::Float, ..
-                            },
-                        ..
-                    } => {}
-                    _ => return Err(ExpressionError::InvalidDerivative),
+                let Some((_, scalar)) = resolver[expr].vector_size_and_scalar() else {
+                    return Err(ExpressionError::InvalidDerivative);
+                };
+                if scalar.kind != Sk::Float || scalar.width < 4 {
+                    // Derivatives are not supported for `f16`, although support may be added
+                    // in the future, see https://github.com/gpuweb/gpuweb/issues/5482.
+                    return Err(ExpressionError::InvalidDerivative);
                 }
                 ShaderStages::FRAGMENT
             }
@@ -1181,20 +1240,6 @@ impl super::Validator {
                 arg2,
                 arg3,
             } => {
-                if matches!(
-                    fun,
-                    crate::MathFunction::QuantizeToF16
-                        | crate::MathFunction::Pack2x16float
-                        | crate::MathFunction::Unpack2x16float
-                ) && !self
-                    .capabilities
-                    .contains(crate::valid::Capabilities::SHADER_FLOAT16_IN_FLOAT32)
-                {
-                    return Err(ExpressionError::MissingCapabilities(
-                        crate::valid::Capabilities::SHADER_FLOAT16_IN_FLOAT32,
-                    ));
-                }
-
                 let actuals: &[_] = match (arg1, arg2, arg3) {
                     (None, None, None) => &[arg],
                     (Some(arg1), None, None) => &[arg, arg1],
@@ -1250,24 +1295,35 @@ impl super::Validator {
 
                 ShaderStages::all()
             }
-            E::As {
-                expr,
-                kind,
-                convert,
-            } => {
-                let mut base_scalar = match resolver[expr] {
-                    crate::TypeInner::Scalar(scalar) | crate::TypeInner::Vector { scalar, .. } => {
-                        scalar
-                    }
-                    crate::TypeInner::Matrix { scalar, .. } => scalar,
+            E::As { expr, target } => {
+                match resolver[expr] {
+                    Ti::Scalar(_) | Ti::Vector { .. } => {}
+                    Ti::Matrix { .. } if target.kind == Sk::Float => {}
                     _ => return Err(ExpressionError::InvalidCastArgument),
-                };
-                base_scalar.kind = kind;
-                if let Some(width) = convert {
-                    base_scalar.width = width;
                 }
-                if self.check_width(base_scalar).is_err() {
+                if self.check_width(target).is_err() {
                     return Err(ExpressionError::InvalidCastArgument);
+                }
+                ShaderStages::all()
+            }
+            E::Bitcast { expr, ty } => {
+                let is_bit_pattern = |scalar: Sc| {
+                    matches!(scalar.kind, Sk::Sint | Sk::Uint | Sk::Float)
+                        && self.check_width(scalar).is_ok()
+                };
+                let byte_size = |inner: &Ti| match *inner {
+                    Ti::Scalar(scalar) if is_bit_pattern(scalar) => Some(scalar.width as u32),
+                    Ti::Vector { size, scalar } if is_bit_pattern(scalar) => {
+                        Some(size as u32 * scalar.width as u32)
+                    }
+                    _ => None,
+                };
+                match (
+                    byte_size(&resolver[expr]),
+                    byte_size(&module.types[ty].inner),
+                ) {
+                    (Some(source), Some(target)) if source == target => {}
+                    _ => return Err(ExpressionError::InvalidBitcast(ty)),
                 }
                 ShaderStages::all()
             }
@@ -1327,6 +1383,29 @@ impl super::Validator {
                 ref other => {
                     log::debug!("Intersection result of {other:?}");
                     return Err(ExpressionError::InvalidRayQueryType(query));
+                }
+            },
+            E::HitObjectQuery {
+                hit_object,
+                query: _,
+            } => match resolver[hit_object] {
+                Ti::Pointer {
+                    base,
+                    space: crate::AddressSpace::Function,
+                } => match resolver.types[base].inner {
+                    Ti::HitObject => {
+                        ShaderStages::RAY_GENERATION
+                            | ShaderStages::CLOSEST_HIT
+                            | ShaderStages::MISS
+                    }
+                    ref other => {
+                        log::debug!("Hit object query of a pointer to {other:?}");
+                        return Err(ExpressionError::InvalidHitObjectType(hit_object));
+                    }
+                },
+                ref other => {
+                    log::debug!("Hit object query of {other:?}");
+                    return Err(ExpressionError::InvalidHitObjectType(hit_object));
                 }
             },
             E::RayQueryVertexPositions {
@@ -1444,7 +1523,7 @@ pub const fn check_literal_value(literal: crate::Literal) -> Result<(), LiteralE
 fn validate_with_expression(
     expr: crate::Expression,
     caps: super::Capabilities,
-) -> Result<ModuleInfo, crate::span::WithSpan<super::ValidationError>> {
+) -> Result<ModuleInfo, Box<crate::span::WithSpan<super::ValidationError>>> {
     use crate::span::Span;
 
     let mut function = crate::Function::default();
@@ -1467,7 +1546,7 @@ fn validate_with_expression(
 fn validate_with_const_expression(
     expr: crate::Expression,
     caps: super::Capabilities,
-) -> Result<ModuleInfo, crate::span::WithSpan<super::ValidationError>> {
+) -> Result<ModuleInfo, Box<crate::span::WithSpan<super::ValidationError>>> {
     use crate::span::Span;
 
     let mut module = crate::Module::default();

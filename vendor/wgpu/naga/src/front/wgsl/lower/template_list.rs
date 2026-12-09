@@ -1,13 +1,12 @@
 use alloc::{boxed::Box, vec::Vec};
 
 use crate::{
-    Handle, Span,
     front::wgsl::{
         error::Error,
         lower::{ExpressionContext, Lowerer, Result},
         parse::{ast, conv},
     },
-    ir,
+    ir, Handle, Span,
 };
 
 /// Iterator over a template list.
@@ -114,6 +113,7 @@ impl<'iter, 'source> TemplateListIter<'iter, 'source> {
         let (enumerant, span) = ctx.enumerant(expr)?;
         conv::map_address_space(enumerant, span, &ctx.enable_extensions)
     }
+
     pub fn maybe_address_space(
         &mut self,
         ctx: &ExpressionContext<'source, '_, '_>,

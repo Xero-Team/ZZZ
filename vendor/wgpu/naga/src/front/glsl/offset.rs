@@ -14,11 +14,11 @@ equivalent to bytes.
 use alloc::vec::Vec;
 
 use super::{
-    Span,
     ast::StructLayout,
     error::{Error, ErrorKind},
+    Span,
 };
-use crate::{Handle, Scalar, Type, TypeInner, UniqueArena, proc::Alignment};
+use crate::{proc::Alignment, Handle, Scalar, Type, TypeInner, UniqueArena};
 
 /// Struct with information needed for defining a struct member.
 ///

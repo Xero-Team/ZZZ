@@ -7,17 +7,17 @@ use alloc::{
 use core::iter;
 
 use super::{
-    Frontend, Result,
     ast::*,
     builtins::{inject_builtin, sampled_to_depth},
     context::{Context, ExprPos, StmtContext},
     error::{Error, ErrorKind},
     types::scalar_components,
+    Frontend, Result,
 };
 use crate::{
-    AddressSpace, Block, EntryPoint, Expression, Function, FunctionArgument, FunctionResult,
-    Handle, Literal, LocalVariable, Scalar, ScalarKind, Span, Statement, StructMember, Type,
-    TypeInner, front::glsl::types::type_power, proc::ensure_block_returns,
+    front::glsl::types::type_power, proc::ensure_block_returns, AddressSpace, Block, EntryPoint,
+    Expression, Function, FunctionArgument, FunctionResult, Handle, Literal, LocalVariable, Scalar,
+    ScalarKind, Span, Statement, StructMember, Type, TypeInner,
 };
 
 /// Struct detailing a store operation that must happen after a function call
@@ -139,9 +139,8 @@ impl Frontend {
 
                 ctx.add_expression(
                     Expression::As {
-                        kind: scalar.kind,
+                        target: scalar,
                         expr,
-                        convert: Some(scalar.width),
                     },
                     meta,
                 )?
@@ -153,9 +152,8 @@ impl Frontend {
 
                 ctx.add_expression(
                     Expression::As {
-                        kind: scalar.kind,
+                        target: scalar,
                         expr: value,
-                        convert: Some(scalar.width),
                     },
                     meta,
                 )?
@@ -470,7 +468,7 @@ impl Frontend {
                 None
             }
             TypeInner::Vector { size, scalar } => {
-                return self.vector_constructor(ctx, ty, size, scalar, &args, meta);
+                return self.vector_constructor(ctx, ty, size, scalar, &args, meta)
             }
             TypeInner::Array { base, .. } => {
                 for (mut arg, meta) in args.iter().copied() {
@@ -493,7 +491,7 @@ impl Frontend {
                 return Err(Error {
                     kind: ErrorKind::SemanticError("Constructor: Too many arguments".into()),
                     meta,
-                });
+                })
             }
         };
 
@@ -1364,8 +1362,10 @@ impl Frontend {
         ctx.module.entry_points.push(EntryPoint {
             name: "main".to_string(),
             stage: self.meta.stage,
-            early_depth_test: Some(crate::EarlyDepthTest::Force)
-                .filter(|_| self.meta.early_fragment_tests),
+            early_depth_test: self
+                .meta
+                .early_fragment_tests
+                .then_some(crate::EarlyDepthTest::Force),
             workgroup_size: self.meta.workgroup_size,
             workgroup_size_overrides: None,
             function: Function {
@@ -1419,7 +1419,7 @@ impl Context<'_> {
                 size: crate::ArraySize::Constant(size),
                 ..
             } => {
-                let mut location = match binding {
+                let location = match binding {
                     crate::Binding::Location { location, .. } => location,
                     crate::Binding::BuiltIn(_) => return Ok(()),
                 };
@@ -1443,13 +1443,12 @@ impl Context<'_> {
                     )?;
 
                     let binding = crate::Binding::Location {
-                        location,
+                        location: location + index,
                         interpolation,
                         sampling: None,
                         blend_src: None,
                         per_primitive: false,
                     };
-                    location += 1;
 
                     self.arg_type_walker(name.clone(), binding, member_pointer, base, f)?
                 }
@@ -1597,10 +1596,10 @@ fn builtin_required_variations<'a>(args: impl Iterator<Item = &'a TypeInner>) ->
             TypeInner::ValuePointer { scalar, .. }
             | TypeInner::Scalar(scalar)
             | TypeInner::Vector { scalar, .. }
-            | TypeInner::Matrix { scalar, .. } => {
-                if scalar == Scalar::F64 {
-                    variations |= BuiltinVariations::DOUBLE
-                }
+            | TypeInner::Matrix { scalar, .. }
+                if scalar == Scalar::F64 =>
+            {
+                variations |= BuiltinVariations::DOUBLE
             }
             TypeInner::Image {
                 dim,

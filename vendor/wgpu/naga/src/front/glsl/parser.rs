@@ -4,7 +4,6 @@ use core::iter::Peekable;
 use pp_rs::token::{PreprocessorError, Token as PPToken, TokenValue as PPTokenValue};
 
 use super::{
-    Frontend, Result,
     ast::{FunctionKind, Profile, TypeQualifiers},
     context::{Context, ExprPos},
     error::ExpectedToken,
@@ -13,8 +12,9 @@ use super::{
     token::{Directive, DirectiveKind},
     token::{Token, TokenValue},
     variables::{GlobalOrConstant, VarDeclaration},
+    Frontend, Result,
 };
-use crate::{Expression, Module, Span, Type, arena::Handle, proc::ConstValueError};
+use crate::{arena::Handle, proc::ConstValueError, Expression, Module, Span, Type};
 
 mod declarations;
 mod expressions;

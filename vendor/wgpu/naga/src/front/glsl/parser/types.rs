@@ -2,15 +2,15 @@ use alloc::{vec, vec::Vec};
 use core::num::NonZeroU32;
 
 use crate::{
-    AddressSpace, ArraySize, Handle, Span, Type, TypeInner,
     front::glsl::{
-        Error, ErrorKind, Frontend, Result,
         ast::{QualifierKey, QualifierValue, StorageQualifier, StructLayout, TypeQualifiers},
         context::Context,
         error::ExpectedToken,
         parser::ParsingContext,
         token::{Token, TokenValue},
+        Error, ErrorKind, Frontend, Result,
     },
+    AddressSpace, ArraySize, Handle, Span, Type, TypeInner,
 };
 
 impl ParsingContext<'_> {
@@ -110,7 +110,7 @@ impl ParsingContext<'_> {
                     return Err(Error {
                         kind: ErrorKind::UnknownType(ident),
                         meta: token.meta,
-                    });
+                    })
                 }
             },
             _ => {

@@ -1,9 +1,9 @@
 use alloc::format;
 
-use super::{Error, ErrorKind, Result, Span, context::Context};
+use super::{context::Context, Error, ErrorKind, Result, Span};
 use crate::{
-    Expression, Handle, ImageClass, ImageDimension, Scalar, ScalarKind, Type, TypeInner,
-    VectorSize, proc::ResolveContext,
+    proc::ResolveContext, Expression, Handle, ImageClass, ImageDimension, Scalar, ScalarKind, Type,
+    TypeInner, VectorSize,
 };
 
 pub fn parse_type(type_name: &str) -> Option<Type> {
@@ -362,7 +362,7 @@ impl Context<'_> {
                 return Err(Error {
                     kind: ErrorKind::SemanticError("Expression is not const-expression".into()),
                     meta,
-                });
+                })
             }
         };
         self.global_expression_kind_tracker

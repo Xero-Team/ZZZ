@@ -7,8 +7,8 @@ use alloc::{
 use core::fmt::Write;
 
 use crate::{
+    back::{hlsl::BackendResult, Baked, Level},
     Handle,
-    back::{Baked, Level, hlsl::BackendResult},
 };
 use crate::{RayQueryIntersection, TypeInner};
 

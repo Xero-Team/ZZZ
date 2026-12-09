@@ -3,8 +3,8 @@
 
 #![cfg_attr(docsrs, feature(doc_cfg))]
 #![allow(
-    // We don't use syntax sugar where it's not necessary.
     clippy::match_like_matches_macro,
+    reason = "we don't use syntax sugar where it's not necessary"
 )]
 #![warn(
     clippy::ptr_as_ptr,
@@ -14,10 +14,12 @@
 )]
 #![no_std]
 
-#[cfg(feature = "std")]
+#[cfg(any(feature = "std", test))]
 extern crate std;
 
 extern crate alloc;
+
+extern crate naga_types as nt;
 
 use core::{fmt, hash::Hash, time::Duration};
 
@@ -28,8 +30,10 @@ mod adapter;
 pub mod assertions;
 mod backend;
 mod binding;
+mod bitflags_array;
 mod buffer;
 mod cast_utils;
+mod compilation_info;
 mod counters;
 mod device;
 mod env;
@@ -37,6 +41,9 @@ pub mod error;
 mod features;
 pub mod instance;
 mod limits;
+mod macros;
+#[doc(hidden)] // for use in wgpu-core,wgpu-core-remote-types
+pub mod markers;
 pub mod math;
 mod origin_extent;
 mod ray_tracing;
@@ -51,10 +58,13 @@ mod transfers;
 mod vertex;
 mod write_only;
 
+pub use nt::VertexFormat;
+
 pub use adapter::*;
 pub use backend::*;
 pub use binding::*;
 pub use buffer::*;
+pub use compilation_info::*;
 pub use counters::*;
 pub use device::*;
 pub use features::*;
@@ -73,6 +83,10 @@ pub use transfers::*;
 pub use vertex::*;
 pub use write_only::*;
 
+pub(crate) use bitflags_array::*;
+
+pub(crate) use macros::ConstDefault;
+
 /// Create a Markdown link definition referring to the `wgpu` crate.
 ///
 /// This macro should be used inside a `#[doc = ...]` attribute.
@@ -86,6 +100,7 @@ pub use write_only::*;
 ///
 /// Note: This macro cannot be used outside this crate, because `cfg(docsrs)` will not apply.
 #[cfg(not(docsrs))]
+#[macro_export]
 macro_rules! link_to_wgpu_docs {
     ([$reference:expr]: $url_path:expr) => {
         concat!("[", $reference, "]: ../wgpu/", $url_path)
@@ -96,6 +111,7 @@ macro_rules! link_to_wgpu_docs {
     };
 }
 #[cfg(docsrs)]
+#[macro_export]
 macro_rules! link_to_wgpu_docs {
     ($(../)? [$reference:expr]: $url_path:expr) => {
         concat!(
@@ -122,6 +138,7 @@ macro_rules! link_to_wgpu_docs {
 ///
 /// This macro should be used inside a `#[doc = ...]` attribute.
 /// See [`link_to_wgpu_docs`] for more details.
+#[macro_export]
 macro_rules! link_to_wgpu_item {
     ($kind:ident $name:ident) => {
         $crate::link_to_wgpu_docs!(
@@ -130,7 +147,45 @@ macro_rules! link_to_wgpu_item {
     };
 }
 
-pub(crate) use {link_to_wgpu_docs, link_to_wgpu_item};
+/// Create a Markdown link definition referring to the `wgpu_core` crate.
+///
+/// This macro should be used inside a `#[doc = ...]` attribute.
+/// See [`link_to_wgpu_docs`] for more details.
+#[cfg(not(docsrs))]
+#[macro_export]
+macro_rules! link_to_wgc_docs {
+    ([$reference:expr]: $url_path:expr) => {
+        concat!("[", $reference, "]: ../wgpu_core/", $url_path)
+    };
+
+    (../ [$reference:expr]: $url_path:expr) => {
+        concat!("[", $reference, "]: ../../wgpu_core/", $url_path)
+    };
+}
+#[cfg(docsrs)]
+#[macro_export]
+macro_rules! link_to_wgc_docs {
+    ($(../)? [$reference:expr]: $url_path:expr) => {
+        concat!(
+            "[",
+            $reference,
+            // URL path will have a base URL of https://docs.rs/
+            "]: /wgpu_core/",
+            // The version of wgpu-types is not necessarily the same as the version of wgpu_core
+            // if a patch release of either has been published, so we cannot use the full version
+            // number. docs.rs will interpret this single number as a Cargo-style version
+            // requirement and redirect to the latest compatible version.
+            //
+            // This technique would break if `wgpu_core` and `wgpu-types` ever switch to having
+            // distinct major version numbering. An alternative would be to hardcode the
+            // corresponding `wgpu_core` version, but that would give us another thing to forget
+            // to update.
+            env!("CARGO_PKG_VERSION_MAJOR"),
+            "/wgpu_core/",
+            $url_path
+        )
+    };
+}
 
 /// Integral type used for [`Buffer`] offsets and sizes.
 ///
@@ -157,7 +212,8 @@ pub type ShaderLocation = u32;
 /// [dynamic bind group offsets](../wgpu/struct.RenderPass.html#method.set_bind_group).
 pub type DynamicOffset = u32;
 
-/// Buffer-texture copies must have [`bytes_per_row`] aligned to this number.
+/// Buffer-texture copies must have [`bytes_per_row`] aligned to this number, unless
+/// [`Features::UNRESTRICTED_BYTES_PER_ROW`] is enabled.
 ///
 /// This doesn't apply to [`Queue::write_texture`][Qwt], only to [`copy_buffer_to_texture()`]
 /// and [`copy_texture_to_buffer()`].
@@ -298,6 +354,8 @@ pub enum PollError {
     Timeout,
     /// The requested Wait was given a wrong submission index.
     WrongSubmissionIndex(u64, u64),
+    /// The backend doesn't support synchronously waiting.
+    CantWait,
 }
 
 // This impl could be derived by `thiserror`, but by not doing so, we can reduce the number of
@@ -314,6 +372,9 @@ impl fmt::Display for PollError {
                 that has not been returned by a successful submission \
                 (last successful submission: {successful}"
             ),
+            PollError::CantWait => {
+                f.write_str("The backend doesn't support synchronously waiting.")
+            }
         }
     }
 }
@@ -365,7 +426,7 @@ pub struct CommandEncoderDescriptor<L> {
 impl<L> CommandEncoderDescriptor<L> {
     /// Takes a closure and maps the label of the command encoder descriptor into another.
     #[must_use]
-    pub fn map_label<K>(&self, fun: impl FnOnce(&L) -> K) -> CommandEncoderDescriptor<K> {
+    pub fn map_label<'a, K>(&'a self, fun: impl FnOnce(&'a L) -> K) -> CommandEncoderDescriptor<K> {
         CommandEncoderDescriptor {
             label: fun(&self.label),
         }
@@ -396,7 +457,7 @@ pub struct Color {
     pub a: f64,
 }
 
-#[allow(missing_docs)]
+#[expect(missing_docs, reason = "the color constants are self-explanatory")]
 impl Color {
     pub const TRANSPARENT: Self = Self {
         r: 0.0,
@@ -451,7 +512,7 @@ pub struct CommandBufferDescriptor<L> {
 impl<L> CommandBufferDescriptor<L> {
     /// Takes a closure and maps the label of the command buffer descriptor into another.
     #[must_use]
-    pub fn map_label<K>(&self, fun: impl FnOnce(&L) -> K) -> CommandBufferDescriptor<K> {
+    pub fn map_label<'a, K>(&'a self, fun: impl FnOnce(&'a L) -> K) -> CommandBufferDescriptor<K> {
         CommandBufferDescriptor {
             label: fun(&self.label),
         }
@@ -557,6 +618,16 @@ pub enum QueryType {
     #[doc = link_to_wgpu_docs!(["`ComputePass::begin_pipeline_statistics_query()`"]: "struct.ComputePass.html#method.begin_pipeline_statistics_query")]
     #[doc = link_to_wgpu_docs!(["`RenderPass::begin_pipeline_statistics_query()`"]: "struct.RenderPass.html#method.begin_pipeline_statistics_query")]
     PipelineStatistics(PipelineStatisticsTypes),
+}
+
+impl fmt::Display for QueryType {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Occlusion => f.write_str("occlusion"),
+            Self::Timestamp => f.write_str("timestamp"),
+            Self::PipelineStatistics(_) => f.write_str("pipeline-statistics"),
+        }
+    }
 }
 
 bitflags::bitflags! {

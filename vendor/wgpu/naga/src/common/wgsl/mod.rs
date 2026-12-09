@@ -5,5 +5,5 @@ mod to_wgsl;
 mod types;
 
 pub use diagnostics::DisplayFilterableTriggeringRule;
-pub use to_wgsl::{ToWgsl, TryToWgsl, address_space_str};
+pub use to_wgsl::{address_space_str, ToWgsl, TryToWgsl};
 pub use types::TypeContext;

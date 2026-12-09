@@ -176,6 +176,7 @@ impl AtlasBackend for WgpuAtlasTextures {
             format,
             usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
             view_formats: &[],
+            texture_binding_view_dimension: None,
         });
         let view = texture.create_view(&wgpu::TextureViewDescriptor::default());
         self.storage.insert(
@@ -320,6 +321,7 @@ mod tests {
                     power_preference: wgpu::PowerPreference::LowPower,
                     compatible_surface: None,
                     force_fallback_adapter: false,
+                    apply_limit_buckets: false,
                 })
                 .await
                 .map_err(|error| anyhow::anyhow!("failed to request adapter: {error}"))?;
@@ -330,6 +332,9 @@ mod tests {
                     required_limits: wgpu::Limits::downlevel_defaults()
                         .using_resolution(adapter.limits())
                         .using_alignment(adapter.limits()),
+                    default_queue: wgpu::QueueDescriptor {
+                        label: Some("wgpu_atlas_test_queue"),
+                    },
                     memory_hints: wgpu::MemoryHints::MemoryUsage,
                     trace: wgpu::Trace::Off,
                     experimental_features: wgpu::ExperimentalFeatures::disabled(),

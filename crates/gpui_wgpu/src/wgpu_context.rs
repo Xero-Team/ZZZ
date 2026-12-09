@@ -63,6 +63,7 @@ impl WgpuContext {
             power_preference: wgpu::PowerPreference::LowPower,
             compatible_surface: None,
             force_fallback_adapter,
+            apply_limit_buckets: false,
         }))
         .map_err(|error| anyhow::anyhow!("Failed to request headless GPU adapter: {error}"))?;
         let (device, queue, dual_source_blending, color_texture_format) =
@@ -164,6 +165,7 @@ impl WgpuContext {
                 power_preference: wgpu::PowerPreference::HighPerformance,
                 compatible_surface: None,
                 force_fallback_adapter: false,
+                apply_limit_buckets: false,
             })
             .await
             .map_err(|e| anyhow::anyhow!("Failed to request GPU adapter: {e}"))?;
@@ -215,6 +217,9 @@ impl WgpuContext {
                 required_limits: wgpu::Limits::downlevel_defaults()
                     .using_resolution(adapter.limits())
                     .using_alignment(adapter.limits()),
+                default_queue: wgpu::QueueDescriptor {
+                    label: Some("gpui_queue"),
+                },
                 memory_hints: wgpu::MemoryHints::MemoryUsage,
                 trace: wgpu::Trace::Off,
                 experimental_features: wgpu::ExperimentalFeatures::disabled(),

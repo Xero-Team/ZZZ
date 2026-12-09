@@ -8,8 +8,8 @@
 use core::{fmt, marker::PhantomData, ops};
 
 use super::{
-    Arena,
     handle::{Handle, Index},
+    Arena,
 };
 
 /// A strongly typed range of handles.
