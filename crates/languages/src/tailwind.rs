@@ -270,9 +270,7 @@ mod tests {
                 });
             (worktree_id, delegate)
         });
-        let adapter = Arc::new(TailwindLspAdapter::new(
-            cx.new(|_| ManagedResourceStore::default()),
-        ));
+        let adapter = Arc::new(TailwindLspAdapter::new(NodeRuntime::unavailable()));
 
         for (settings, expected_emmet) in [
             (json!(false), true),
