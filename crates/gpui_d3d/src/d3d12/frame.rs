@@ -32,6 +32,7 @@ pub(crate) struct Frame {
 
 impl Frame {
     pub(crate) fn new(device: &ID3D12Device) -> Result<Self> {
+        // SAFETY: the allocator outlives the list that records into it.
         let allocator: ID3D12CommandAllocator =
             unsafe { device.CreateCommandAllocator(D3D12_COMMAND_LIST_TYPE_DIRECT) }
                 .context("Creating a Direct3D 12 command allocator")?;

@@ -302,9 +302,12 @@ impl DirectX12AtlasTextures {
 
 impl CopyCommands {
     fn new(device: &ID3D12Device) -> Result<Self> {
+        // SAFETY: the allocator outlives the list it is passed to below.
         let allocator: ID3D12CommandAllocator =
             unsafe { device.CreateCommandAllocator(D3D12_COMMAND_LIST_TYPE_DIRECT) }
                 .context("Creating the atlas command allocator")?;
+        // SAFETY: the allocator outlives the list, and a null initial pipeline
+        // state leaves the list in its default state.
         let list: ID3D12GraphicsCommandList = unsafe {
             device.CreateCommandList(0, D3D12_COMMAND_LIST_TYPE_DIRECT, &allocator, None)
         }
@@ -403,9 +406,9 @@ impl AtlasBackend for DirectX12AtlasTextures {
             CreationNodeMask: 0,
             VisibleNodeMask: 0,
         };
+        let mut created = None;
         // SAFETY: a texture that is only ever copied into and sampled starts in
         // the pixel shader resource state, and no clear value applies to it.
-        let mut created = None;
         unsafe {
             self.devices.device.CreateCommittedResource(
                 &heap,

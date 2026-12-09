@@ -421,9 +421,9 @@ fn create_texture(
         CreationNodeMask: 0,
         VisibleNodeMask: 0,
     };
+    let mut created = None;
     // SAFETY: the caller passes the state its first recorded commands expect,
     // and no clear value is supplied because every target is cleared explicitly.
-    let mut created = None;
     unsafe {
         device.CreateCommittedResource(
             &heap,

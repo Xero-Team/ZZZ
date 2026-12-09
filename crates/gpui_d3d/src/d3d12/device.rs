@@ -41,8 +41,12 @@ pub(crate) struct Fence {
 
 impl Fence {
     fn new(device: &ID3D12Device) -> Result<Self> {
+        // SAFETY: the call only creates a fence on this device, and the initial
+        // value is the one the first `signal` hands out.
         let fence = unsafe { device.CreateFence::<ID3D12Fence>(0, D3D12_FENCE_FLAG_NONE) }
             .context("Creating Direct3D 12 fence")?;
+        // SAFETY: an unnamed, initially unsignalled event belongs to this
+        // process and is closed when the fence is dropped.
         let event = unsafe { CreateEventW(None, false, false, None) }
             .context("Creating Direct3D 12 fence event")?;
         Ok(Self {
@@ -55,17 +59,25 @@ impl Fence {
     /// Signals a fresh value once the queue drains everything recorded so far.
     pub(crate) fn signal(&self, queue: &ID3D12CommandQueue) -> Result<u64> {
         let value = self.next_value.fetch_add(1, Ordering::AcqRel);
+        // SAFETY: the fence belongs to this device set, and the value was just
+        // reserved so no earlier submission can signal it.
         unsafe { queue.Signal(&self.fence, value) }.context("Signalling Direct3D 12 fence")?;
         Ok(value)
     }
 
     /// Blocks until the GPU has finished the submission `value` belongs to.
     pub(crate) fn wait(&self, value: u64) -> Result<()> {
+        // SAFETY: reading the completed value only reads the fence this
+        // structure owns.
         if unsafe { self.fence.GetCompletedValue() } >= value {
             return Ok(());
         }
+        // SAFETY: the event handle is open for the lifetime of the fence, and
+        // the value is one `signal` reserved.
         unsafe { self.fence.SetEventOnCompletion(value, self.event) }
             .context("Waiting on Direct3D 12 fence")?;
+        // SAFETY: the event was created by `new` and is closed only in `drop`,
+        // so the handle is valid for this wait.
         unsafe { WaitForSingleObject(self.event, INFINITE) };
         Ok(())
     }
@@ -73,6 +85,7 @@ impl Fence {
 
 impl Drop for Fence {
     fn drop(&mut self) {
+        // SAFETY: `new` created the event, and `drop` runs once.
         unsafe { CloseHandle(self.event) }.log_err();
     }
 }
@@ -106,6 +119,8 @@ impl DirectX12Devices {
 
         let mut adapter_index = 0;
         let (adapter, device) = loop {
+            // SAFETY: `EnumAdapters` returns an owned reference to the next
+            // adapter in the factory's list.
             let adapter: IDXGIAdapter1 = unsafe { dxgi_factory.EnumAdapters(adapter_index) }
                 .context("No Direct3D 12 capable adapter")?
                 .cast()
@@ -116,6 +131,8 @@ impl DirectX12Devices {
             // Adapters that cannot host a Direct3D 12 device fail here, and the
             // next one in the list is tried.
             let mut device: Option<ID3D12Device> = None;
+            // SAFETY: the adapter is alive for the call, and `D3D12CreateDevice`
+            // only writes the device it created into the out parameter.
             let created =
                 unsafe { D3D12CreateDevice(&adapter, D3D_FEATURE_LEVEL_11_0, &mut device) }.is_ok();
             if created && let Some(device) = device {
@@ -123,6 +140,8 @@ impl DirectX12Devices {
             }
         };
 
+        // SAFETY: the description is a plain aggregate, and the device outlives
+        // the queue it is asked to create.
         let queue: ID3D12CommandQueue = unsafe {
             device.CreateCommandQueue(&D3D12_COMMAND_QUEUE_DESC {
                 Type: D3D12_COMMAND_LIST_TYPE_DIRECT,
@@ -146,6 +165,8 @@ impl DirectX12Devices {
     /// True once the driver has removed the device, which invalidates every
     /// resource created from it.
     pub(crate) fn is_device_lost(&self) -> bool {
+        // SAFETY: `GetDeviceRemovedReason` only reports the reason the runtime
+        // recorded for this device.
         let reason = unsafe { self.device.GetDeviceRemovedReason() };
         match reason {
             Ok(()) => false,
@@ -182,9 +203,13 @@ fn enable_debug_layer() {
     use windows::Win32::Graphics::Direct3D12::{D3D12GetDebugInterface, ID3D12Debug};
 
     let mut debug: Option<ID3D12Debug> = None;
+    // SAFETY: the debug interface is process-wide, and the call only writes the
+    // interface it hands out into the out parameter.
     if unsafe { D3D12GetDebugInterface(&mut debug) }.is_ok()
         && let Some(debug) = debug
     {
+        // SAFETY: the interface was just created and is used only until the end
+        // of this function.
         unsafe { debug.EnableDebugLayer() };
     }
 }

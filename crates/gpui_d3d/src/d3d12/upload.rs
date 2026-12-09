@@ -145,10 +145,10 @@ pub(crate) fn create_upload_buffer(
     device: &ID3D12Device,
     size: u64,
 ) -> Result<(ID3D12Resource, NonNull<u8>)> {
+    let mut created: Option<ID3D12Resource> = None;
     // SAFETY: the descriptor is a plain aggregate describing a byte buffer, and
     // an UPLOAD-heap resource is created in the GENERIC_READ state every shader
     // can read without a barrier.
-    let mut created: Option<ID3D12Resource> = None;
     unsafe {
         device.CreateCommittedResource(
             &upload_heap_properties(),

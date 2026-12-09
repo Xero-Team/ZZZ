@@ -83,6 +83,8 @@ pub(crate) fn gpu_specs(adapter: &IDXGIAdapter1) -> Result<GpuSpecs> {
         0x8086 => "Intel Corporation".to_owned(),
         id => format!("Unknown Vendor (ID: {:#X})", id),
     };
+    // SAFETY: `CheckInterfaceSupport` only queries the adapter for the driver
+    // version of the interface whose IID it is given.
     let driver_version = unsafe { adapter.CheckInterfaceSupport(&IDXGIDevice::IID) }
         .map(|version| {
             format!(

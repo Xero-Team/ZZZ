@@ -37,6 +37,8 @@ impl DescriptorHeap {
         } else {
             D3D12_DESCRIPTOR_HEAP_FLAG_NONE
         };
+        // SAFETY: the description is a plain aggregate, and the device outlives
+        // the heap it is asked to create.
         let heap: ID3D12DescriptorHeap = unsafe {
             device.CreateDescriptorHeap(&D3D12_DESCRIPTOR_HEAP_DESC {
                 Type: heap_type,
