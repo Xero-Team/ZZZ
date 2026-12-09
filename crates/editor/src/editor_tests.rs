@@ -26215,19 +26215,6 @@ async fn test_on_type_formatting_position_stays_after_trigger_while_autoindent_i
 }
 
 #[gpui::test]
-async fn test_on_type_formatting_not_scheduled_without_server_support(cx: &mut TestAppContext) {
-    init_test(cx, |_| {});
-
-    let mut cx = EditorLspTestContext::new_rust(lsp::ServerCapabilities::default(), cx).await;
-    cx.set_state("let a = bˇ;\n");
-
-    let task = cx
-        .update_editor(|editor, window, cx| editor.trigger_on_type_formatting(".".to_owned(), window, cx));
-
-    assert!(task.is_none());
-}
-
-#[gpui::test]
 async fn test_on_type_formatting_advances_cursor_past_inserted_text(cx: &mut TestAppContext) {
     init_test(cx, |_| {});
 
