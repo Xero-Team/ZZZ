@@ -70,6 +70,9 @@ fn tabs_preserve_native_advances_and_cursor() -> Result<()> {
             let format = {
                 let state = platform_text_system.state.read();
                 let font = &state.fonts[font_id.0];
+                // SAFETY: the factory outlives this scope, `state` still holds the
+                // font face, collection, and locale the call reads, and it only
+                // borrows them for the duration of the call.
                 unsafe {
                     platform_text_system.components.factory.CreateTextFormat(
                         &font.font_family_h,
@@ -82,6 +85,8 @@ fn tabs_preserve_native_advances_and_cursor() -> Result<()> {
                     )?
                 }
             };
+            // SAFETY: `format` was just created from this factory, so it is a live
+            // text format, and the getter only reads its tab stop.
             let tab_interval = px(unsafe { format.GetIncrementalTabStop() });
             for text in [
                 "ab",
@@ -100,6 +105,10 @@ fn tabs_preserve_native_advances_and_cursor() -> Result<()> {
                 "a\tאב\tb",
             ] {
                 let mut native_metrics = DWRITE_TEXT_METRICS::default();
+                // SAFETY: `format` is the live text format from this factory, the
+                // UTF-16 buffer lives until the layout call returns, and the layout
+                // handle only outlives the metrics read below, which is in the same
+                // block.
                 unsafe {
                     let layout = platform_text_system.components.factory.CreateTextLayout(
                         &text.encode_utf16().collect::<Vec<_>>(),
@@ -601,6 +610,9 @@ fn color_emoji_composites_over_cleared_texture() -> Result<()> {
         SysMemPitch: SIZE * 4,
         SysMemSlicePitch: 0,
     };
+    // SAFETY: `desc` and `initial_data` are stack locals that live until the call
+    // returns, and `poison` is the buffer `initial_data` points on, held for the
+    // rest of the test so the device copy is valid.
     let texture = unsafe {
         let mut texture = None;
         gpu_state
@@ -608,6 +620,8 @@ fn color_emoji_composites_over_cleared_texture() -> Result<()> {
             .CreateTexture2D(&desc, Some(&initial_data), Some(&mut texture))?;
         texture.unwrap()
     };
+    // SAFETY: `texture` was just created on the same device, and the view
+    // description is a stack local that outlives the call.
     let render_target_view = unsafe {
         let desc = D3D11_RENDER_TARGET_VIEW_DESC {
             Format: DXGI_FORMAT_B8G8R8A8_UNORM,
