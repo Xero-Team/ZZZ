@@ -97,7 +97,6 @@ crates/editor/src/items.rs	3374
 crates/editor/src/jsx_tag_auto_close.rs	962
 crates/editor/src/movement.rs	1742
 crates/editor/src/rewrap.rs	815
-crates/editor/src/runnables.rs	1327
 crates/editor/src/scroll.rs	1117
 crates/editor/src/selection.rs	1037
 crates/editor/src/selections_collection.rs	1668
@@ -143,7 +142,7 @@ crates/gpui_linux/src/linux/x11/clipboard.rs	1250
 crates/gpui_linux/src/linux/x11/window.rs	2106
 crates/gpui_macos/src/keyboard.rs	1509
 crates/gpui_macos/src/platform.rs	1807
-crates/gpui_macos/src/window.rs	3746
+crates/gpui_macos/src/window.rs	3737
 crates/gpui_macros/src/styles.rs	1462
 crates/gpui/src/app/context.rs	821
 crates/gpui/src/app/entity_map.rs	1283
@@ -189,7 +188,6 @@ crates/image_viewer/src/image_viewer.rs	1197
 crates/inspector_ui/src/div_inspector.rs	841
 crates/keymap_editor/src/keybinding_editor_modal.rs	877
 crates/keymap_editor/src/keymap_editor.rs	3797
-crates/keymap_editor/src/ui_components/keystroke_input.rs	1634
 crates/language_model_core/src/tool_schema.rs	1240
 crates/language/src/buffer.rs	6196
 crates/language/src/language_registry.rs	1248
@@ -246,9 +244,9 @@ crates/project/src/lsp_store.rs	16456
 crates/project/src/lsp_store/semantic_tokens.rs	1119
 crates/project/src/prettier_store.rs	994
 crates/project/src/project.rs	6299
-crates/project/src/project_search.rs	1188
+crates/project/src/project_search.rs	1186
 crates/project/src/project_settings.rs	1996
-crates/project/src/search.rs	878
+crates/project/src/search.rs	809
 crates/project/src/task_inventory.rs	1263
 crates/project/src/terminals.rs	951
 crates/project/src/toolchain_store.rs	873
@@ -311,7 +309,7 @@ crates/terminal/src/terminal.rs	4372
 crates/terminal_view/src/terminal_element.rs	2581
 crates/terminal_view/src/terminal_panel.rs	2643
 crates/terminal_view/src/terminal_path_like_target.rs	1153
-crates/terminal_view/src/terminal_view.rs	3450
+crates/terminal_view/src/terminal_view.rs	2330
 crates/text/src/tests.rs	1172
 crates/text/src/text.rs	3874
 crates/theme_settings/src/schema.rs	1116
