@@ -27,7 +27,10 @@ fn main() {
     let source = std::fs::read_to_string(path).expect("read generated bindings");
     std::fs::write(
         path,
-        source.replace("windows_core::Type::from_abi", "windows_core::imp::from_abi"),
+        source.replace(
+            "windows_core::Type::from_abi",
+            "windows_core::imp::from_abi",
+        ),
     )
     .expect("write generated bindings");
 }

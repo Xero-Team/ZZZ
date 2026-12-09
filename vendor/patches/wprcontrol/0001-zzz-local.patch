@@ -29,7 +29,7 @@ diff --git a/build.rs b/build.rs
 index b3ae63b..3e7d54a 100644
 --- a/build.rs
 +++ b/build.rs
-@@ -19,4 +19,15 @@ fn main() {
+@@ -19,4 +19,18 @@ fn main() {
      if !warnings.is_empty() {
          eprintln!("windows-bindgen warnings: {warnings}");
      }
@@ -41,7 +41,10 @@ index b3ae63b..3e7d54a 100644
 +    let source = std::fs::read_to_string(path).expect("read generated bindings");
 +    std::fs::write(
 +        path,
-+        source.replace("windows_core::Type::from_abi", "windows_core::imp::from_abi"),
++        source.replace(
++            "windows_core::Type::from_abi",
++            "windows_core::imp::from_abi",
++        ),
 +    )
 +    .expect("write generated bindings");
  }
