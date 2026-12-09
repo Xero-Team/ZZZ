@@ -3582,22 +3582,21 @@ impl LocalLspStore {
         language_server: Arc<LanguageServer>,
         cx: &mut AsyncApp,
     ) -> Result<Option<Transaction>> {
-        let (edits, version) = this
-            .update(cx, |this, cx| {
-                let version = buffer_to_edit.read(cx).version();
-                let edits = this
-                    .as_local_mut()
-                    .expect("should be a local instance")
-                    .edits_from_lsp_with_preserved_blank_line(
-                        &buffer_to_edit,
-                        edits,
-                        language_server.server_id(),
-                        None,
-                        preserved_line_cursor,
-                        cx,
-                    );
-                (edits, version)
-            });
+        let (edits, version) = this.update(cx, |this, cx| {
+            let version = buffer_to_edit.read(cx).version();
+            let edits = this
+                .as_local_mut()
+                .expect("should be a local instance")
+                .edits_from_lsp_with_preserved_blank_line(
+                    &buffer_to_edit,
+                    edits,
+                    language_server.server_id(),
+                    None,
+                    preserved_line_cursor,
+                    cx,
+                );
+            (edits, version)
+        });
         let edits = edits.await?;
 
         let transaction = buffer_to_edit.update(cx, |buffer, cx| {
