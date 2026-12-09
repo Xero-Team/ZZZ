@@ -82,13 +82,18 @@ mod apple_build {
 
         let crate_dir = PathBuf::from(env::var("CARGO_MANIFEST_DIR").unwrap());
 
-        // cbindgen's with_src does not follow window.rs's `mod` declarations into
-        // window/. List those files explicitly so ContentMask resolves to a
-        // concrete struct instead of an unresolved `ContentMask<ScaledPixels>`.
+        // cbindgen's with_src does not follow a file's `mod` declarations into
+        // its sibling directory: it treats the file as a crate root, so `mod
+        // content_mask;` in window.rs and `mod scalars;` in geometry.rs resolve
+        // to src/content_mask.rs and src/scalars.rs, neither of which exists.
+        // List those files explicitly so ContentMask resolves to a concrete
+        // struct and DevicePixels/ScaledPixels get definitions instead of bare
+        // names the Metal compiler rejects.
         let gpui_src_paths = [
             gpui_dir.join("src/atlas.rs"),
             gpui_dir.join("src/scene.rs"),
             gpui_dir.join("src/geometry.rs"),
+            gpui_dir.join("src/geometry/scalars.rs"),
             gpui_dir.join("src/color.rs"),
             gpui_dir.join("src/window.rs"),
             gpui_dir.join("src/window/content_mask.rs"),
