@@ -1612,6 +1612,7 @@ impl Dispatch<wl_seat::WlSeat, ()> for WaylandClientStatePtr {
                 if let Some(text_input) = state.text_input.take() {
                     text_input.destroy();
                     state.ime_pre_edit = None;
+                    state.ime_pre_edit_range = None;
                     state.composing = false;
                 }
 
