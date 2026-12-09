@@ -240,7 +240,7 @@ async fn get_cached_server_binary(
 mod tests {
     use super::*;
     use fs::FakeFs;
-    use gpui::{AppContext as _, TestAppContext, UpdateGlobal};
+    use gpui::{TestAppContext, UpdateGlobal};
     use project::{Project, lsp_store::LocalLspAdapterDelegate};
     use settings::{LocalSettingsKind, LocalSettingsPath, SettingsStore};
     use std::path::Path;
