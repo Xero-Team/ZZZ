@@ -871,6 +871,7 @@ d5b6a7f1ec	C	absent-api	Graph selection colors need `ContextMenu::target_entry_i
 d62802d4	C	unisolatable	Trunk README link exists only on the unabsorbed gpui_web gallery rewrite.	upstream-sync-2026-09-18.md
 d678e7de4d	C	philosophy	Documents Gemini 4 Argon hosted pricing; ZZZ has no `docs/src/account` hosted-model page.	upstream-sync-2026-10-16.md
 d67bbfda3c	C	philosophy	Uses receipts and reported state for native agent turns; ZZZ has no `NativeAgent`.	upstream-sync-2026-10-16.md
+d68056de83	C	absent-api	Removes the inline assistant, its codegen helpers and their settings; the module it deletes from is absent, so the surface does not exist here.	upstream-sync-2026-12-09-e.md
 d697904d0e	C	absent-api	Links the two views of an ACP session message through `acp_v2` message ids and `subagent_card.rs`; both are absent locally.	upstream-sync-2026-10-29.md
 d6b7f24b7	C	absent-api	Linux release and Sentry-symbol workflow change has no retained ZZZ release pipeline.	upstream-sync-2026-10-09.md
 d70c45e5	C	absent-api	Needs absent web clipboard and external-drag GPUI APIs.	upstream-sync-2026-08-27.md
@@ -926,6 +927,7 @@ e5221fa2	C	philosophy	Native `spawn_agent` subagent model selection; the native 
 e52ab15eac	C	diverged	Upstream contribution guidelines and PR template; ZZZ's CONTRIBUTING and template have diverged.	upstream-sync-2026-09-26.md
 e5784305	C	absent-api	`crates/agent_skills` is absent.	upstream-sync-2026-09-17.md
 e5bdd01cd8	C	philosophy	Truncates long lines in the native agent `read_file` tool; ZZZ has no `read_file_tool.rs` because the native tools were removed.	upstream-sync-2026-10-29.md
+e5d5c7a064	C	upstream-infra	Repairs a crate's publication step in the GPUI release workflow; this fork publishes no GPUI crates and carries no such workflow.	upstream-sync-2026-12-09-e.md
 e645f02245	C	absent-api	Skips the GPG askpass wrapper when GPG is missing. ZZZ's `askpass` has no GPG wrapper or `find_gpg_program`, so there is nothing to make quiet.	upstream-sync-2026-10-27.md
 e6690f38	C	absent-api	Targets the deleted `tabular_data_preview` crate and cannot land without restoring an absent product surface.	upstream-sync-2026-09-02.md
 e683fd7b46	C	absent-api	New `bench_metrics` crate and GPUI benchmark harness; benchmark plumbing is absent locally.	upstream-sync-2026-09-30.md
