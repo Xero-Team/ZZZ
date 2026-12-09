@@ -363,6 +363,7 @@ sha	class	verify	report
 57df168fe7	A	unknown	upstream-sync-2026-10-09.md
 57dfd54ade	A	unknown	upstream-sync-2026-11-04.md
 58006060	B	unknown	upstream-sync-2026-08-27.md
+582e6a5789	B	verified	upstream-sync-2026-12-09.md
 58849026ec	B	unknown	upstream-sync-2026-11-20.md
 588e7c5241	B	unknown	upstream-sync-2026-10-05.md
 58962741	B	unknown	upstream-sync-2026-09-18.md
@@ -989,6 +990,7 @@ f62708284d	B	unknown	upstream-sync-2026-11-30.md
 f66ed399	B	unknown	upstream-sync-2026-08-27.md
 f6838a7c	B	unknown	upstream-sync-2026-09-18.md
 f685a8b364	B	verified	upstream-sync-2026-12-07.md
+f6b2faf8e9	B	verified	upstream-sync-2026-12-09.md
 f73feed9de	B	unknown	upstream-sync-2026-11-02-b.md
 f791aa57d7	B	unknown	upstream-sync-2026-10-02.md
 f8000a30	B	unknown	upstream-sync-2026-09-02.md

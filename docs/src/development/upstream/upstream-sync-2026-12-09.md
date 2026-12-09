@@ -20,16 +20,23 @@ description: Selective Zed upstream sync, twenty commits after 2ef6b6b415.
   2026-12-09T07:58Z
 - Remaining after this batch: 46, from `58980fdf5e` through `c6e642ca02`
 
-Four commits are clean cherry-picks and four needed a hand port. The other
-twelve are rejected: five rewrite a crate or API this tree does not carry
-(`crates/sandbox`, `crates/agent_ui/src/inline_assistant.rs`, the
-`QueryFile`/`QueryFiles` query compiler, `tooling/xtask/src/tasks/gpui/`,
-`crates/gpui_d3d11`), two are dead on arrival against the local code
-(`gpui_windows` has no `set_app_id`, `crates/rpc` has no `rsa`), three
-cannot be isolated from a local rewrite (`crates/zed`'s resource manager,
-async window creation across 80 files, the GPUI image asset pipeline), one
-is benchmark-only harness this tree does not have, and one is a macOS
-render path that diverges here.
+Four commits are clean cherry-picks, six needed a hand port (five from this
+batch plus the `582e6a5789` query model it depends on), and the other eleven
+are rejected: five rewrite a crate or API this tree does not carry
+(`crates/sandbox`, `crates/agent_ui/src/inline_assistant.rs`,
+`tooling/xtask/src/tasks/gpui/`, `crates/gpui_d3d11`), two are dead on arrival
+against the local code (`gpui_windows` has no `set_app_id`, `crates/rpc` has no
+`rsa`), three cannot be isolated from a local rewrite (`crates/zed`'s resource
+manager, async window creation across 80 files, the GPUI image asset
+pipeline), one is benchmark-only harness this tree does not have, and one is a
+macOS render path that diverges here.
+
+`f6b2faf8e9` was rejected on the first pass because it compiles queries
+through a `QueryFile` model this tree did not have. Re-absorbing it under that
+instruction meant absorbing the model first, so the prerequisite
+`582e6a5789` from the 2026-08-27 batch is re-opened here and lands as its own
+commit ahead of the compiler change. Neither commit is a clean cherry-pick:
+both touch files that diverged locally.
 
 ## Decisions
 
@@ -38,7 +45,8 @@ render path that diverges here.
 | 22b21bde6b | C     | --           | Adds last-rule-wins ordering to the Mac seatbelt sandbox; `crates/sandbox` is absent here.                                                                                                           |
 | 3cf88a828b | C     | --           | Downloads binaries on the user's behalf behind a permissions and onboarding system across 108 files, including `crates/zed`; this fork carries no such surface.                                      |
 | fff0cda0b9 | B     | c04ec1d3be   | Stops a single oversized buffer from streaming past the search limit. Payload below.                                                                                                                 |
-| f6b2faf8e9 | C     | --           | Compiles tree-sitter queries in parallel through `QueryFile`, `QueryFiles` and `LanguageQueries::from_files`; the local `crates/language_core/src/queries.rs` is 31 lines and holds none of them.    |
+| 582e6a5789 | B     | d0c75033a3   | Models the supported query files as an enum and loads each supported query from exactly one file; supersedes the 2026-08-27 rejection. Payload below.                                                |
+| f6b2faf8e9 | B     | 0e467dbfd1   | Compiles those queries in parallel on the executor instead of one after another. Payload below.                                                                                                      |
 | b072420167 | C     | --           | Sets a Windows-only app user model id on `app_id` so pinned shortcuts group in the taskbar; this tree's channel crate has no Windows branch and no installer ids to match.                           |
 | bbe809954b | A     | c3dfd52e50   | Clean cherry-pick that skips unneeded pre-paint work in the editor layout.                                                                                                                           |
 | d5223e3f34 | A     | cdb286a09d   | Clean cherry-pick of the Taffy 0.16 row-fill fix.                                                                                                                                                    |
@@ -83,6 +91,15 @@ render path that diverges here.
 - `3e6d0bc9da` — sync: open terminal output in an editor from 1cb7fa6780
   (`crates/terminal_view/src/terminal_view.rs`,
   `assets/locales/{en,zh-CN}.json`, `docs/src/terminal.md`)
+- `d0c75033a3` — sync: model supported queries as an enum from 582e6a5789
+  (`crates/language_core/src/{queries,language_core}.rs`,
+  `crates/language_core/Cargo.toml`, `crates/grammars/src/grammars.rs`,
+  `crates/extension_host/src/extension_host.rs`,
+  `crates/language/src/{language,language_registry}.rs`)
+- `0e467dbfd1` — sync: compile tree-sitter queries in parallel from
+  f6b2faf8e9 (`crates/language_core/src/{grammar,queries,language_core}.rs`,
+  `crates/language/src/{language,language_registry}.rs`,
+  `crates/editor/src/editor_tests.rs`)
 - `bb11eb7a8c` — chore: split the sources the sync pushed past their file-size
   ceilings (`crates/editor/src/{runnables,runnables_tests}.rs`,
   `crates/gpui_macos/src/{window,window_tests}.rs`,
@@ -121,16 +138,40 @@ plans the rollout through onboarding. That is the hosted-download surface this
 fork deliberately does not carry, and the 108-file diff also lands in
 `crates/zed`, `crates/copilot` and `crates/collab`, none of which exist here.
 
-### f6b2faf8e9 — parallel tree-sitter query compilation (C)
+### 582e6a5789 — supported queries as an enum (B)
 
-Rejected: the commit moves query compilation onto `QueryFile`, `QueryFiles`
-and `LanguageQueries::from_files`, and rewrites
-`crates/language_core/src/grammar.rs` around them. The local
-`crates/language_core/src/queries.rs` is 31 lines and defines only the query
-source kinds; there is no `QueryFile` type, no `QueryFiles` bundle, and no
-`from_files` constructor, so the 300-line `language.rs` rewrite has no
-foundation. Porting the API first would be the prerequisite, and that is a
-separate change, not a sync.
+`QueryFile` names the query files a language may ship, `QueryFiles` bundles
+them as bitflags, `QueryFileContents` pairs a file with its source, and
+`LanguageQueries::from_files` builds the per-query struct from those pairs.
+The prefix-to-field table is gone, so the bundled grammar loader and the
+extension loader both parse a file name into a `QueryFile` and skip anything
+that is not one of the supported names, and a language no longer concatenates
+`highlights.scm` with `highlights_extra.scm`.
+
+Omitted: the async `LanguageLoader` this commit shipped with. `AvailableLanguage`,
+`ExtensionLanguageProxy`, the extension host and the headless host keep the
+closure that returns `LoadedLanguage`, and query files are still read
+synchronously, so no RPC surface changed and the parallel file reads did not
+come across. This row supersedes the `unisolatable` rejection recorded in
+`upstream-sync-2026-08-27.md`; the query model was what later commits needed,
+the loader rewrite was not.
+
+### f6b2faf8e9 — parallel tree-sitter query compilation (B)
+
+`Language::with_queries_in_background` compiles every query a language ships
+through the pooled executor and hands the compiled results to
+`Grammar::with_pending_queries`, so a language no longer compiles its queries
+one after another on the loading task. `Grammar`'s per-query loaders take an
+already compiled `Query` and are private, and `LanguageRegistry` awaits the
+background compile where it builds a `Language` from a loaded language. The
+test-only `Language` helpers still accept string literals and now build a
+single-file `LanguageQueries`, so existing fixtures compile unchanged.
+
+Omitted: nothing. Upstream resolves the thread-local grammar through
+`Grammar::parseable_language`; this tree keeps it in `Grammar::ts_language`,
+so that call became a clone of the field, and the test-support helpers are
+gated on `any(test, feature = "test-support")` because the editor and debugger
+suites reach them through the `language/test-support` dev-dependency.
 
 ### b072420167 — Windows taskbar grouping (C)
 
@@ -281,9 +322,22 @@ Narrowest checks, run on this Linux host:
 - PASS `cargo xtask check locale-placeholders`, `locale-fallbacks`,
   `locale-catalog`
 - PASS `cargo xtask check file-size` after `bb11eb7a8c`
-- PASS `cargo xtask check module-layout`, `test-markers`, `todos`,
-  `silent-discards`, `panicking-calls`, `unsafe-surface`, `lint-suppressions`
-- PASS `cargo fmt --all -- --check` after `bb11eb7a8c`
+- PASS `cargo check --locked -p language_core -p grammars` after
+  `d0c75033a3`
+- PASS `cargo check --locked -p editor -p debugger_ui -p languages -p
+language_extension -p extension_host --all-targets` after `0e467dbfd1`
+- PASS `cargo test --locked -p language_core -p language --lib` — 9 and 155
+  passed, including `test_queries_compiled_in_background`
+- PASS `cargo test --locked -p grammars --lib` — 68 passed, including the test
+  that compiles every bundled query through the new loader
+- PASS `cargo test --locked -p editor --lib` — 985 passed, 1 ignored
+- FAIL `cargo test --locked -p editor --lib` once, on
+  `editor_tests::test_row_highlights_for_empty_conflict_side_after_edit`,
+  because resolving the `f6b2faf8e9` conflict in `editor_tests.rs` stripped
+  the conflict markers out of that test's own fixture; the fixture was
+  restored and the full suite passed.
+- PASS `cargo fmt --all -- --check` after `0e467dbfd1`
+
 - PASS `git diff --check`
 - CONFLICT `git cherry-pick -x -s d21ee128d0` in
   `crates/editor/src/editor.rs`; aborted, ported as B against
