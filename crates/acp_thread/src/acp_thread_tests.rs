@@ -2363,12 +2363,6 @@ impl FakeAgentConnection {
         self
     }
 
-    #[expect(unused)]
-    fn with_auth_methods(mut self, auth_methods: Vec<acp::AuthMethod>) -> Self {
-        self.auth_methods = auth_methods;
-        self
-    }
-
     fn on_user_message(
         mut self,
         handler: impl Fn(

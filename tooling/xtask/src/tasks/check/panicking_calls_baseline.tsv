@@ -233,6 +233,7 @@ crates/paths/src/paths.rs	19
 crates/picker/src/picker.rs	4
 crates/platform_title_bar/src/platforms/platform_linux.rs	1
 crates/prettier/src/prettier.rs	1
+crates/project/src/agent_server_store/agent_server_settings.rs	1
 crates/project/src/bookmark_store.rs	2
 crates/project/src/buffer_store.rs	3
 crates/project/src/color_extractor.rs	4

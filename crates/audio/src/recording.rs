@@ -129,8 +129,10 @@ impl Recorder {
 
     fn finish(&mut self) -> Recording {
         self.stop.store(true, Ordering::Relaxed);
-        if let Some(handle) = self.handle.take() {
-            handle.join().ok();
+        if let Some(handle) = self.handle.take()
+            && handle.join().is_err()
+        {
+            log::error!("audio capture thread panicked; keeping the samples it produced");
         }
         Recording {
             samples: std::mem::take(&mut *self.samples.lock()),
