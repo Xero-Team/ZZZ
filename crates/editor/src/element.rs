@@ -9987,7 +9987,7 @@ impl LineWithInvisibles {
         let line_width = self.width;
         match text_align {
             TextAlign::Left => px(0.0),
-            TextAlign::Center => (content_width - line_width) / 2.0,
+            TextAlign::Center => ((content_width - line_width) / 2.0).max(Pixels::ZERO),
             TextAlign::Right => content_width - line_width,
         }
     }
