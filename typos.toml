@@ -31,9 +31,7 @@ extend-exclude = [
     "extensions/proto/extension.toml",
     "extensions/proto/src/language_servers/protols.rs",
     # Windows likes its abbreviations.
-    "crates/gpui_windows/src/directx_renderer.rs",
     "crates/gpui_windows/src/events.rs",
-    "crates/gpui_windows/src/direct_write.rs",
     "crates/gpui_windows/src/window.rs",
     # Some typos in the base mdBook CSS.
     "docs/theme/css/",
@@ -141,3 +139,8 @@ extend-ignore-re = [
     "CAF__OPTION",
 ]
 check-filename = true
+
+[default.extend-words]
+# The Direct3D level-of-detail fields (`MipLODBias`, `MinLOD`, `MaxLOD`,
+# `ResourceMinLODClamp`) are graphics API names, not misspellings of `LOAD`.
+LOD = "LOD"
