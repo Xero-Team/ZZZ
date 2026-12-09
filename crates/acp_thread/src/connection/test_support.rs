@@ -68,6 +68,8 @@ pub struct StubAgentConnection {
     next_prompt_response: Arc<Mutex<Option<oneshot::Receiver<Result<acp::PromptResponse>>>>>,
     supports_load_session: bool,
     supports_session_additional_directories: bool,
+    supports_steering: bool,
+    steer_count: Arc<AtomicUsize>,
     agent_id: AgentId,
     telemetry_id: SharedString,
 }
@@ -92,6 +94,8 @@ impl StubAgentConnection {
             sessions: Arc::default(),
             supports_load_session: false,
             supports_session_additional_directories: false,
+            supports_steering: false,
+            steer_count: Arc::default(),
             agent_id: AgentId::new("stub"),
             telemetry_id: "stub".into(),
         }
@@ -131,6 +135,17 @@ impl StubAgentConnection {
     pub fn with_agent_id(mut self, agent_id: AgentId) -> Self {
         self.agent_id = agent_id;
         self
+    }
+
+    /// Advertises the steering extension, so a mid-turn prompt can join the
+    /// running turn. Steered prompts are counted rather than delivered.
+    pub fn with_supports_steering(mut self) -> Self {
+        self.supports_steering = true;
+        self
+    }
+
+    pub fn steer_count(&self) -> usize {
+        self.steer_count.load(Ordering::SeqCst)
     }
 
     pub fn with_telemetry_id(mut self, telemetry_id: SharedString) -> Self {
@@ -246,6 +261,14 @@ impl AgentConnection for StubAgentConnection {
 
     fn supports_session_additional_directories(&self) -> bool {
         self.supports_session_additional_directories
+    }
+
+    fn steering(&self, _session_id: &acp::SessionId, _cx: &App) -> Option<Rc<dyn AgentSteering>> {
+        self.supports_steering.then(|| {
+            Rc::new(StubSteering {
+                steer_count: self.steer_count.clone(),
+            }) as Rc<dyn AgentSteering>
+        })
     }
 
     fn load_session(
@@ -364,6 +387,22 @@ impl AgentConnection for StubAgentConnection {
 
     fn into_any(self: Rc<Self>) -> Rc<dyn Any> {
         self
+    }
+}
+
+struct StubSteering {
+    steer_count: Arc<AtomicUsize>,
+}
+
+impl AgentSteering for StubSteering {
+    fn steer(
+        &self,
+        _session_id: &acp::SessionId,
+        _content: Vec<acp::ContentBlock>,
+        _cx: &mut App,
+    ) -> Task<Result<SteerOutcome>> {
+        self.steer_count.fetch_add(1, Ordering::SeqCst);
+        Task::ready(Ok(SteerOutcome::Injected))
     }
 }
 
