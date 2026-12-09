@@ -66,8 +66,13 @@ pub fn system_font_rendering_params() -> FontRenderingParams {
     // `.cast()` and `Get*` calls consume without touching the caller's memory,
     // and the closure runs at most once inside `get_or_init`.
     *PARAMS.get_or_init(|| unsafe {
+        // reason: `DWriteCreateFactory` ships with DirectWrite on every Windows
+        // version this platform supports, and a shared factory always supports
+        // the `IDWriteFactory5` interface requested here.
         let factory: IDWriteFactory5 = DWriteCreateFactory(DWRITE_FACTORY_TYPE_SHARED)
             .expect("DWriteCreateFactory should be present");
+        // reason: a shared factory always exposes rendering params, and version 1
+        // of that interface is the one every DirectWrite factory implements.
         let params: IDWriteRenderingParams1 = factory
             .CreateRenderingParams()
             .expect("CreateRenderingParams should be present")
