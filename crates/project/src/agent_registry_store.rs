@@ -3,7 +3,6 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use anyhow::{Context as _, Result, anyhow, bail};
-use collections::HashMap;
 use fs::Fs;
 use futures::{AsyncReadExt, StreamExt as _, stream};
 use gpui::{
@@ -17,102 +16,21 @@ use util::ResultExt;
 
 use crate::{AgentId, DisableAiSettings};
 
+mod distribution;
+
+pub(crate) use distribution::RegistryDistribution;
+use distribution::registry_agent_for_distribution;
+pub use distribution::{
+    RegistryAgent, RegistryAgentMetadata, RegistryAvailability, RegistryBinaryAgent,
+    RegistryNpxAgent, RegistryTargetConfig, RegistryUnsupportedAgent, RegistryUvxAgent,
+};
+
 const REGISTRY_URL: &str = "https://cdn.agentclientprotocol.com/registry/v1/latest/registry.json";
 const REFRESH_THROTTLE_DURATION: Duration = Duration::from_hours(1);
 // Bound the full request lifecycle, including response body reads; the shared
 // HTTP client only has a connect timeout.
 const REGISTRY_FETCH_TIMEOUT: Duration = Duration::from_secs(30);
 const REGISTRY_ICON_FETCH_TIMEOUT: Duration = Duration::from_secs(10);
-
-#[derive(Clone, Debug)]
-pub struct RegistryAgentMetadata {
-    pub id: AgentId,
-    pub name: SharedString,
-    pub description: SharedString,
-    pub version: SharedString,
-    pub repository: Option<SharedString>,
-    pub website: Option<SharedString>,
-    pub license_url: Option<SharedString>,
-    pub icon_path: Option<SharedString>,
-}
-
-#[derive(Clone, Debug)]
-pub struct RegistryBinaryAgent {
-    pub metadata: RegistryAgentMetadata,
-    pub targets: HashMap<String, RegistryTargetConfig>,
-    pub supports_current_platform: bool,
-}
-
-#[derive(Clone, Debug)]
-pub struct RegistryNpxAgent {
-    pub metadata: RegistryAgentMetadata,
-    pub package: SharedString,
-    pub args: Vec<String>,
-    pub env: HashMap<String, String>,
-}
-
-#[derive(Clone, Debug)]
-pub enum RegistryAgent {
-    Binary(RegistryBinaryAgent),
-    Npx(RegistryNpxAgent),
-}
-
-impl RegistryAgent {
-    pub fn metadata(&self) -> &RegistryAgentMetadata {
-        match self {
-            RegistryAgent::Binary(agent) => &agent.metadata,
-            RegistryAgent::Npx(agent) => &agent.metadata,
-        }
-    }
-
-    pub fn id(&self) -> &AgentId {
-        &self.metadata().id
-    }
-
-    pub fn name(&self) -> &SharedString {
-        &self.metadata().name
-    }
-
-    pub fn description(&self) -> &SharedString {
-        &self.metadata().description
-    }
-
-    pub fn version(&self) -> &SharedString {
-        &self.metadata().version
-    }
-
-    pub fn repository(&self) -> Option<&SharedString> {
-        self.metadata().repository.as_ref()
-    }
-
-    pub fn website(&self) -> Option<&SharedString> {
-        self.metadata().website.as_ref()
-    }
-
-    pub fn license_url(&self) -> Option<&SharedString> {
-        self.metadata().license_url.as_ref()
-    }
-
-    pub fn icon_path(&self) -> Option<&SharedString> {
-        self.metadata().icon_path.as_ref()
-    }
-
-    pub fn supports_current_platform(&self) -> bool {
-        match self {
-            RegistryAgent::Binary(agent) => agent.supports_current_platform,
-            RegistryAgent::Npx(_) => true,
-        }
-    }
-}
-
-#[derive(Clone, Debug)]
-pub struct RegistryTargetConfig {
-    pub archive: String,
-    pub cmd: String,
-    pub args: Vec<String>,
-    pub sha256: Option<String>,
-    pub env: HashMap<String, String>,
-}
 
 struct GlobalAgentRegistryStore(Entity<AgentRegistryStore>);
 
@@ -406,54 +324,10 @@ async fn build_registry_agents(
             icon_path,
         };
 
-        let binary_agent = entry.distribution.binary.as_ref().and_then(|binary| {
-            if binary.is_empty() {
-                return None;
-            }
-
-            let mut targets = HashMap::default();
-            for (platform, target) in binary {
-                targets.insert(
-                    platform.clone(),
-                    RegistryTargetConfig {
-                        archive: target.archive.clone(),
-                        cmd: target.cmd.clone(),
-                        args: target.args.clone(),
-                        sha256: None,
-                        env: target.env.clone(),
-                    },
-                );
-            }
-
-            let supports_current_platform = current_platform_keys
-                .iter()
-                .any(|platform_key| targets.contains_key(*platform_key));
-
-            Some(RegistryBinaryAgent {
-                metadata: metadata.clone(),
-                targets,
-                supports_current_platform,
-            })
-        });
-
-        let npx_agent = entry.distribution.npx.as_ref().map(|npx| RegistryNpxAgent {
-            metadata: metadata.clone(),
-            package: npx.package.clone().into(),
-            args: npx.args.clone(),
-            env: npx.env.clone(),
-        });
-
-        let agent = match (binary_agent, npx_agent) {
-            (Some(binary_agent), Some(npx_agent)) => {
-                if binary_agent.supports_current_platform {
-                    RegistryAgent::Binary(binary_agent)
-                } else {
-                    RegistryAgent::Npx(npx_agent)
-                }
-            }
-            (Some(binary_agent), None) => RegistryAgent::Binary(binary_agent),
-            (None, Some(npx_agent)) => RegistryAgent::Npx(npx_agent),
-            (None, None) => continue,
+        let Some(agent) =
+            registry_agent_for_distribution(metadata, &entry.distribution, current_platform_keys)
+        else {
+            continue;
         };
 
         agents.push(agent);
@@ -653,33 +527,6 @@ struct RegistryEntry {
     #[serde(default)]
     icon: Option<String>,
     distribution: RegistryDistribution,
-}
-
-#[derive(Deserialize)]
-struct RegistryDistribution {
-    #[serde(default)]
-    binary: Option<HashMap<String, RegistryBinaryTarget>>,
-    #[serde(default)]
-    npx: Option<RegistryNpxDistribution>,
-}
-
-#[derive(Deserialize)]
-struct RegistryBinaryTarget {
-    archive: String,
-    cmd: String,
-    #[serde(default)]
-    args: Vec<String>,
-    #[serde(default)]
-    env: HashMap<String, String>,
-}
-
-#[derive(Deserialize)]
-struct RegistryNpxDistribution {
-    package: String,
-    #[serde(default)]
-    args: Vec<String>,
-    #[serde(default)]
-    env: HashMap<String, String>,
 }
 
 #[cfg(test)]

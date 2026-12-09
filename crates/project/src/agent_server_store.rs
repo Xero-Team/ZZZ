@@ -18,13 +18,18 @@ use rpc::{AnyProtoClient, TypedEnvelope, proto};
 use schemars::JsonSchema;
 use semver::Version;
 use serde::{Deserialize, Serialize};
-use settings::{AgentConfigOptionValue, RegisterSetting, SettingsStore, update_settings_file};
+use settings::{SettingsStore, update_settings_file};
 use sha2::{Digest, Sha256};
 use url::Url;
 use util::{ResultExt as _, debug_panic};
 
 use crate::ProjectEnvironment;
+use crate::agent_registry_store::RegistryAvailability;
 use crate::agent_registry_store::{AgentRegistryStore, RegistryAgent, RegistryTargetConfig};
+
+mod agent_server_settings;
+
+pub use agent_server_settings::{AllAgentServersSettings, CustomAgentServerSettings};
 
 #[derive(Deserialize, Serialize, Clone, PartialEq, Eq, JsonSchema)]
 pub struct AgentServerCommand {
@@ -216,14 +221,7 @@ impl AgentServerStore {
             }
             agent_servers.insert(
                 registry_id.to_string(),
-                settings.unwrap_or_else(|| settings::CustomAgentServerSettings::Registry {
-                    default_mode: None,
-                    default_model: None,
-                    env: Default::default(),
-                    favorite_models: Vec::new(),
-                    default_config_options: HashMap::default(),
-                    favorite_config_option_values: HashMap::default(),
-                }),
+                settings.unwrap_or_else(settings::CustomAgentServerSettings::registry_default),
             );
         });
     }
@@ -360,17 +358,15 @@ impl AgentServerStore {
                         continue;
                     };
 
+                    let availability = agent.availability();
+                    if availability != RegistryAvailability::Runnable {
+                        log::warn!("Registry agent '{name}' cannot run here: {availability:?}");
+                        continue;
+                    }
+
                     let agent_name = AgentId(name.clone().into());
                     match agent {
                         RegistryAgent::Binary(agent) => {
-                            if !agent.supports_current_platform {
-                                log::warn!(
-                                    "Registry agent '{}' has no compatible binary for this platform",
-                                    name
-                                );
-                                continue;
-                            }
-
                             self.external_agents.insert(
                                 agent_name,
                                 ExternalAgentEntry::new(
@@ -415,6 +411,7 @@ impl AgentServerStore {
                                 ),
                             );
                         }
+                        RegistryAgent::Uvx(_) | RegistryAgent::Unsupported(_) => {}
                     }
                 }
             }
@@ -1286,228 +1283,6 @@ impl ExternalAgentServer for LocalCustomAgent {
     }
 }
 
-#[derive(Default, Clone, JsonSchema, Debug, PartialEq, RegisterSetting)]
-pub struct AllAgentServersSettings(pub HashMap<String, CustomAgentServerSettings>);
-
-impl std::ops::Deref for AllAgentServersSettings {
-    type Target = HashMap<String, CustomAgentServerSettings>;
-
-    fn deref(&self) -> &Self::Target {
-        &self.0
-    }
-}
-
-impl std::ops::DerefMut for AllAgentServersSettings {
-    fn deref_mut(&mut self) -> &mut Self::Target {
-        &mut self.0
-    }
-}
-
-impl AllAgentServersSettings {
-    pub fn has_registry_agents(&self) -> bool {
-        self.values()
-            .any(|s| matches!(s, CustomAgentServerSettings::Registry { .. }))
-    }
-}
-
-#[derive(Clone, JsonSchema, Debug, PartialEq)]
-pub enum CustomAgentServerSettings {
-    Custom {
-        command: AgentServerCommand,
-        /// The default mode to use for this agent.
-        ///
-        /// Note: Not only all agents support modes.
-        ///
-        /// Default: None
-        default_mode: Option<String>,
-        /// The default model to use for this agent.
-        ///
-        /// This should be the model ID as reported by the agent.
-        ///
-        /// Default: None
-        default_model: Option<String>,
-        /// The favorite models for this agent.
-        ///
-        /// Default: []
-        favorite_models: Vec<String>,
-        /// Default values for session config options.
-        ///
-        /// This is a map from config option ID to the default value for that option.
-        ///
-        /// Default: {}
-        default_config_options: HashMap<String, AgentConfigOptionValue>,
-        /// Favorited values for session config options.
-        ///
-        /// This is a map from config option ID to a list of favorited value IDs.
-        ///
-        /// Default: {}
-        favorite_config_option_values: HashMap<String, Vec<String>>,
-    },
-    Registry {
-        /// Additional environment variables to pass to the agent.
-        ///
-        /// Default: {}
-        env: HashMap<String, String>,
-        /// The default mode to use for this agent.
-        ///
-        /// Note: Not only all agents support modes.
-        ///
-        /// Default: None
-        default_mode: Option<String>,
-        /// The default model to use for this agent.
-        ///
-        /// This should be the model ID as reported by the agent.
-        ///
-        /// Default: None
-        default_model: Option<String>,
-        /// The favorite models for this agent.
-        ///
-        /// Default: []
-        favorite_models: Vec<String>,
-        /// Default values for session config options.
-        ///
-        /// This is a map from config option ID to the default value for that option.
-        ///
-        /// Default: {}
-        default_config_options: HashMap<String, AgentConfigOptionValue>,
-        /// Favorited values for session config options.
-        ///
-        /// This is a map from config option ID to a list of favorited value IDs.
-        ///
-        /// Default: {}
-        favorite_config_option_values: HashMap<String, Vec<String>>,
-    },
-}
-
-impl CustomAgentServerSettings {
-    pub fn command(&self) -> Option<&AgentServerCommand> {
-        match self {
-            CustomAgentServerSettings::Custom { command, .. } => Some(command),
-            CustomAgentServerSettings::Registry { .. } => None,
-        }
-    }
-
-    pub fn default_mode(&self) -> Option<&str> {
-        match self {
-            CustomAgentServerSettings::Custom { default_mode, .. }
-            | CustomAgentServerSettings::Registry { default_mode, .. } => default_mode.as_deref(),
-        }
-    }
-
-    pub fn default_model(&self) -> Option<&str> {
-        match self {
-            CustomAgentServerSettings::Custom { default_model, .. }
-            | CustomAgentServerSettings::Registry { default_model, .. } => default_model.as_deref(),
-        }
-    }
-
-    pub fn favorite_models(&self) -> &[String] {
-        match self {
-            CustomAgentServerSettings::Custom {
-                favorite_models, ..
-            }
-            | CustomAgentServerSettings::Registry {
-                favorite_models, ..
-            } => favorite_models,
-        }
-    }
-
-    pub fn default_config_option(&self, config_id: &str) -> Option<&AgentConfigOptionValue> {
-        match self {
-            CustomAgentServerSettings::Custom {
-                default_config_options,
-                ..
-            }
-            | CustomAgentServerSettings::Registry {
-                default_config_options,
-                ..
-            } => default_config_options.get(config_id),
-        }
-    }
-
-    pub fn favorite_config_option_values(&self, config_id: &str) -> Option<&[String]> {
-        match self {
-            CustomAgentServerSettings::Custom {
-                favorite_config_option_values,
-                ..
-            }
-            | CustomAgentServerSettings::Registry {
-                favorite_config_option_values,
-                ..
-            } => favorite_config_option_values
-                .get(config_id)
-                .map(|v| v.as_slice()),
-        }
-    }
-}
-
-impl From<settings::CustomAgentServerSettings> for CustomAgentServerSettings {
-    fn from(value: settings::CustomAgentServerSettings) -> Self {
-        match value {
-            settings::CustomAgentServerSettings::Custom {
-                path,
-                args,
-                env,
-                default_mode,
-                default_model,
-                favorite_models,
-                default_config_options,
-                favorite_config_option_values,
-            } => CustomAgentServerSettings::Custom {
-                command: AgentServerCommand {
-                    path: PathBuf::from(shellexpand::tilde(&path.to_string_lossy()).as_ref()),
-                    args,
-                    env: Some(env),
-                },
-                default_mode,
-                default_model,
-                favorite_models,
-                default_config_options,
-                favorite_config_option_values,
-            },
-            settings::CustomAgentServerSettings::Registry {
-                env,
-                default_mode,
-                default_model,
-                default_config_options,
-                favorite_models,
-                favorite_config_option_values,
-            } => CustomAgentServerSettings::Registry {
-                env,
-                default_mode,
-                default_model,
-                default_config_options,
-                favorite_models,
-                favorite_config_option_values,
-            },
-        }
-    }
-}
-
-impl settings::Settings for AllAgentServersSettings {
-    fn from_settings(content: &settings::SettingsContent) -> Self {
-        let agent_settings = content
-            .agent_servers
-            .clone()
-            .expect("agent_servers should be present");
-        Self(
-            agent_settings
-                .0
-                .into_iter()
-                .map(|(k, v)| {
-                    (
-                        EXTENSION_TO_REGISTRY_IDS
-                            .get(&k.as_str())
-                            .map(|value| value.to_string())
-                            .unwrap_or(k),
-                        v.into(),
-                    )
-                })
-                .collect(),
-        )
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use std::assert_matches;
@@ -1570,6 +1345,7 @@ mod tests {
                                     favorite_models: Vec::new(),
                                     default_config_options: HashMap::default(),
                                     favorite_config_option_values: HashMap::default(),
+                                    additional_instructions: None,
                                 }
                                 .into(),
                             )

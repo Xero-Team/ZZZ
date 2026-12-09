@@ -6,12 +6,11 @@ use collections::HashMap;
 use editor::{Editor, EditorElement, EditorStyle};
 use fs::Fs;
 use gpui::{
-    AnyElement, App, Context, Entity, EventEmitter, Focusable, KeyContext, ParentElement, Render,
-    RenderOnce, SharedString, Styled, TextStyle, UniformListScrollHandle, Window, point,
-    uniform_list,
+    App, Context, Entity, EventEmitter, Focusable, KeyContext, ParentElement, Render, SharedString,
+    Styled, TextStyle, UniformListScrollHandle, Window, point, uniform_list,
 };
 use project::agent_server_store::{AllAgentServersSettings, CustomAgentServerSettings};
-use project::{AgentRegistryStore, RegistryAgent};
+use project::{AgentRegistryStore, RegistryAgent, RegistryAvailability};
 use settings::{Settings, SettingsStore, update_settings_file};
 use theme_settings::ThemeSettings;
 use ui::{
@@ -22,6 +21,10 @@ use workspace::{
     Workspace,
     item::{Item, ItemEvent},
 };
+
+mod card;
+
+use card::{AgentRegistryCard, availability_notice};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum RegistryFilter {
@@ -35,43 +38,6 @@ enum RegistryInstallStatus {
     NotInstalled,
     InstalledRegistry,
     InstalledCustom,
-}
-
-#[derive(IntoElement)]
-struct AgentRegistryCard {
-    children: Vec<AnyElement>,
-}
-
-impl AgentRegistryCard {
-    fn new() -> Self {
-        Self {
-            children: Vec::new(),
-        }
-    }
-}
-
-impl ParentElement for AgentRegistryCard {
-    fn extend(&mut self, elements: impl IntoIterator<Item = AnyElement>) {
-        self.children.extend(elements)
-    }
-}
-
-impl RenderOnce for AgentRegistryCard {
-    fn render(self, _window: &mut Window, cx: &mut App) -> impl IntoElement {
-        div().w_full().child(
-            v_flex()
-                .p_3()
-                .mt_4()
-                .w_full()
-                .min_h(rems_from_px(86.))
-                .gap_2()
-                .bg(cx.theme().colors().elevated_surface_background.opacity(0.5))
-                .border_1()
-                .border_color(cx.theme().colors().border_variant)
-                .rounded_md()
-                .children(self.children),
-        )
-    }
 }
 
 pub struct AgentRegistryPage {
@@ -432,7 +398,7 @@ impl AgentRegistryPage {
         cx: &mut Context<Self>,
     ) -> AgentRegistryCard {
         let install_status = self.install_status(agent.id().as_ref());
-        let supports_current_platform = agent.supports_current_platform();
+        let availability = agent.availability();
 
         let icon = match agent.icon_path() {
             Some(icon_path) => Icon::from_external_svg(icon_path.clone()),
@@ -441,8 +407,7 @@ impl AgentRegistryPage {
         .size(IconSize::Medium)
         .color(Color::Muted);
 
-        let install_button =
-            self.install_button(agent, install_status, supports_current_platform, cx);
+        let install_button = self.install_button(agent, install_status, availability.clone(), cx);
 
         let repository_button = agent.repository().map(|repository| {
             let repository_for_tooltip = repository.clone();
@@ -530,16 +495,8 @@ impl AgentRegistryPage {
                             .child(icon)
                             .child(Headline::new(agent.name().clone()).size(HeadlineSize::Small))
                             .child(Label::new(format!("v{}", agent.version())).color(Color::Muted))
-                            .when(!supports_current_platform, |this| {
-                                this.child(
-                                    Label::new(tr(
-                                        cx,
-                                        "agent_ui.registry.not_supported_on_platform",
-                                        "Not supported on this platform",
-                                    ))
-                                    .size(LabelSize::Small)
-                                    .color(Color::Warning),
-                                )
+                            .when_some(availability_notice(&availability, cx), |this, notice| {
+                                this.child(notice)
                             }),
                     )
                     .child(install_button),
@@ -579,12 +536,12 @@ impl AgentRegistryPage {
         &self,
         agent: &RegistryAgent,
         install_status: RegistryInstallStatus,
-        supports_current_platform: bool,
+        availability: RegistryAvailability,
         cx: &mut Context<Self>,
     ) -> Button {
         let button_id = SharedString::from(format!("install-agent-{}", agent.id()));
 
-        if !supports_current_platform {
+        if availability != RegistryAvailability::Runnable {
             return Button::new(
                 button_id,
                 tr(cx, "agent_ui.registry.unavailable", "Unavailable"),
@@ -608,16 +565,9 @@ impl AgentRegistryPage {
                         let agent_id = agent_id.clone();
                         update_settings_file(fs.clone(), cx, move |settings, _| {
                             let agent_servers = settings.agent_servers.get_or_insert_default();
-                            agent_servers.entry(agent_id).or_insert_with(|| {
-                                settings::CustomAgentServerSettings::Registry {
-                                    default_mode: None,
-                                    default_model: None,
-                                    env: Default::default(),
-                                    favorite_models: Vec::new(),
-                                    default_config_options: HashMap::default(),
-                                    favorite_config_option_values: HashMap::default(),
-                                }
-                            });
+                            agent_servers.entry(agent_id).or_insert_with(
+                                settings::CustomAgentServerSettings::registry_default,
+                            );
                         });
                     })
             }
