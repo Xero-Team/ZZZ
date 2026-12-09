@@ -18,7 +18,6 @@
 # rather than gaining a comment that repeats it; the ones whose justification is
 # not visible in the message carry `// reason: ...` and are gone from this file.
 crates/acp_thread/src/acp_thread.rs	2
-crates/acp_thread/src/connection.rs	12
 crates/acp_thread/src/diff.rs	1
 crates/acp_thread/src/mention.rs	12
 crates/agent/src/tool_permissions.rs	5
