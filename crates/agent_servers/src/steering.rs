@@ -16,6 +16,24 @@ use agent_client_protocol::v1::schema as acp;
 use agent_client_protocol::{JsonRpcRequest, JsonRpcResponse};
 use serde::{Deserialize, Serialize};
 
+/// Whether `meta` advertises the `steering` extension.
+///
+/// The capability is read from whichever `_meta` the agent put it in: ACP reserves
+/// `_meta` on both the initialize response and its capabilities object, and an agent
+/// may populate either.
+pub(crate) fn supports_steering(
+    meta: Option<&acp::Meta>,
+    capabilities_meta: Option<&acp::Meta>,
+) -> bool {
+    let advertised = |meta: &acp::Meta| {
+        meta.get(STEERING_META_KEY)
+            .and_then(|steering| steering.get("supported"))
+            .and_then(|supported| supported.as_bool())
+            .unwrap_or(false)
+    };
+    meta.is_some_and(advertised) || capabilities_meta.is_some_and(advertised)
+}
+
 /// The `_meta` key an agent sets to `{"supported": true}` when it accepts
 /// [`SteeringRequest`].
 pub const STEERING_META_KEY: &str = "steering";
@@ -31,10 +49,7 @@ pub struct SteeringRequest {
 
 impl SteeringRequest {
     pub fn new(session_id: acp::SessionId, prompt: Vec<acp::ContentBlock>) -> Self {
-        Self {
-            session_id,
-            prompt,
-        }
+        Self { session_id, prompt }
     }
 }
 

@@ -1,5 +1,8 @@
 mod acp;
+mod acp_session_directories;
+mod acp_session_list;
 mod agent_profile;
+mod capabilities;
 mod custom;
 mod steering;
 
@@ -28,6 +31,7 @@ pub use acp::{AcpConnection, AcpDebugMessage, AcpDebugMessageContent, AcpDebugMe
 pub use agent_profile::{
     GEMINI_TERMINAL_AUTH_METHOD_ID, auth_method_retries_on_remote, auth_method_success_patterns,
 };
+pub use capabilities::{CapabilityWarning, NegotiatedCapabilities};
 
 pub struct AgentServerDelegate {
     store: Entity<AgentServerStore>,

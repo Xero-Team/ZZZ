@@ -1,7 +1,4 @@
-use acp_thread::{
-    AgentConnection, AgentSessionInfo, AgentSessionList, AgentSessionListRequest,
-    AgentSessionListResponse, ElicitationStore,
-};
+use acp_thread::{AgentConnection, AgentSessionList, ElicitationStore};
 use action_log::ActionLog;
 use agent_client_protocol::schema::ProtocolVersion;
 use agent_client_protocol::v1::ConnectionTo;
@@ -17,16 +14,16 @@ use futures::channel::mpsc;
 use futures::future::Shared;
 use futures::io::BufReader;
 use futures::{AsyncBufReadExt as _, Future, FutureExt as _, StreamExt as _};
-use project::agent_server_store::{AgentServerCommand, AgentServerStore};
+use project::agent_server_store::{AgentServerCommand, AgentServerStore, AllAgentServersSettings};
 use project::{AgentId, Project};
 use remote::remote_client::Interactive;
 use serde::Deserialize;
-use settings::AgentConfigOptionValue;
+use settings::{AgentConfigOptionValue, Settings as _};
 use std::path::PathBuf;
 use std::process::{ExitStatus, Stdio};
 use std::rc::Rc;
-use std::sync::{Arc, Mutex};
-use std::{any::Any, cell::RefCell, collections::VecDeque};
+use std::sync::Arc;
+use std::{any::Any, cell::RefCell};
 use task::{Shell, ShellBuilder, SpawnInTerminal};
 use thiserror::Error;
 use util::ResultExt as _;
@@ -41,198 +38,32 @@ use gpui::{App, AppContext as _, AsyncApp, Entity, SharedString, Task, WeakEntit
 #[path = "acp_auth_status.rs"]
 mod auth_status;
 
+// The transcript and the provider surface are plain sibling modules; neither
+// touches `ClientContext`, so they do not need the `mod`-in-file arrangement
+// `auth_status` does.
+#[path = "acp_debug.rs"]
+mod acp_debug;
+#[path = "acp_providers.rs"]
+mod acp_providers;
+
+use acp_debug::AcpDebugLog;
+pub use acp_debug::{AcpDebugMessage, AcpDebugMessageContent, AcpDebugMessageDirection};
+use acp_providers::AcpProviders;
 use auth_status::update as update_auth_status;
 
-use acp_thread::{AcpThread, AuthRequired, LoadError, TerminalProviderEvent};
+use acp_thread::{AcpThread, AuthRequired, LoadError, ProviderHandle, TerminalProviderEvent};
 use terminal::TerminalBuilder;
 use terminal::terminal_settings::{AlternateScroll, CursorShape};
 
+use crate::acp_session_directories::{SessionDirectories, session_directories_from_work_dirs};
+use crate::acp_session_list::{AcpSessionList, SessionListSupport};
 use crate::agent_profile;
-use crate::steering::{STEERING_META_KEY, SteeringRequest};
+use crate::capabilities::{CapabilityWarning, NegotiatedCapabilities, SessionFeature};
+use crate::steering::{SteeringRequest, supports_steering};
 
-const MAX_DEBUG_BACKLOG_MESSAGES: usize = 2000;
 const ACP_RESPONSE_CHANNEL_CANCELLED: &str =
     "response channel cancelled — connection may have dropped";
 const ACP_INCOMING_TRANSPORT_CLOSED_REASON: &str = "incoming_transport_closed";
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum AcpDebugMessageDirection {
-    Incoming,
-    Outgoing,
-    Stderr,
-}
-
-#[derive(Clone)]
-pub enum AcpDebugMessageContent {
-    Request {
-        id: acp::RequestId,
-        method: Arc<str>,
-        params: Option<serde_json::Value>,
-    },
-    Response {
-        id: acp::RequestId,
-        result: Result<Option<serde_json::Value>, AcpError>,
-    },
-    Notification {
-        method: Arc<str>,
-        params: Option<serde_json::Value>,
-    },
-    Stderr {
-        line: Arc<str>,
-    },
-}
-
-#[derive(Clone)]
-pub struct AcpDebugMessage {
-    pub direction: AcpDebugMessageDirection,
-    pub message: AcpDebugMessageContent,
-}
-
-impl AcpDebugMessage {
-    fn parse(direction: AcpDebugMessageDirection, line: &str) -> Option<Self> {
-        if direction == AcpDebugMessageDirection::Stderr {
-            return Some(Self {
-                direction,
-                message: AcpDebugMessageContent::Stderr {
-                    line: Arc::from(line),
-                },
-            });
-        }
-
-        let value: serde_json::Value = serde_json::from_str(line).ok()?;
-        let object = value.as_object()?;
-
-        let parsed_id = object
-            .get("id")
-            .map(|raw| serde_json::from_value::<acp::RequestId>(raw.clone()));
-
-        let message = if let Some(method) = object.get("method").and_then(|method| method.as_str())
-        {
-            match parsed_id {
-                Some(Ok(id)) => AcpDebugMessageContent::Request {
-                    id,
-                    method: method.into(),
-                    params: object.get("params").cloned(),
-                },
-                Some(Err(err)) => {
-                    log::warn!("Skipping JSON-RPC message with unparsable id: {err}");
-                    return None;
-                }
-                None => AcpDebugMessageContent::Notification {
-                    method: method.into(),
-                    params: object.get("params").cloned(),
-                },
-            }
-        } else if let Some(parsed_id) = parsed_id {
-            let id = match parsed_id {
-                Ok(id) => id,
-                Err(err) => {
-                    log::warn!("Skipping JSON-RPC response with unparsable id: {err}");
-                    return None;
-                }
-            };
-
-            if let Some(error) = object.get("error") {
-                let acp_error =
-                    serde_json::from_value::<AcpError>(error.clone()).unwrap_or_else(|err| {
-                        log::warn!("Failed to deserialize ACP error: {err}");
-                        AcpError::internal_error().data(error.to_string())
-                    });
-
-                AcpDebugMessageContent::Response {
-                    id,
-                    result: Err(acp_error),
-                }
-            } else {
-                AcpDebugMessageContent::Response {
-                    id,
-                    result: Ok(object.get("result").cloned()),
-                }
-            }
-        } else {
-            return None;
-        };
-
-        Some(Self { direction, message })
-    }
-}
-
-#[derive(Default)]
-struct AcpDebugLogState {
-    messages: VecDeque<AcpDebugMessage>,
-    subscribers: Vec<async_channel::Sender<AcpDebugMessage>>,
-}
-
-#[derive(Clone, Default)]
-struct AcpDebugLog {
-    state: Arc<Mutex<AcpDebugLogState>>,
-}
-
-impl AcpDebugLog {
-    fn subscribe(
-        &self,
-    ) -> (
-        Vec<AcpDebugMessage>,
-        async_channel::Receiver<AcpDebugMessage>,
-    ) {
-        let mut state = self
-            .state
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner());
-        let backlog = state.messages.iter().cloned().collect();
-        let (sender, receiver) = async_channel::unbounded();
-        state.subscribers.push(sender);
-        (backlog, receiver)
-    }
-
-    fn record_line(&self, direction: AcpDebugMessageDirection, line: &str) {
-        let Some(message) = AcpDebugMessage::parse(direction, line) else {
-            return;
-        };
-        self.record_message(message);
-    }
-
-    fn record_message(&self, message: AcpDebugMessage) {
-        let mut state = self
-            .state
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner());
-
-        if state.messages.len() == MAX_DEBUG_BACKLOG_MESSAGES {
-            state.messages.pop_front();
-        }
-        state.messages.push_back(message.clone());
-
-        state.subscribers.retain(|sender| !sender.is_closed());
-        for sender in &state.subscribers {
-            sender.try_send(message.clone()).log_err();
-        }
-    }
-
-    fn trailing_stderr(&self) -> Option<String> {
-        let state = self
-            .state
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner());
-        let mut lines = state
-            .messages
-            .iter()
-            .rev()
-            .take_while(|message| matches!(&message.message, AcpDebugMessageContent::Stderr { .. }))
-            .filter_map(|message| match &message.message {
-                AcpDebugMessageContent::Stderr { line } if !line.is_empty() => Some(line.as_ref()),
-                _ => None,
-            })
-            .collect::<Vec<_>>();
-
-        if lines.is_empty() {
-            return None;
-        }
-
-        lines.reverse();
-        Some(lines.join("\n"))
-    }
-}
 
 const EXIT_DRAIN_TIMEOUT: std::time::Duration = std::time::Duration::from_millis(250);
 
@@ -269,7 +100,7 @@ async fn exited_load_error_after_drain(
 /// request-awaiting helper. The SDK callback itself is trivial (one channel
 /// send) so the extra ordering guarantee it imposes on the dispatch loop is
 /// negligible.
-fn into_foreground_future<T: JsonRpcResponse>(
+pub(super) fn into_foreground_future<T: JsonRpcResponse>(
     sent: SentRequest<T, V1>,
 ) -> impl Future<Output = Result<T, AcpError>> {
     let (tx, rx) = futures::channel::oneshot::channel();
@@ -509,13 +340,15 @@ pub struct AcpConnection {
     auth_methods: Vec<acp::AuthMethod>,
     auth_status: Option<Rc<auth_status::ConnectionAuthStatus>>,
     agent_server_store: WeakEntity<AgentServerStore>,
-    agent_capabilities: acp::AgentCapabilities,
+    capabilities: NegotiatedCapabilities,
     supports_steering: bool,
     request_elicitations: Entity<ElicitationStore>,
     default_mode: Option<acp::SessionModeId>,
     default_config_options: HashMap<String, AgentConfigOptionValue>,
+    additional_instructions: Option<SharedString>,
     child: Option<Child>,
     session_list: Option<Rc<AcpSessionList>>,
+    providers: Option<Rc<AcpProviders>>,
     debug_log: AcpDebugLog,
     _io_task: Task<()>,
     _dispatch_task: Task<()>,
@@ -576,146 +409,6 @@ pub struct AcpSession {
     ref_count: usize,
 }
 
-pub struct AcpSessionList {
-    connection: ConnectionTo<Agent>,
-    supports_delete: bool,
-    supports_fork: bool,
-    updates_tx: async_channel::Sender<acp_thread::SessionListUpdate>,
-    updates_rx: async_channel::Receiver<acp_thread::SessionListUpdate>,
-}
-
-impl AcpSessionList {
-    fn new(connection: ConnectionTo<Agent>, supports_delete: bool, supports_fork: bool) -> Self {
-        let (tx, rx) = async_channel::unbounded();
-        Self {
-            connection,
-            supports_delete,
-            supports_fork,
-            updates_tx: tx,
-            updates_rx: rx,
-        }
-    }
-
-    fn notify_update(&self) {
-        self.updates_tx
-            .try_send(acp_thread::SessionListUpdate::Refresh)
-            .log_err();
-    }
-
-    fn send_info_update(&self, session_id: acp::SessionId, update: acp::SessionInfoUpdate) {
-        self.updates_tx
-            .try_send(acp_thread::SessionListUpdate::SessionInfo { session_id, update })
-            .log_err();
-    }
-}
-
-impl AgentSessionList for AcpSessionList {
-    fn list_sessions(
-        &self,
-        request: AgentSessionListRequest,
-        cx: &mut App,
-    ) -> Task<Result<AgentSessionListResponse>> {
-        let conn = self.connection.clone();
-        cx.foreground_executor().spawn(async move {
-            let acp_request = acp::ListSessionsRequest::new()
-                .cwd(request.cwd)
-                .cursor(request.cursor);
-            let response = into_foreground_future(conn.send_request(acp_request))
-                .await
-                .map_err(map_acp_error)?;
-            Ok(AgentSessionListResponse {
-                sessions: response
-                    .sessions
-                    .into_iter()
-                    .map(|s| AgentSessionInfo {
-                        session_id: s.session_id,
-                        work_dirs: Some(work_dirs_from_session_info(
-                            s.cwd,
-                            s.additional_directories,
-                        )),
-
-                        title: s.title.map(Into::into),
-                        updated_at: s.updated_at.and_then(|date_str| date_str.parse().log_err()),
-                        created_at: None,
-                        meta: s.meta,
-                    })
-                    .collect(),
-                next_cursor: response.next_cursor,
-                meta: response.meta,
-            })
-        })
-    }
-
-    fn supports_delete(&self) -> bool {
-        self.supports_delete
-    }
-
-    fn delete_session(&self, session_id: &acp::SessionId, cx: &mut App) -> Task<Result<()>> {
-        if !self.supports_delete() {
-            return Task::ready(Err(anyhow::anyhow!("delete_session not supported")));
-        }
-
-        let conn = self.connection.clone();
-        let updates_tx = self.updates_tx.clone();
-        let session_id = session_id.clone();
-        cx.foreground_executor().spawn(async move {
-            into_foreground_future(conn.send_request(acp::DeleteSessionRequest::new(session_id)))
-                .await
-                .map_err(map_acp_error)?;
-            updates_tx
-                .try_send(acp_thread::SessionListUpdate::Refresh)
-                .log_err();
-            Ok(())
-        })
-    }
-
-    fn watch(
-        &self,
-        _cx: &mut App,
-    ) -> Option<async_channel::Receiver<acp_thread::SessionListUpdate>> {
-        Some(self.updates_rx.clone())
-    }
-
-    fn notify_refresh(&self) {
-        self.notify_update();
-    }
-
-    fn supports_fork(&self) -> bool {
-        self.supports_fork
-    }
-
-    fn fork_session(
-        &self,
-        session_id: &acp::SessionId,
-        cwd: PathBuf,
-        additional_directories: Vec<PathBuf>,
-        cx: &mut App,
-    ) -> Task<Result<acp::SessionId>> {
-        if !self.supports_fork() {
-            return Task::ready(Err(anyhow::anyhow!("fork_session not supported")));
-        }
-
-        let conn = self.connection.clone();
-        let updates_tx = self.updates_tx.clone();
-        let request = acp::ForkSessionRequest::new(session_id.clone(), cwd)
-            .additional_directories(additional_directories);
-        cx.foreground_executor().spawn(async move {
-            let response = into_foreground_future(conn.send_request(request))
-                .await
-                .map_err(map_acp_error)?;
-            // The list the user picks from is stale until the new session is in it.
-            updates_tx
-                .try_send(acp_thread::SessionListUpdate::Refresh)
-                .log_err();
-            Ok(response.session_id)
-        })
-    }
-
-    fn into_any(self: Rc<Self>) -> Rc<dyn Any> {
-        self
-    }
-}
-
 /// Sends `_session/steering` for an agent that advertised the extension.
 struct AcpSteering {
     connection: ConnectionTo<Agent>,
@@ -739,21 +432,6 @@ impl acp_thread::AgentSteering for AcpSteering {
     }
 }
 
-/// Whether `meta` advertises the `steering` extension.
-///
-/// The capability is read from whichever `_meta` the agent put it in: ACP reserves
-/// `_meta` on both the initialize response and its capabilities object, and an agent
-/// may populate either.
-fn supports_steering(meta: Option<&acp::Meta>, capabilities_meta: Option<&acp::Meta>) -> bool {
-    let advertised = |meta: &acp::Meta| {
-        meta.get(STEERING_META_KEY)
-            .and_then(|steering| steering.get("supported"))
-            .and_then(|supported| supported.as_bool())
-            .unwrap_or(false)
-    };
-    meta.is_some_and(advertised) || capabilities_meta.is_some_and(advertised)
-}
-
 pub async fn connect(
     agent_id: AgentId,
     project: Entity<Project>,
@@ -775,8 +453,6 @@ pub async fn connect(
     .await?;
     Ok(Rc::new(conn) as _)
 }
-
-const MINIMUM_SUPPORTED_VERSION: ProtocolVersion = ProtocolVersion::V1;
 
 /// Build a `Client` connection over `transport` with ZZZ's full
 /// agent→client handler set wired up.
@@ -978,6 +654,13 @@ impl AcpConnection {
                     command.env.unwrap_or_default(),
                 )
             });
+
+        let additional_instructions = cx.update(|cx| {
+            AllAgentServersSettings::get_global(cx)
+                .get(agent_id.0.as_ref())
+                .and_then(|settings| settings.additional_instructions())
+                .map(SharedString::from)
+        });
 
         let builder = ShellBuilder::new(&Shell::System, cfg!(windows)).non_interactive();
         let mut child = builder.build_std_command(Some(path.clone()), &args);
@@ -1198,8 +881,13 @@ impl AcpConnection {
                 }
             };
 
-        if response.protocol_version < MINIMUM_SUPPORTED_VERSION {
+        if !NegotiatedCapabilities::accepts_protocol_version(response.protocol_version) {
             return Err(UnsupportedVersion.into());
+        }
+
+        let capabilities = NegotiatedCapabilities::from_initialize(&response);
+        for diagnostic in capabilities.diagnostics() {
+            log::info!("ACP capabilities for {}: {diagnostic}", agent_id.0);
         }
 
         let wait_task = cx.spawn({
@@ -1221,39 +909,25 @@ impl AcpConnection {
         );
         let agent_version = agent_info
             .and_then(|info| (!info.version.is_empty()).then(|| SharedString::from(info.version)));
-        let agent_supports_delete = response
-            .agent_capabilities
-            .session_capabilities
-            .delete
-            .is_some();
-        let agent_supports_fork = response
-            .agent_capabilities
-            .session_capabilities
-            .fork
-            .is_some();
-
-        let session_list = if response
-            .agent_capabilities
-            .session_capabilities
-            .list
-            .is_some()
-        {
+        let session_list = if capabilities.supports_session(SessionFeature::List) {
             let list = Rc::new(AcpSessionList::new(
                 connection.clone(),
-                agent_supports_delete,
-                agent_supports_fork,
+                SessionListSupport::from_capabilities(&capabilities),
             ));
             *client_session_list.borrow_mut() = Some(list.clone());
             Some(list)
         } else {
             None
         };
+        let providers = capabilities
+            .supports_providers()
+            .then(|| Rc::new(AcpProviders::new(connection.clone())));
 
         // A profile may declare a terminal auth method the agent does not report
         // yet; the launch command is reused with its session-only args stripped.
         let auth_methods = agent_profile::synthesized_auth_method(&agent_id, &original_command)
             .map_or(response.auth_methods, |method| vec![method]);
-        let auth_status = auth_status.filter(|_| response.agent_capabilities.auth.status.is_some());
+        let auth_status = auth_status.filter(|_| capabilities.auth().status.is_some());
         let supports_steering = supports_steering(
             response.meta.as_ref(),
             response.agent_capabilities.meta.as_ref(),
@@ -1268,12 +942,14 @@ impl AcpConnection {
             agent_version,
             sessions,
             pending_sessions,
-            agent_capabilities: response.agent_capabilities,
+            capabilities,
             supports_steering,
             request_elicitations,
             default_mode,
             default_config_options,
+            additional_instructions,
             session_list,
+            providers,
             debug_log,
             _io_task: io_task,
             _dispatch_task: dispatch_task,
@@ -1286,7 +962,33 @@ impl AcpConnection {
     }
 
     pub fn prompt_capabilities(&self) -> &acp::PromptCapabilities {
-        &self.agent_capabilities.prompt_capabilities
+        self.capabilities.prompt()
+    }
+
+    /// Extra instructions to append to the agent's own system prompt, if any.
+    ///
+    /// Returns `None` when the agent does not advertise `systemPrompt`, or when
+    /// the setting is unset or blank; an empty content array is invalid on the
+    /// wire.
+    fn system_prompt(&self) -> Option<acp::SystemPrompt> {
+        if !self
+            .capabilities
+            .supports_session(SessionFeature::SystemPrompt)
+        {
+            return None;
+        }
+        let instructions = self.additional_instructions.as_ref()?;
+        if instructions.trim().is_empty() {
+            return None;
+        }
+        Some(acp::SystemPrompt::new(vec![acp::ContentBlock::Text(
+            acp::TextContent::new(instructions.as_ref()),
+        )]))
+    }
+
+    #[cfg(test)]
+    fn set_agent_capabilities_for_test(&mut self, capabilities: acp::AgentCapabilities) {
+        self.capabilities = NegotiatedCapabilities::from_agent_capabilities(capabilities);
     }
 
     #[cfg(any(test, feature = "test-support"))]
@@ -1311,19 +1013,26 @@ impl AcpConnection {
             auth_methods: vec![],
             auth_status: None,
             agent_server_store,
-            agent_capabilities,
+            capabilities: NegotiatedCapabilities::from_agent_capabilities(agent_capabilities),
             supports_steering: false,
             request_elicitations,
             default_mode: None,
             default_config_options: HashMap::default(),
+            additional_instructions: None,
             child: None,
             session_list: None,
+            providers: None,
             debug_log: AcpDebugLog::default(),
             _io_task: io_task,
             _dispatch_task: dispatch_task,
             _wait_task: Task::ready(Ok(())),
             _stderr_task: Task::ready(()).shared(),
         }
+    }
+
+    /// Compatibility notes from `initialize`, phrased for the configuration row.
+    pub fn capability_warnings(&self) -> Vec<CapabilityWarning> {
+        self.capabilities.warnings()
     }
 
     fn session_directories_from_work_dirs(
@@ -1390,9 +1099,7 @@ impl AcpConnection {
                             project,
                             action_log,
                             session_id.clone(),
-                            watch::Receiver::constant(
-                                this.agent_capabilities.prompt_capabilities.clone(),
-                            ),
+                            watch::Receiver::constant(this.capabilities.prompt().clone()),
                             cx,
                         )
                     });
@@ -1645,62 +1352,10 @@ fn meta_terminal_auth_task(
     ))
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
-struct SessionDirectories {
+pub(super) fn work_dirs_from_session_info(
     cwd: PathBuf,
     additional_directories: Vec<PathBuf>,
-}
-
-impl SessionDirectories {
-    fn into_new_session_request(self, mcp_servers: Vec<acp::McpServer>) -> acp::NewSessionRequest {
-        acp::NewSessionRequest::new(self.cwd)
-            .additional_directories(self.additional_directories)
-            .mcp_servers(mcp_servers)
-    }
-
-    fn into_load_session_request(
-        self,
-        session_id: acp::SessionId,
-        mcp_servers: Vec<acp::McpServer>,
-    ) -> acp::LoadSessionRequest {
-        acp::LoadSessionRequest::new(session_id, self.cwd)
-            .additional_directories(self.additional_directories)
-            .mcp_servers(mcp_servers)
-    }
-
-    fn into_resume_session_request(
-        self,
-        session_id: acp::SessionId,
-        mcp_servers: Vec<acp::McpServer>,
-    ) -> acp::ResumeSessionRequest {
-        acp::ResumeSessionRequest::new(session_id, self.cwd)
-            .additional_directories(self.additional_directories)
-            .mcp_servers(mcp_servers)
-    }
-}
-
-fn session_directories_from_work_dirs(
-    work_dirs: &PathList,
-    supports_additional_directories: bool,
-) -> Result<SessionDirectories> {
-    let mut ordered_paths = work_dirs.ordered_paths();
-    let cwd = ordered_paths
-        .next()
-        .cloned()
-        .ok_or_else(|| anyhow!("Working directory cannot be empty"))?;
-    let additional_directories = if supports_additional_directories {
-        ordered_paths.cloned().collect()
-    } else {
-        Vec::new()
-    };
-
-    Ok(SessionDirectories {
-        cwd,
-        additional_directories,
-    })
-}
-
-fn work_dirs_from_session_info(cwd: PathBuf, additional_directories: Vec<PathBuf>) -> PathList {
+) -> PathList {
     let mut seen_paths = collections::HashSet::default();
     let mut paths = Vec::with_capacity(1 + additional_directories.len());
 
@@ -1741,11 +1396,12 @@ impl AgentConnection for AcpConnection {
         };
         let name = self.id.0.clone();
         let mcp_servers = mcp_servers_for_project(&project, cx);
+        let system_prompt = self.system_prompt();
 
         cx.spawn(async move |cx| {
             let response = into_foreground_future(
                 self.connection
-                    .send_request(directories.into_new_session_request(mcp_servers)),
+                    .send_request(directories.into_new_session_request(mcp_servers, system_prompt)),
             )
             .await
             .map_err(map_acp_error)?;
@@ -1818,9 +1474,7 @@ impl AgentConnection for AcpConnection {
                     action_log,
                     response.session_id.clone(),
                     // ACP doesn't currently support per-session prompt capabilities or changing capabilities dynamically.
-                    watch::Receiver::constant(
-                        self.agent_capabilities.prompt_capabilities.clone(),
-                    ),
+                    watch::Receiver::constant(self.capabilities.prompt().clone()),
                     cx,
                 )
             });
@@ -1842,21 +1496,16 @@ impl AgentConnection for AcpConnection {
     }
 
     fn supports_load_session(&self) -> bool {
-        self.agent_capabilities.load_session
+        self.capabilities.supports_session(SessionFeature::Load)
     }
 
     fn supports_resume_session(&self) -> bool {
-        self.agent_capabilities
-            .session_capabilities
-            .resume
-            .is_some()
+        self.capabilities.supports_session(SessionFeature::Resume)
     }
 
     fn supports_session_additional_directories(&self) -> bool {
-        self.agent_capabilities
-            .session_capabilities
-            .additional_directories
-            .is_some()
+        self.capabilities
+            .supports_session(SessionFeature::AdditionalDirectories)
     }
 
     fn load_session(
@@ -1867,13 +1516,14 @@ impl AgentConnection for AcpConnection {
         title: Option<SharedString>,
         cx: &mut App,
     ) -> Task<Result<Entity<AcpThread>>> {
-        if !self.agent_capabilities.load_session {
+        if !self.supports_load_session() {
             return Task::ready(Err(anyhow!(LoadError::Other(
                 "Loading sessions is not supported by this agent.".into()
             ))));
         }
 
         let mcp_servers = mcp_servers_for_project(&project, cx);
+        let system_prompt = self.system_prompt();
         self.open_or_create_session(
             session_id,
             project,
@@ -1882,7 +1532,11 @@ impl AgentConnection for AcpConnection {
             move |connection, session_id, directories| {
                 Box::pin(async move {
                     let response = into_foreground_future(connection.send_request(
-                        directories.into_load_session_request(session_id.clone(), mcp_servers),
+                        directories.into_load_session_request(
+                            session_id.clone(),
+                            mcp_servers,
+                            system_prompt,
+                        ),
                     ))
                     .await
                     .map_err(map_acp_error)?;
@@ -1904,18 +1558,14 @@ impl AgentConnection for AcpConnection {
         title: Option<SharedString>,
         cx: &mut App,
     ) -> Task<Result<Entity<AcpThread>>> {
-        if self
-            .agent_capabilities
-            .session_capabilities
-            .resume
-            .is_none()
-        {
+        if !self.supports_resume_session() {
             return Task::ready(Err(anyhow!(LoadError::Other(
                 "Resuming sessions is not supported by this agent.".into()
             ))));
         }
 
         let mcp_servers = mcp_servers_for_project(&project, cx);
+        let system_prompt = self.system_prompt();
         self.open_or_create_session(
             session_id,
             project,
@@ -1924,7 +1574,11 @@ impl AgentConnection for AcpConnection {
             move |connection, session_id, directories| {
                 Box::pin(async move {
                     let response = into_foreground_future(connection.send_request(
-                        directories.into_resume_session_request(session_id.clone(), mcp_servers),
+                        directories.into_resume_session_request(
+                            session_id.clone(),
+                            mcp_servers,
+                            system_prompt,
+                        ),
                     ))
                     .await
                     .map_err(map_acp_error)?;
@@ -1939,7 +1593,7 @@ impl AgentConnection for AcpConnection {
     }
 
     fn supports_close_session(&self) -> bool {
-        self.agent_capabilities.session_capabilities.close.is_some()
+        self.capabilities.supports_session(SessionFeature::Close)
     }
 
     fn close_session(
@@ -2080,7 +1734,7 @@ impl AgentConnection for AcpConnection {
     }
 
     fn supports_logout(&self) -> bool {
-        self.agent_capabilities.auth.logout.is_some()
+        self.capabilities.auth().logout.is_some()
     }
 
     fn logout(&self, cx: &mut App) -> Task<Result<()>> {
@@ -2224,12 +1878,16 @@ impl AgentConnection for AcpConnection {
         self.session_list.clone().map(|s| s as _)
     }
 
+    fn providers(&self) -> Option<ProviderHandle> {
+        self.providers.clone().map(|providers| providers as _)
+    }
+
     fn into_any(self: Rc<Self>) -> Rc<dyn Any> {
         self
     }
 }
 
-fn map_acp_error(err: AcpError) -> anyhow::Error {
+pub(super) fn map_acp_error(err: AcpError) -> anyhow::Error {
     if err.code == acp::ErrorCode::AuthRequired {
         let mut error = AuthRequired::new();
 
@@ -2542,6 +2200,10 @@ pub mod test_support {
             self.inner.session_list(cx)
         }
 
+        fn providers(&self) -> Option<ProviderHandle> {
+            self.inner.providers()
+        }
+
         fn into_any(self: Rc<Self>) -> Rc<dyn Any> {
             self
         }
@@ -2742,1249 +2404,8 @@ pub mod test_support {
 }
 
 #[cfg(test)]
-mod tests {
-    use std::sync::atomic::{AtomicUsize, Ordering};
-
-    use feature_flags::FeatureFlag as _;
-    use gpui::UpdateGlobal;
-
-    use super::*;
-    use crate::CURSOR_ID;
-    use crate::agent_profile::PARAMETERIZED_MODEL_PICKER_META_KEY;
-
-    #[test]
-    fn cursor_client_capabilities_include_parameterized_model_picker_meta() {
-        let capabilities = client_capabilities_for_agent(&AgentId::new(CURSOR_ID));
-        let meta = capabilities
-            .meta
-            .expect("expected client capabilities meta");
-
-        assert_eq!(
-            meta.get(PARAMETERIZED_MODEL_PICKER_META_KEY),
-            Some(&serde_json::json!(true))
-        );
-        assert_eq!(meta.get("terminal_output"), Some(&serde_json::json!(true)));
-        assert_eq!(meta.get("terminal-auth"), Some(&serde_json::json!(true)));
-    }
-
-    #[test]
-    fn non_cursor_client_capabilities_do_not_include_parameterized_model_picker_meta() {
-        let capabilities = client_capabilities_for_agent(&AgentId::new("codex-acp"));
-        let meta = capabilities
-            .meta
-            .expect("expected client capabilities meta");
-
-        assert!(!meta.contains_key(PARAMETERIZED_MODEL_PICKER_META_KEY));
-    }
-
-    #[test]
-    fn terminal_auth_task_builds_spawn_from_prebuilt_command() {
-        let command = AgentServerCommand {
-            path: "/path/to/agent".into(),
-            args: vec!["--acp".into(), "--verbose".into(), "/auth".into()],
-            env: Some(HashMap::from_iter([
-                ("BASE".into(), "1".into()),
-                ("SHARED".into(), "override".into()),
-                ("EXTRA".into(), "2".into()),
-            ])),
-        };
-        let method = acp::AuthMethodTerminal::new("login", "Login");
-
-        let task = terminal_auth_task(&command, &AgentId::new("test-agent"), &method);
-
-        assert_eq!(task.command.as_deref(), Some("/path/to/agent"));
-        assert_eq!(task.args, vec!["--acp", "--verbose", "/auth"]);
-        assert_eq!(
-            task.env,
-            HashMap::from_iter([
-                ("BASE".into(), "1".into()),
-                ("SHARED".into(), "override".into()),
-                ("EXTRA".into(), "2".into()),
-            ])
-        );
-        assert_eq!(task.label, "Login");
-        assert_eq!(task.command_label, "Login");
-    }
-
-    #[test]
-    fn legacy_terminal_auth_task_parses_meta_and_retries_session() {
-        let method_id = acp::AuthMethodId::new("legacy-login");
-        let method = acp::AuthMethod::Agent(
-            acp::AuthMethodAgent::new(method_id.clone(), "Login").meta(acp::Meta::from_iter([(
-                "terminal-auth".to_string(),
-                serde_json::json!({
-                    "label": "legacy /auth",
-                    "command": "legacy-agent",
-                    "args": ["auth", "--interactive"],
-                    "env": {
-                        "AUTH_MODE": "interactive",
-                    },
-                }),
-            )])),
-        );
-
-        let task = meta_terminal_auth_task(&AgentId::new("test-agent"), &method_id, &method)
-            .expect("expected legacy terminal auth task");
-
-        assert_eq!(task.id.0, "external-agent-test-agent-legacy-login-login");
-        assert_eq!(task.command.as_deref(), Some("legacy-agent"));
-        assert_eq!(task.args, vec!["auth", "--interactive"]);
-        assert_eq!(
-            task.env,
-            HashMap::from_iter([("AUTH_MODE".into(), "interactive".into())])
-        );
-        assert_eq!(task.label, "legacy /auth");
-    }
-
-    #[test]
-    fn legacy_terminal_auth_task_returns_none_for_invalid_meta() {
-        let method_id = acp::AuthMethodId::new("legacy-login");
-        let method = acp::AuthMethod::Agent(
-            acp::AuthMethodAgent::new(method_id.clone(), "Login").meta(acp::Meta::from_iter([(
-                "terminal-auth".to_string(),
-                serde_json::json!({
-                    "label": "legacy /auth",
-                }),
-            )])),
-        );
-
-        assert!(
-            meta_terminal_auth_task(&AgentId::new("test-agent"), &method_id, &method).is_none()
-        );
-    }
-
-    #[test]
-    fn first_class_terminal_auth_takes_precedence_over_legacy_meta() {
-        let method_id = acp::AuthMethodId::new("login");
-        let method = acp::AuthMethod::Terminal(
-            acp::AuthMethodTerminal::new(method_id, "Login")
-                .args(vec!["/auth".into()])
-                .env(std::collections::HashMap::from_iter([(
-                    "AUTH_MODE".into(),
-                    "first-class".into(),
-                )]))
-                .meta(acp::Meta::from_iter([(
-                    "terminal-auth".to_string(),
-                    serde_json::json!({
-                        "label": "legacy /auth",
-                        "command": "legacy-agent",
-                        "args": ["legacy-auth"],
-                        "env": {
-                            "AUTH_MODE": "legacy",
-                        },
-                    }),
-                )])),
-        );
-
-        let command = AgentServerCommand {
-            path: "/path/to/agent".into(),
-            args: vec!["--acp".into(), "/auth".into()],
-            env: Some(HashMap::from_iter([
-                ("BASE".into(), "1".into()),
-                ("AUTH_MODE".into(), "first-class".into()),
-            ])),
-        };
-
-        let task = match &method {
-            acp::AuthMethod::Terminal(terminal) => {
-                terminal_auth_task(&command, &AgentId::new("test-agent"), terminal)
-            }
-            _ => unreachable!(),
-        };
-
-        assert_eq!(task.command.as_deref(), Some("/path/to/agent"));
-        assert_eq!(task.args, vec!["--acp", "/auth"]);
-        assert_eq!(
-            task.env,
-            HashMap::from_iter([
-                ("BASE".into(), "1".into()),
-                ("AUTH_MODE".into(), "first-class".into()),
-            ])
-        );
-        assert_eq!(task.label, "Login");
-    }
-
-    #[test]
-    fn trailing_stderr_only_uses_final_stderr_block() {
-        let debug_log = AcpDebugLog::default();
-        debug_log.record_line(AcpDebugMessageDirection::Stderr, "stale stderr");
-        debug_log.record_line(
-            AcpDebugMessageDirection::Incoming,
-            r#"{"method":"initialized"}"#,
-        );
-
-        assert_eq!(debug_log.trailing_stderr(), None);
-
-        debug_log.record_line(AcpDebugMessageDirection::Stderr, "recent stderr");
-        assert_eq!(
-            debug_log.trailing_stderr().as_deref(),
-            Some("recent stderr")
-        );
-    }
-
-    #[test]
-    fn auth_status_debug_messages_preserve_the_wire_payload() {
-        use AcpDebugMessageDirection::{Incoming, Outgoing};
-        use serde_json::json;
-
-        let snapshot = json!({
-            "state": "authenticated",
-            "accounts": [{"label": "Work", "email": "user@example.test", "active": true}],
-            "_meta": {"source": "test"}
-        });
-        let legacy = json!({"authStatus": {"kind": "account", "label": "Work"}});
-        let log = AcpDebugLog::default();
-        let (_, live) = log.subscribe();
-        log.record_line(
-            Outgoing,
-            r#"{"jsonrpc":"2.0","id":1,"method":"auth/status","params":{}}"#,
-        );
-        for message in [
-            json!({"jsonrpc":"2.0", "id":1, "result":snapshot}),
-            json!({"jsonrpc":"2.0", "method":"auth/status_update", "params":snapshot}),
-            json!({"jsonrpc":"2.0", "method":"_auth/status_update", "params":legacy}),
-        ] {
-            log.record_line(Incoming, &message.to_string());
-        }
-        for messages in [
-            log.subscribe().0,
-            std::iter::from_fn(|| live.try_recv().ok()).collect(),
-        ] {
-            let payloads = messages
-                .iter()
-                .filter_map(|entry| match &entry.message {
-                    AcpDebugMessageContent::Response {
-                        result: Ok(value), ..
-                    } => value.as_ref(),
-                    AcpDebugMessageContent::Notification { params, .. } => params.as_ref(),
-                    _ => None,
-                })
-                .collect::<Vec<_>>();
-            assert_eq!(payloads, [&snapshot, &snapshot, &legacy]);
-        }
-    }
-
-    #[test]
-    fn session_directories_use_ordered_paths_when_supported() {
-        let work_dirs = PathList::new(&[
-            std::path::PathBuf::from("/workspace-b"),
-            std::path::PathBuf::from("/workspace-a"),
-            std::path::PathBuf::from("/workspace-c"),
-        ]);
-
-        let directories =
-            session_directories_from_work_dirs(&work_dirs, true).expect("work dirs should convert");
-
-        assert_eq!(
-            directories,
-            SessionDirectories {
-                cwd: std::path::PathBuf::from("/workspace-b"),
-                additional_directories: vec![
-                    std::path::PathBuf::from("/workspace-a"),
-                    std::path::PathBuf::from("/workspace-c")
-                ],
-            }
-        );
-
-        let session_id = acp::SessionId::new("session-1");
-        let new_session_request = directories.clone().into_new_session_request(Vec::new());
-        let load_session_request = directories
-            .clone()
-            .into_load_session_request(session_id.clone(), Vec::new());
-        let resume_session_request =
-            directories.into_resume_session_request(session_id, Vec::new());
-
-        assert_eq!(
-            new_session_request.cwd,
-            std::path::PathBuf::from("/workspace-b")
-        );
-        assert_eq!(
-            new_session_request.additional_directories,
-            vec![
-                std::path::PathBuf::from("/workspace-a"),
-                std::path::PathBuf::from("/workspace-c")
-            ]
-        );
-        assert_eq!(
-            load_session_request.additional_directories,
-            new_session_request.additional_directories
-        );
-        assert_eq!(
-            resume_session_request.additional_directories,
-            new_session_request.additional_directories
-        );
-    }
-
-    #[test]
-    fn session_directories_drop_additional_paths_when_unsupported() {
-        let work_dirs = PathList::new(&[
-            std::path::PathBuf::from("/workspace-b"),
-            std::path::PathBuf::from("/workspace-a"),
-        ]);
-
-        let directories = session_directories_from_work_dirs(&work_dirs, false)
-            .expect("work dirs should convert");
-
-        assert_eq!(
-            directories,
-            SessionDirectories {
-                cwd: std::path::PathBuf::from("/workspace-b"),
-                additional_directories: Vec::new(),
-            }
-        );
-    }
-
-    #[test]
-    fn session_info_work_dirs_preserve_cwd_then_additional_directories() {
-        let work_dirs = work_dirs_from_session_info(
-            std::path::PathBuf::from("/workspace-b"),
-            vec![
-                std::path::PathBuf::from("/workspace-a"),
-                std::path::PathBuf::from("/workspace-c"),
-            ],
-        );
-
-        assert_eq!(
-            work_dirs.ordered_paths().cloned().collect::<Vec<_>>(),
-            vec![
-                std::path::PathBuf::from("/workspace-b"),
-                std::path::PathBuf::from("/workspace-a"),
-                std::path::PathBuf::from("/workspace-c"),
-            ]
-        );
-    }
-
-    #[test]
-    fn session_info_work_dirs_deduplicate_cwd_and_additional_directories() {
-        let work_dirs = work_dirs_from_session_info(
-            std::path::PathBuf::from("/workspace-b"),
-            vec![
-                std::path::PathBuf::from("/workspace-a"),
-                std::path::PathBuf::from("/workspace-b"),
-                std::path::PathBuf::from("/workspace-a"),
-                std::path::PathBuf::from("/workspace-c"),
-            ],
-        );
-
-        assert_eq!(
-            work_dirs.ordered_paths().cloned().collect::<Vec<_>>(),
-            vec![
-                std::path::PathBuf::from("/workspace-b"),
-                std::path::PathBuf::from("/workspace-a"),
-                std::path::PathBuf::from("/workspace-c"),
-            ]
-        );
-    }
-
-    #[gpui::test]
-    async fn session_list_includes_additional_directories_in_work_dirs(
-        cx: &mut gpui::TestAppContext,
-    ) {
-        let connection = connect_session_list_test_agent(
-            vec![
-                acp::SessionInfo::new("session-1", "/workspace-b").additional_directories(vec![
-                    std::path::PathBuf::from("/workspace-a"),
-                    std::path::PathBuf::from("/workspace-b"),
-                    std::path::PathBuf::from("/workspace-a"),
-                    std::path::PathBuf::from("/workspace-c"),
-                ]),
-            ],
-            cx,
-        )
-        .await;
-        let session_list = AcpSessionList::new(connection, false, false);
-
-        let response = cx
-            .update(|cx| session_list.list_sessions(AgentSessionListRequest::default(), cx))
-            .await
-            .expect("session list should load");
-        let session = response
-            .sessions
-            .first()
-            .expect("session list should include the returned session");
-        let work_dirs = session
-            .work_dirs
-            .as_ref()
-            .expect("session should include work dirs");
-
-        assert_eq!(
-            work_dirs.ordered_paths().cloned().collect::<Vec<_>>(),
-            vec![
-                std::path::PathBuf::from("/workspace-b"),
-                std::path::PathBuf::from("/workspace-a"),
-                std::path::PathBuf::from("/workspace-c"),
-            ]
-        );
-    }
-
-    fn set_acp_beta_override(cx: &mut App, value: &str) {
-        let store = settings::SettingsStore::test(cx);
-        cx.set_global(store);
-        settings::SettingsStore::update_global(cx, |store, _| {
-            store.register_setting::<feature_flags::FeatureFlagsSettings>();
-        });
-        feature_flags::FeatureFlagStore::init(cx);
-
-        let value = value.to_string();
-        settings::SettingsStore::update_global(cx, |store, cx| {
-            store.update_user_settings(cx, |content| {
-                content
-                    .feature_flags
-                    .get_or_insert_default()
-                    .insert(AcpBetaFeatureFlag::NAME.to_string(), value);
-            });
-        });
-    }
-
-    async fn connect_session_list_test_agent(
-        sessions: Vec<acp::SessionInfo>,
-        cx: &mut gpui::TestAppContext,
-    ) -> ConnectionTo<Agent> {
-        let (client_transport, agent_transport) = agent_client_protocol::Channel::duplex();
-        let sessions = Arc::new(sessions);
-
-        cx.background_spawn(
-            Agent
-                .v1()
-                .name("list-test-agent")
-                .on_receive_request(
-                    {
-                        let sessions = sessions.clone();
-                        async move |_request: acp::ListSessionsRequest, responder, _cx| {
-                            responder.respond(acp::ListSessionsResponse::new((*sessions).clone()))
-                        }
-                    },
-                    agent_client_protocol::on_receive_request!(),
-                )
-                .connect_to(agent_transport),
-        )
-        .detach();
-
-        let (connection_tx, connection_rx) = futures::channel::oneshot::channel();
-        cx.background_spawn(Client.v1().name("list-test-client").connect_with(
-            client_transport,
-            move |connection: ConnectionTo<Agent>| async move {
-                connection_tx.send(connection).ok();
-                futures::future::pending::<Result<(), AcpError>>().await
-            },
-        ))
-        .detach();
-
-        connection_rx
-            .await
-            .expect("failed to receive ACP connection")
-    }
-
-    #[gpui::test]
-    async fn additional_directories_support_respects_agent_capability(
-        cx: &mut gpui::TestAppContext,
-    ) {
-        cx.update(|cx| {
-            let store = settings::SettingsStore::test(cx);
-            cx.set_global(store);
-        });
-
-        let fs = fs::FakeFs::new(cx.executor());
-        fs.insert_tree("/", serde_json::json!({ "a": {}, "b": {} }))
-            .await;
-        let project = project::Project::test(fs, [std::path::Path::new("/a")], cx).await;
-        let mut harness = test_support::connect_fake_acp_connection(project, cx).await;
-
-        let work_dirs = PathList::new(&[
-            std::path::PathBuf::from("/workspace-b"),
-            std::path::PathBuf::from("/workspace-a"),
-        ]);
-
-        let missing_capability = harness
-            .connection
-            .session_directories_from_work_dirs(&work_dirs)
-            .expect("work dirs should convert");
-        assert!(missing_capability.additional_directories.is_empty());
-
-        Rc::get_mut(&mut harness.connection)
-            .expect("test harness should own the only ACP connection handle")
-            .agent_capabilities
-            .session_capabilities
-            .additional_directories = Some(acp::SessionAdditionalDirectoriesCapabilities::new());
-
-        let supported = harness
-            .connection
-            .session_directories_from_work_dirs(&work_dirs)
-            .expect("work dirs should convert");
-        assert_eq!(
-            supported,
-            SessionDirectories {
-                cwd: std::path::PathBuf::from("/workspace-b"),
-                additional_directories: vec![std::path::PathBuf::from("/workspace-a")],
-            }
-        );
-    }
-    #[gpui::test]
-    async fn session_delete_support_requires_agent_capability(cx: &mut gpui::TestAppContext) {
-        let deleted_sessions = Arc::new(std::sync::Mutex::new(Vec::new()));
-        let connection = connect_session_delete_test_agent(deleted_sessions, cx).await;
-        let session_list = AcpSessionList::new(connection.clone(), true, false);
-        let missing_capability = AcpSessionList::new(connection, false, false);
-
-        assert!(cx.update(|_| session_list.supports_delete()));
-        assert!(!cx.update(|_| missing_capability.supports_delete()));
-    }
-
-    async fn connect_session_delete_test_agent(
-        deleted_sessions: Arc<std::sync::Mutex<Vec<acp::SessionId>>>,
-        cx: &mut gpui::TestAppContext,
-    ) -> ConnectionTo<Agent> {
-        let (client_transport, agent_transport) = agent_client_protocol::Channel::duplex();
-
-        cx.background_spawn(
-            Agent
-                .v1()
-                .name("delete-test-agent")
-                .on_receive_request(
-                    {
-                        let deleted_sessions = deleted_sessions.clone();
-                        async move |request: acp::DeleteSessionRequest, responder, _cx| {
-                            deleted_sessions
-                                .lock()
-                                .expect("deleted sessions lock should not be poisoned")
-                                .push(request.session_id);
-                            responder.respond(acp::DeleteSessionResponse::default())
-                        }
-                    },
-                    agent_client_protocol::on_receive_request!(),
-                )
-                .connect_to(agent_transport),
-        )
-        .detach();
-
-        let (connection_tx, connection_rx) = futures::channel::oneshot::channel();
-        cx.background_spawn(Client.v1().name("delete-test-client").connect_with(
-            client_transport,
-            move |connection: ConnectionTo<Agent>| async move {
-                connection_tx.send(connection).ok();
-                futures::future::pending::<Result<(), AcpError>>().await
-            },
-        ))
-        .detach();
-
-        connection_rx
-            .await
-            .expect("failed to receive ACP connection")
-    }
-
-    #[gpui::test]
-    async fn session_list_delete_sends_session_delete_when_supported(
-        cx: &mut gpui::TestAppContext,
-    ) {
-        let deleted_sessions = Arc::new(std::sync::Mutex::new(Vec::new()));
-        let connection = connect_session_delete_test_agent(deleted_sessions.clone(), cx).await;
-        let session_list = AcpSessionList::new(connection, true, false);
-        let session_id = acp::SessionId::new("session-to-delete");
-
-        cx.update(|cx| session_list.delete_session(&session_id, cx))
-            .await
-            .expect("delete_session failed");
-
-        assert_eq!(
-            *deleted_sessions
-                .lock()
-                .expect("deleted sessions lock should not be poisoned"),
-            vec![session_id]
-        );
-    }
-
-    #[gpui::test]
-    async fn session_list_delete_does_not_send_when_unsupported(cx: &mut gpui::TestAppContext) {
-        let deleted_sessions = Arc::new(std::sync::Mutex::new(Vec::new()));
-        let connection = connect_session_delete_test_agent(deleted_sessions.clone(), cx).await;
-        let session_list = AcpSessionList::new(connection, false, false);
-        let session_id = acp::SessionId::new("session-to-delete");
-
-        let error = cx
-            .update(|cx| session_list.delete_session(&session_id, cx))
-            .await
-            .expect_err("delete_session should fail when unsupported");
-
-        assert!(
-            error.to_string().contains("delete_session not supported"),
-            "unexpected error: {error}"
-        );
-        assert!(
-            deleted_sessions
-                .lock()
-                .expect("deleted sessions lock should not be poisoned")
-                .is_empty()
-        );
-    }
-
-    #[gpui::test]
-    async fn logout_support_requires_agent_capability(cx: &mut gpui::TestAppContext) {
-        cx.update(|cx| set_acp_beta_override(cx, "off"));
-        assert!(!cx.update(|cx| cx.has_flag::<AcpBetaFeatureFlag>()));
-
-        let fs = fs::FakeFs::new(cx.executor());
-        fs.insert_tree("/", serde_json::json!({ "a": {} })).await;
-        let project = project::Project::test(fs, [std::path::Path::new("/a")], cx).await;
-        let mut harness = test_support::connect_fake_acp_connection(project, cx).await;
-
-        assert!(!harness.connection.supports_logout());
-        let unsupported_logout = cx.update(|cx| harness.connection.logout(cx));
-        let error = unsupported_logout
-            .await
-            .expect_err("logout should be rejected when the agent does not advertise support");
-        assert_eq!(error.to_string(), "Logout is not supported by this agent.");
-        assert_eq!(harness.logout_count.load(Ordering::SeqCst), 0);
-
-        Rc::get_mut(&mut harness.connection)
-            .expect("test harness should own the only ACP connection handle")
-            .agent_capabilities
-            .auth = acp::AgentAuthCapabilities::new().logout(acp::LogoutCapabilities::new());
-
-        assert!(harness.connection.supports_logout());
-        cx.update(|cx| harness.connection.logout(cx))
-            .await
-            .expect("logout should be sent when the agent advertises support");
-        assert_eq!(harness.logout_count.load(Ordering::SeqCst), 1);
-    }
-    #[cfg(not(windows))]
-    #[gpui::test]
-    async fn startup_returns_error_when_agent_exits_before_initialization(
-        cx: &mut gpui::TestAppContext,
-    ) {
-        cx.update(|cx| {
-            let store = settings::SettingsStore::test(cx);
-            cx.set_global(store);
-        });
-        cx.executor().allow_parking();
-
-        let temp_dir = tempfile::tempdir().unwrap();
-        let project = project::Project::example([temp_dir.path()], &mut cx.to_async()).await;
-        let agent_server_store =
-            project.read_with(cx, |project, _| project.agent_server_store().downgrade());
-        let command = AgentServerCommand {
-            path: "/bin/sh".into(),
-            args: vec![
-                "-c".into(),
-                r#"printf '%s\n' 'npm error code ETARGET' 'npm error notarget No matching version found for @agentclientprotocol/claude-agent-acp@0.32.0 with a date before 4/28/2026, 12:11:38 PM.' >&2; exit 1"#.into(),
-            ],
-            env: None,
-        };
-
-        let mut async_cx = cx.to_async();
-        let startup = AcpConnection::stdio(
-            AgentId::new("test-agent"),
-            project,
-            command,
-            agent_server_store,
-            None,
-            HashMap::default(),
-            &mut async_cx,
-        )
-        .fuse();
-        let timeout = cx
-            .background_executor
-            .timer(std::time::Duration::from_secs(5))
-            .fuse();
-        futures::pin_mut!(startup, timeout);
-
-        let result = futures::select! {
-            result = startup => result,
-            _ = timeout => panic!("timed out waiting for failed ACP startup"),
-        };
-
-        let Err(error) = result else {
-            panic!("expected ACP startup to fail");
-        };
-        let load_error = error
-            .downcast::<LoadError>()
-            .expect("startup failure should preserve the typed load error");
-        match load_error {
-            LoadError::Exited { status, stderr } => {
-                assert!(!status.success(), "expected non-zero exit status");
-                assert_eq!(
-                    stderr.as_deref(),
-                    Some(
-                        "npm error code ETARGET\nnpm error notarget No matching version found for @agentclientprotocol/claude-agent-acp@0.32.0 with a date before 4/28/2026, 12:11:38 PM."
-                    ),
-                    "startup failure should retain the agent's final stderr"
-                );
-            }
-            error => panic!("expected exited load error, got: {error:?}"),
-        }
-    }
-
-    async fn connect_fake_agent(
-        cx: &mut gpui::TestAppContext,
-    ) -> (
-        Rc<AcpConnection>,
-        Entity<project::Project>,
-        Arc<AtomicUsize>,
-        Arc<AtomicUsize>,
-        Arc<std::sync::Mutex<Vec<acp::SessionUpdate>>>,
-        Arc<std::sync::Mutex<Option<async_channel::Receiver<()>>>>,
-        Task<anyhow::Result<()>>,
-    ) {
-        cx.update(|cx| {
-            let store = settings::SettingsStore::test(cx);
-            cx.set_global(store);
-        });
-
-        let fs = fs::FakeFs::new(cx.executor());
-        fs.insert_tree("/", serde_json::json!({ "a": {} })).await;
-        let project = project::Project::test(fs, [std::path::Path::new("/a")], cx).await;
-
-        let load_count = Arc::new(AtomicUsize::new(0));
-        let close_count = Arc::new(AtomicUsize::new(0));
-        let load_session_updates: Arc<std::sync::Mutex<Vec<acp::SessionUpdate>>> =
-            Arc::new(std::sync::Mutex::new(Vec::new()));
-        let load_session_gate: Arc<std::sync::Mutex<Option<async_channel::Receiver<()>>>> =
-            Arc::new(std::sync::Mutex::new(None));
-
-        let (client_transport, agent_transport) = agent_client_protocol::Channel::duplex();
-
-        let sessions: Rc<RefCell<HashMap<acp::SessionId, AcpSession>>> =
-            Rc::new(RefCell::new(HashMap::default()));
-        let pending_sessions: Rc<RefCell<HashMap<acp::SessionId, PendingAcpSession>>> =
-            Rc::new(RefCell::new(HashMap::default()));
-        let client_session_list: Rc<RefCell<Option<Rc<AcpSessionList>>>> =
-            Rc::new(RefCell::new(None));
-
-        // Build the fake agent side. It handles the requests issued by
-        // `AcpConnection` during the test and tracks load/close counts.
-        let agent_future = Agent
-            .v1()
-            .name("fake-agent")
-            .on_receive_request(
-                async move |req: acp::InitializeRequest, responder, _cx| {
-                    responder.respond(
-                        acp::InitializeResponse::new(req.protocol_version).agent_capabilities(
-                            acp::AgentCapabilities::default()
-                                .load_session(true)
-                                .session_capabilities(
-                                    acp::SessionCapabilities::default()
-                                        .close(acp::SessionCloseCapabilities::new()),
-                                ),
-                        ),
-                    )
-                },
-                agent_client_protocol::on_receive_request!(),
-            )
-            .on_receive_request(
-                async move |_req: acp::AuthenticateRequest, responder, _cx| {
-                    responder.respond(Default::default())
-                },
-                agent_client_protocol::on_receive_request!(),
-            )
-            .on_receive_request(
-                async move |_req: acp::NewSessionRequest, responder, _cx| {
-                    responder.respond(acp::NewSessionResponse::new(acp::SessionId::new("unused")))
-                },
-                agent_client_protocol::on_receive_request!(),
-            )
-            .on_receive_request(
-                async move |_req: acp::PromptRequest, responder, _cx| {
-                    responder.respond(acp::PromptResponse::new(acp::StopReason::EndTurn))
-                },
-                agent_client_protocol::on_receive_request!(),
-            )
-            .on_receive_request(
-                {
-                    let load_count = load_count.clone();
-                    let load_session_updates = load_session_updates.clone();
-                    let load_session_gate = load_session_gate.clone();
-                    async move |req: acp::LoadSessionRequest, responder, cx| {
-                        load_count.fetch_add(1, Ordering::SeqCst);
-
-                        // Simulate spec-compliant history replay: send
-                        // notifications to the client before responding to the
-                        // load request.
-                        let updates = std::mem::take(
-                            &mut *load_session_updates
-                                .lock()
-                                .expect("load_session_updates mutex poisoned"),
-                        );
-                        for update in updates {
-                            cx.send_notification(acp::SessionNotification::new(
-                                req.session_id.clone(),
-                                update,
-                            ))?;
-                        }
-
-                        // If a gate was installed, park on it before responding
-                        // so tests can interleave other work (e.g.
-                        // `close_session`) with an in-flight load.
-                        let gate = load_session_gate
-                            .lock()
-                            .expect("load_session_gate mutex poisoned")
-                            .take();
-                        if let Some(gate) = gate {
-                            gate.recv().await.ok();
-                        }
-
-                        responder.respond(acp::LoadSessionResponse::new())
-                    }
-                },
-                agent_client_protocol::on_receive_request!(),
-            )
-            .on_receive_request(
-                {
-                    let close_count = close_count.clone();
-                    async move |_req: acp::CloseSessionRequest, responder, _cx| {
-                        close_count.fetch_add(1, Ordering::SeqCst);
-                        responder.respond(acp::CloseSessionResponse::new())
-                    }
-                },
-                agent_client_protocol::on_receive_request!(),
-            )
-            .on_receive_notification(
-                async move |_notif: acp::CancelNotification, _cx| Ok(()),
-                agent_client_protocol::on_receive_notification!(),
-            )
-            .connect_to(agent_transport);
-
-        let agent_io_task = cx.background_spawn(agent_future);
-
-        // Wire the production handler set into the fake client so inbound
-        // requests/notifications from the fake agent reach the same
-        // dispatcher that the real `stdio` path uses.
-        let (dispatch_tx, dispatch_rx) = mpsc::unbounded::<ForegroundWork>();
-
-        let (connection_tx, connection_rx) = futures::channel::oneshot::channel();
-        let client_future = connect_client_future(
-            "zzz-test",
-            client_transport,
-            dispatch_tx.clone(),
-            connection_tx,
-        );
-        let client_io_task = cx.background_executor.spawn_dedicated(async move {
-            client_future.await.ok();
-        });
-
-        let client_conn: ConnectionTo<Agent> = connection_rx
-            .await
-            .expect("failed to receive ACP connection handle");
-
-        let response = into_foreground_future(
-            client_conn.send_request(acp::InitializeRequest::new(ProtocolVersion::V1)),
-        )
-        .await
-        .expect("failed to initialize ACP connection");
-
-        let agent_capabilities = response.agent_capabilities;
-
-        let request_elicitations = cx.new(|_| ElicitationStore::default());
-        let dispatch_context = ClientContext {
-            auth_status: Default::default(),
-            sessions: sessions.clone(),
-            pending_sessions: pending_sessions.clone(),
-            session_list: client_session_list.clone(),
-            request_elicitations: request_elicitations.clone(),
-        };
-        // `TestAppContext::spawn` hands out an `AsyncApp` by value, whereas the
-        // production path uses `Context::spawn` which hands out `&mut AsyncApp`.
-        // Bind the value-form to a local and take `&mut` of it to reuse the
-        // same dispatch loop shape.
-        let dispatch_task = cx.spawn({
-            let mut dispatch_rx = dispatch_rx;
-            move |cx| async move {
-                let mut cx = cx;
-                while let Some(work) = dispatch_rx.next().await {
-                    work.run(&mut cx, &dispatch_context);
-                }
-            }
-        });
-
-        let agent_server_store =
-            project.read_with(cx, |project, _| project.agent_server_store().downgrade());
-
-        let connection = cx.update(|cx| {
-            AcpConnection::new_for_test(
-                client_conn,
-                sessions,
-                pending_sessions,
-                agent_capabilities,
-                request_elicitations,
-                agent_server_store,
-                client_io_task,
-                dispatch_task,
-                cx,
-            )
-        });
-
-        let keep_agent_alive = cx.background_spawn(async move {
-            agent_io_task.await.ok();
-            anyhow::Ok(())
-        });
-
-        (
-            Rc::new(connection),
-            project,
-            load_count,
-            close_count,
-            load_session_updates,
-            load_session_gate,
-            keep_agent_alive,
-        )
-    }
-
-    #[gpui::test]
-    async fn test_loaded_sessions_keep_state_until_last_close(cx: &mut gpui::TestAppContext) {
-        let (
-            connection,
-            project,
-            load_count,
-            close_count,
-            _load_session_updates,
-            _load_session_gate,
-            _keep_agent_alive,
-        ) = connect_fake_agent(cx).await;
-
-        let session_id = acp::SessionId::new("session-1");
-        let work_dirs = util::path_list::PathList::new(&[std::path::Path::new("/a")]);
-
-        // Load the same session twice concurrently — the second call should join
-        // the pending task rather than issuing a second ACP load_session RPC.
-        let first_load = cx.update(|cx| {
-            connection.clone().load_session(
-                session_id.clone(),
-                project.clone(),
-                work_dirs.clone(),
-                None,
-                cx,
-            )
-        });
-        let second_load = cx.update(|cx| {
-            connection.clone().load_session(
-                session_id.clone(),
-                project.clone(),
-                work_dirs.clone(),
-                None,
-                cx,
-            )
-        });
-
-        let first_thread = first_load.await.expect("first load failed");
-        let second_thread = second_load.await.expect("second load failed");
-        cx.run_until_parked();
-
-        assert_eq!(
-            first_thread.entity_id(),
-            second_thread.entity_id(),
-            "concurrent loads for the same session should share one AcpThread"
-        );
-        assert_eq!(
-            load_count.load(Ordering::SeqCst),
-            1,
-            "underlying ACP load_session should be called exactly once for concurrent loads"
-        );
-
-        // The session has ref_count 2. The first close should not send the ACP
-        // close_session RPC — the session is still referenced.
-        cx.update(|cx| connection.clone().close_session(&session_id, cx))
-            .await
-            .expect("first close failed");
-
-        assert_eq!(
-            close_count.load(Ordering::SeqCst),
-            0,
-            "ACP close_session should not be sent while ref_count > 0"
-        );
-        assert!(
-            connection.sessions.borrow().contains_key(&session_id),
-            "session should still be tracked after first close"
-        );
-
-        // The second close drops ref_count to 0 — now the ACP RPC must be sent.
-        cx.update(|cx| connection.clone().close_session(&session_id, cx))
-            .await
-            .expect("second close failed");
-        cx.run_until_parked();
-
-        assert_eq!(
-            close_count.load(Ordering::SeqCst),
-            1,
-            "ACP close_session should be sent exactly once when ref_count reaches 0"
-        );
-        assert!(
-            !connection.sessions.borrow().contains_key(&session_id),
-            "session should be removed after final close"
-        );
-    }
-
-    // Regression test: per the ACP spec, an agent replays the entire conversation
-    // history as `session/update` notifications *before* responding to the
-    // `session/load` request. These notifications must be applied to the
-    // reconstructed thread, not dropped because the session hasn't been
-    // registered yet.
-    #[gpui::test]
-    async fn test_load_session_replays_notifications_sent_before_response(
-        cx: &mut gpui::TestAppContext,
-    ) {
-        let (
-            connection,
-            project,
-            _load_count,
-            _close_count,
-            load_session_updates,
-            _load_session_gate,
-            _keep_agent_alive,
-        ) = connect_fake_agent(cx).await;
-
-        // Queue up some history updates that the fake agent will stream to
-        // the client during the `load_session` call, before responding.
-        *load_session_updates
-            .lock()
-            .expect("load_session_updates mutex poisoned") = vec![
-            acp::SessionUpdate::UserMessageChunk(acp::ContentChunk::new(acp::ContentBlock::Text(
-                acp::TextContent::new(String::from("hello agent")),
-            ))),
-            acp::SessionUpdate::AgentMessageChunk(acp::ContentChunk::new(acp::ContentBlock::Text(
-                acp::TextContent::new(String::from("hi user")),
-            ))),
-        ];
-
-        let session_id = acp::SessionId::new("session-replay");
-        let work_dirs = util::path_list::PathList::new(&[std::path::Path::new("/a")]);
-
-        let thread = cx
-            .update(|cx| {
-                connection.clone().load_session(
-                    session_id.clone(),
-                    project.clone(),
-                    work_dirs,
-                    None,
-                    cx,
-                )
-            })
-            .await
-            .expect("load_session failed");
-        cx.run_until_parked();
-
-        let entries = thread.read_with(cx, |thread, _| {
-            thread
-                .entries()
-                .iter()
-                .map(|entry| match entry {
-                    acp_thread::AgentThreadEntry::UserMessage(_) => "user",
-                    acp_thread::AgentThreadEntry::AssistantMessage(_) => "assistant",
-                    acp_thread::AgentThreadEntry::ToolCall(_) => "tool_call",
-                    acp_thread::AgentThreadEntry::CompletedPlan(_) => "plan",
-                    acp_thread::AgentThreadEntry::Elicitation(_) => "elicitation",
-                })
-                .collect::<Vec<_>>()
-        });
-
-        assert_eq!(
-            entries,
-            vec!["user", "assistant"],
-            "replayed notifications should be applied to the thread"
-        );
-    }
-
-    // Regression test: if `close_session` is issued while a `load_session`
-    // RPC is still in flight, the close must take effect cleanly — the load
-    // must fail with a recognizable error (not return an orphaned thread),
-    // no entry must remain in `sessions` or `pending_sessions`, and the ACP
-    // `close_session` RPC must be dispatched.
-    #[gpui::test]
-    async fn test_close_session_during_in_flight_load(cx: &mut gpui::TestAppContext) {
-        let (
-            connection,
-            project,
-            load_count,
-            close_count,
-            _load_session_updates,
-            load_session_gate,
-            _keep_agent_alive,
-        ) = connect_fake_agent(cx).await;
-
-        // Install a gate so the fake agent's `load_session` handler parks
-        // before sending its response. We'll close the session while the
-        // load is parked.
-        let (gate_tx, gate_rx) = async_channel::bounded::<()>(1);
-        *load_session_gate
-            .lock()
-            .expect("load_session_gate mutex poisoned") = Some(gate_rx);
-
-        let session_id = acp::SessionId::new("session-close-during-load");
-        let work_dirs = util::path_list::PathList::new(&[std::path::Path::new("/a")]);
-
-        let load_task = cx.update(|cx| {
-            connection.clone().load_session(
-                session_id.clone(),
-                project.clone(),
-                work_dirs,
-                None,
-                cx,
-            )
-        });
-
-        // Let the load RPC reach the agent and park on the gate.
-        cx.run_until_parked();
-        assert_eq!(
-            load_count.load(Ordering::SeqCst),
-            1,
-            "load_session RPC should have been dispatched"
-        );
-        assert!(
-            connection
-                .pending_sessions
-                .borrow()
-                .contains_key(&session_id),
-            "pending_sessions entry should exist while load is in flight"
-        );
-        assert!(
-            connection.sessions.borrow().contains_key(&session_id),
-            "sessions entry should be pre-registered to receive replay notifications"
-        );
-
-        // Close the session while the load is still parked. This should take
-        // the pending path and dispatch the ACP close RPC.
-        let close_task = cx.update(|cx| connection.clone().close_session(&session_id, cx));
-
-        // Release the gate so the load RPC can finally respond.
-        gate_tx.send(()).await.expect("gate send failed");
-        drop(gate_tx);
-
-        let load_result = load_task.await;
-        close_task.await.expect("close failed");
-        cx.run_until_parked();
-
-        let err = load_result.expect_err("load should fail after close-during-load");
-        assert!(
-            err.to_string()
-                .contains("session was closed before load completed"),
-            "expected close-during-load error, got: {err}"
-        );
-
-        assert_eq!(
-            close_count.load(Ordering::SeqCst),
-            1,
-            "ACP close_session should be sent exactly once"
-        );
-        assert!(
-            !connection.sessions.borrow().contains_key(&session_id),
-            "sessions entry should be removed after close-during-load"
-        );
-        assert!(
-            !connection
-                .pending_sessions
-                .borrow()
-                .contains_key(&session_id),
-            "pending_sessions entry should be removed after close-during-load"
-        );
-    }
-
-    // Regression test: when two concurrent `load_session` calls share a pending
-    // task and one of them issues `close_session` before the load RPC
-    // resolves, the remaining load must still succeed and the session must
-    // stay live. If `close_session` incorrectly short-circuits via the
-    // `sessions` path (removing the entry while a load is still in flight),
-    // the pending task will fail and both concurrent loaders will lose
-    // their handle.
-    #[gpui::test]
-    async fn test_close_during_load_preserves_other_concurrent_loader(
-        cx: &mut gpui::TestAppContext,
-    ) {
-        let (
-            connection,
-            project,
-            load_count,
-            close_count,
-            _load_session_updates,
-            load_session_gate,
-            _keep_agent_alive,
-        ) = connect_fake_agent(cx).await;
-
-        let (gate_tx, gate_rx) = async_channel::bounded::<()>(1);
-        *load_session_gate
-            .lock()
-            .expect("load_session_gate mutex poisoned") = Some(gate_rx);
-
-        let session_id = acp::SessionId::new("session-concurrent-close");
-        let work_dirs = util::path_list::PathList::new(&[std::path::Path::new("/a")]);
-
-        // Kick off two concurrent loads; the second must join the first's pending
-        // task rather than issuing a second RPC.
-        let first_load = cx.update(|cx| {
-            connection.clone().load_session(
-                session_id.clone(),
-                project.clone(),
-                work_dirs.clone(),
-                None,
-                cx,
-            )
-        });
-        let second_load = cx.update(|cx| {
-            connection.clone().load_session(
-                session_id.clone(),
-                project.clone(),
-                work_dirs.clone(),
-                None,
-                cx,
-            )
-        });
-
-        cx.run_until_parked();
-        assert_eq!(
-            load_count.load(Ordering::SeqCst),
-            1,
-            "load_session RPC should only be dispatched once for concurrent loads"
-        );
-
-        // Close one of the two handles while the shared load is still parked.
-        // Because a second loader still holds a pending ref, this should be a
-        // no-op on the wire.
-        cx.update(|cx| connection.clone().close_session(&session_id, cx))
-            .await
-            .expect("close during load failed");
-        assert_eq!(
-            close_count.load(Ordering::SeqCst),
-            0,
-            "close_session RPC must not be dispatched while another load handle remains"
-        );
-
-        // Release the gate so the load RPC can finally respond.
-        gate_tx.send(()).await.expect("gate send failed");
-        drop(gate_tx);
-
-        let first_thread = first_load.await.expect("first load should still succeed");
-        let second_thread = second_load.await.expect("second load should still succeed");
-        cx.run_until_parked();
-
-        assert_eq!(
-            first_thread.entity_id(),
-            second_thread.entity_id(),
-            "concurrent loads should share one AcpThread"
-        );
-        assert!(
-            connection.sessions.borrow().contains_key(&session_id),
-            "session must remain tracked while a load handle is still outstanding"
-        );
-        assert!(
-            !connection
-                .pending_sessions
-                .borrow()
-                .contains_key(&session_id),
-            "pending_sessions entry should be cleared once the load resolves"
-        );
-
-        // Final close drops ref_count to 0 and dispatches the ACP close RPC.
-        cx.update(|cx| connection.clone().close_session(&session_id, cx))
-            .await
-            .expect("final close failed");
-        cx.run_until_parked();
-        assert_eq!(
-            close_count.load(Ordering::SeqCst),
-            1,
-            "close_session RPC should fire exactly once when the last handle is released"
-        );
-        assert!(
-            !connection.sessions.borrow().contains_key(&session_id),
-            "session should be removed after final close"
-        );
-    }
-}
+#[path = "acp_tests.rs"]
+mod tests;
 
 fn mcp_servers_for_project(project: &Entity<Project>, cx: &App) -> Vec<acp::McpServer> {
     let context_server_store = project.read(cx).context_server_store().read(cx);
