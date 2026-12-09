@@ -347,8 +347,8 @@ actions!(
         ContinueThread,
         /// Interrupts the current generation and sends the message immediately.
         SendImmediately,
-        /// Holds the message until the running turn ends.
-        QueueMessage,
+        /// Hands the message to the running turn instead of holding it until the turn ends.
+        SteerMessage,
         /// Sends the next queued message immediately.
         SendNextQueuedMessage,
         /// Removes the first message from the queue (the next one to be sent).

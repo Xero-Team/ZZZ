@@ -1,7 +1,7 @@
 use crate::SendImmediately;
 use crate::default_thread_title;
 use crate::{
-    ChatWithFollow, QueueMessage,
+    ChatWithFollow, SteerMessage,
     completion_provider::{
         AgentContextSelection, PromptCompletionProvider, PromptCompletionProviderDelegate,
         PromptContextAction, PromptContextType, SlashCommandCompletion,
@@ -170,7 +170,7 @@ pub enum InputAttempt {
 pub enum MessageEditorEvent {
     Send,
     SendImmediately,
-    Queue,
+    Steer,
     Cancel,
     Focus,
     LostFocus,
@@ -934,7 +934,7 @@ impl MessageEditor {
         cx.emit(MessageEditorEvent::SendImmediately)
     }
 
-    fn queue_message(&mut self, _: &QueueMessage, _: &mut Window, cx: &mut Context<Self>) {
+    fn steer_message(&mut self, _: &SteerMessage, _: &mut Window, cx: &mut Context<Self>) {
         if self.is_empty(cx) {
             return;
         }
@@ -943,7 +943,7 @@ impl MessageEditor {
             editor.clear_inlay_hints(cx);
         });
 
-        cx.emit(MessageEditorEvent::Queue)
+        cx.emit(MessageEditorEvent::Steer)
     }
 
     fn chat_with_follow(
@@ -1935,7 +1935,7 @@ impl Render for MessageEditor {
             .key_context("MessageEditor")
             .on_action(cx.listener(Self::chat))
             .on_action(cx.listener(Self::send_immediately))
-            .on_action(cx.listener(Self::queue_message))
+            .on_action(cx.listener(Self::steer_message))
             .on_action(cx.listener(Self::chat_with_follow))
             .on_action(cx.listener(Self::cancel))
             .capture_action(cx.listener(Self::copy))

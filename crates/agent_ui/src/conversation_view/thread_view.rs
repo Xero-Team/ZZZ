@@ -34,6 +34,8 @@ mod tool_call;
 mod audio;
 #[cfg(test)]
 mod numbered_code_block_tests;
+#[cfg(test)]
+mod queue_tests;
 
 /// The localized granularity choices, paired with their index in `choices`.
 fn permission_menu_options(
@@ -661,7 +663,7 @@ impl ThreadView {
         match event {
             MessageEditorEvent::Send => self.send(window, cx),
             MessageEditorEvent::SendImmediately => self.interrupt_and_send(window, cx),
-            MessageEditorEvent::Queue => self.queue_message(editor.clone(), window, cx),
+            MessageEditorEvent::Steer => self.steer_message(editor.clone(), window, cx),
             MessageEditorEvent::Cancel => {
                 if !self.close_thread_search(window, cx) {
                     self.cancel_generation(cx);
@@ -756,7 +758,7 @@ impl ThreadView {
                 }
             }
             ViewEvent::MessageEditorEvent(_editor, MessageEditorEvent::SendImmediately) => {}
-            ViewEvent::MessageEditorEvent(_editor, MessageEditorEvent::Queue) => {}
+            ViewEvent::MessageEditorEvent(_editor, MessageEditorEvent::Steer) => {}
             ViewEvent::MessageEditorEvent(editor, MessageEditorEvent::Send) => {
                 if !self.is_subagent() {
                     self.regenerate(event.entry_index, editor.clone(), window, cx);
@@ -907,11 +909,7 @@ impl ThreadView {
 
         if is_generating {
             cx.emit(AcpThreadViewEvent::Interacted);
-            if thread.read(cx).can_steer(cx) {
-                self.steer_message(message_editor, window, cx);
-            } else {
-                self.queue_message(message_editor, window, cx);
-            }
+            self.queue_message(message_editor, window, cx);
             return;
         }
 
