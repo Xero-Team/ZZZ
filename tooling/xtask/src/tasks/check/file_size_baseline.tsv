@@ -7,15 +7,15 @@
 #
 # Generated from the tree at the commit that added the gate; regenerate with
 # `cargo xtask check file-size` and the file list it prints.
-crates/acp_thread/src/acp_thread.rs	8364
-crates/acp_thread/src/connection.rs	1207
+crates/acp_thread/src/acp_thread.rs	4476
+crates/acp_thread/src/connection.rs	1049
 crates/acp_thread/src/mention.rs	1403
 crates/acp_tools/src/acp_tools.rs	889
 crates/action_log/src/action_log.rs	3470
 crates/activity_indicator/src/activity_indicator.rs	888
-crates/agent_servers/src/acp.rs	4732
+crates/agent_servers/src/acp.rs	3153
 crates/agent_settings/src/agent_settings.rs	1286
-crates/agent/src/db.rs	899
+crates/agent/src/db.rs	898
 crates/agent/src/tool_permissions.rs	2764
 crates/agent/src/tool_protocol.rs	1228
 crates/agent_ui/src/agent_configuration/configure_context_server_modal.rs	1253
@@ -28,15 +28,15 @@ crates/agent_ui/src/completion_provider.rs	2924
 crates/agent_ui/src/config_options.rs	1866
 crates/agent_ui/src/conversation_view/elicitation.rs	2511
 crates/agent_ui/src/conversation_view.rs	9410
-crates/agent_ui/src/conversation_view/thread_search_bar.rs	958
-crates/agent_ui/src/conversation_view/thread_view.rs	7595
+crates/agent_ui/src/conversation_view/thread_search_bar.rs	953
+crates/agent_ui/src/conversation_view/thread_view.rs	7566
 crates/agent_ui/src/mention_set.rs	1531
-crates/agent_ui/src/message_editor.rs	5350
+crates/agent_ui/src/message_editor.rs	2158
 crates/agent_ui/src/model_selector.rs	1006
 crates/agent_ui/src/profile_selector.rs	890
-crates/agent_ui/src/thread_import.rs	1213
+crates/agent_ui/src/thread_import.rs	1212
 crates/agent_ui/src/thread_metadata_store.rs	3772
-crates/agent_ui/src/threads_archive_view.rs	1854
+crates/agent_ui/src/threads_archive_view.rs	1832
 crates/agent_ui/src/thread_worktree_archive.rs	1690
 crates/audio/src/audio_pipeline/rodio_ext.rs	807
 crates/audio_viewer/src/view.rs	1251
@@ -232,7 +232,7 @@ crates/picker/src/picker.rs	2040
 crates/prettier/src/prettier.rs	1282
 crates/project_panel/src/project_panel.rs	8600
 crates/project_panel/src/undo.rs	970
-crates/project/src/agent_server_store.rs	2026
+crates/project/src/agent_server_store.rs	1802
 crates/project/src/buffer_store.rs	1955
 crates/project/src/context_server_store.rs	2046
 crates/project/src/debugger/breakpoint_store.rs	1077

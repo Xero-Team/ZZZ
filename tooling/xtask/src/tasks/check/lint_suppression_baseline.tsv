@@ -13,7 +13,6 @@
 # forces a reason instead of a silent bump.
 #
 # path	lint	count
-crates/acp_thread/src/acp_thread.rs	unused	1
 crates/gpui/src/assets.rs	missing_docs	1
 crates/gpui/src/atlas.rs	missing_docs	6
 crates/gpui/src/elements/uniform_list.rs	missing_docs	2
