@@ -14,7 +14,6 @@ use windows::{
         Graphics::{
             Direct3D::*,
             Direct3D11::*,
-            DirectComposition::*,
             Dxgi::{Common::*, *},
         },
     },
@@ -22,9 +21,11 @@ use windows::{
 };
 
 use crate::FontRenderingParams;
+use crate::composition::DirectComposition;
 use crate::d3d11::directx_atlas::DirectXAtlas;
 use crate::d3d11::directx_devices::DirectXDevices;
 use crate::device_lost::try_to_recover_from_device_lost;
+use crate::instances::{PathRasterizationSprite, PathSprite};
 use crate::shaders::{RawShaderBytes, ShaderModule, ShaderTarget};
 use gpui::*;
 
@@ -109,12 +110,6 @@ impl Drop for Annotation<'_> {
     fn drop(&mut self) {
         unsafe { self.0.EndEvent() };
     }
-}
-
-struct DirectComposition {
-    comp_device: IDCompositionDevice,
-    comp_target: IDCompositionTarget,
-    comp_visual: IDCompositionVisual,
 }
 
 impl DirectXRendererDevices {
@@ -861,36 +856,7 @@ impl DirectXRenderer {
 
     pub(crate) fn gpu_specs(&self) -> Result<GpuSpecs> {
         let devices = self.devices.as_ref().context("devices missing")?;
-        let desc = unsafe { devices.adapter.GetDesc1() }?;
-        let is_software_emulated = (desc.Flags & DXGI_ADAPTER_FLAG_SOFTWARE.0 as u32) != 0;
-        let device_name = String::from_utf16_lossy(&desc.Description)
-            .trim_matches(char::from(0))
-            .to_owned();
-        let driver_name = match desc.VendorId {
-            0x10DE => "NVIDIA Corporation".to_owned(),
-            0x1002 => "AMD Corporation".to_owned(),
-            0x8086 => "Intel Corporation".to_owned(),
-            id => format!("Unknown Vendor (ID: {:#X})", id),
-        };
-        let driver_version = unsafe { devices.adapter.CheckInterfaceSupport(&IDXGIDevice::IID) }
-            .map(|version| {
-                format!(
-                    "{}.{}.{}.{}",
-                    version >> 48,
-                    (version >> 32) & 0xFFFF,
-                    (version >> 16) & 0xFFFF,
-                    version & 0xFFFF
-                )
-            })
-            .context("Failed to get gpu driver info")
-            .log_err()
-            .unwrap_or("Unknown Driver".to_owned());
-        let mut specs = GpuSpecs::default();
-        specs.is_software_emulated = is_software_emulated;
-        specs.device_name = device_name;
-        specs.driver_name = driver_name;
-        specs.driver_info = driver_version;
-        Ok(specs)
+        crate::dxgi::gpu_specs(&devices.adapter)
     }
 
     pub(crate) fn mark_drawable(&mut self) {
@@ -1036,29 +1002,6 @@ impl DirectXRenderPipelines {
             subpixel_sprites,
             poly_sprites,
         })
-    }
-}
-
-impl DirectComposition {
-    pub fn new(dxgi_device: &IDXGIDevice, hwnd: HWND) -> Result<Self> {
-        let comp_device = get_comp_device(dxgi_device)?;
-        let comp_target = unsafe { comp_device.CreateTargetForHwnd(hwnd, false) }?;
-        let comp_visual = unsafe { comp_device.CreateVisual() }?;
-
-        Ok(Self {
-            comp_device,
-            comp_target,
-            comp_visual,
-        })
-    }
-
-    pub fn set_swap_chain(&self, swap_chain: &IDXGISwapChain1) -> Result<()> {
-        unsafe {
-            self.comp_visual.SetContent(swap_chain)?;
-            self.comp_target.SetRoot(&self.comp_visual)?;
-            self.comp_device.Commit()?;
-        }
-        Ok(())
     }
 }
 
@@ -1291,21 +1234,6 @@ impl<T> PipelineState<T> {
     }
 }
 
-#[derive(Clone, Copy)]
-#[repr(C)]
-struct PathRasterizationSprite {
-    xy_position: Point<ScaledPixels>,
-    st_position: Point<f32>,
-    color: Background,
-    bounds: Bounds<ScaledPixels>,
-}
-
-#[derive(Clone, Copy)]
-#[repr(C)]
-struct PathSprite {
-    bounds: Bounds<ScaledPixels>,
-}
-
 impl Drop for DirectXRenderer {
     fn drop(&mut self) {
         #[cfg(debug_assertions)]
@@ -1315,11 +1243,6 @@ impl Drop for DirectXRenderer {
                 .log_err();
         }
     }
-}
-
-#[inline]
-fn get_comp_device(dxgi_device: &IDXGIDevice) -> Result<IDCompositionDevice> {
-    Ok(unsafe { DCompositionCreateDevice(dxgi_device)? })
 }
 
 fn create_swap_chain_for_composition(

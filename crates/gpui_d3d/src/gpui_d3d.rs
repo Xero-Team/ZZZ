@@ -1,8 +1,11 @@
 #![cfg(target_os = "windows")]
 
+mod composition;
 mod d3d11;
 mod device_lost;
 mod direct_write;
+mod dxgi;
+mod instances;
 mod shaders;
 
 pub use direct_write::DirectWriteTextSystem;

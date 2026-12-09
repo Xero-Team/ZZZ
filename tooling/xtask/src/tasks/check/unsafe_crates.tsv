@@ -26,6 +26,7 @@ crates/fs	libc fcntl(F_GETPATH), statfs, pathconf, getattrlist
 crates/git	env::set_var for GIT_CONFIG_GLOBAL and GIT_CONFIG_SYSTEM in tests
 crates/gpui	arena raw pointers, Pin projections, layout-id transmutes
 crates/gpui_apple	Core Foundation and the Objective-C runtime
+crates/gpui_d3d	Direct3D 11 and 12, DXGI, DirectComposition, and DirectWrite COM
 crates/gpui_ios	UIKit and the Objective-C runtime
 crates/gpui_linux	X11 and Wayland C bindings
 crates/gpui_macos	AppKit and the Objective-C runtime
