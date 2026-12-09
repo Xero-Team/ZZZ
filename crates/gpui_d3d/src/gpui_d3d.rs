@@ -1,7 +1,9 @@
 #![cfg(target_os = "windows")]
 
 mod d3d11;
+mod device_lost;
 mod direct_write;
+mod shaders;
 
 pub use direct_write::DirectWriteTextSystem;
 
@@ -26,8 +28,9 @@ use windows::{
     core::Interface,
 };
 
-use d3d11::directx_devices::{DirectXDevices, try_to_recover_from_device_lost};
+use d3d11::directx_devices::DirectXDevices;
 use d3d11::directx_renderer::DirectXRenderer;
+use device_lost::try_to_recover_from_device_lost;
 
 /// Set to `true` or `1` to present through a plain HWND swap chain instead of
 /// DirectComposition. Child views and WebView overlays need this.

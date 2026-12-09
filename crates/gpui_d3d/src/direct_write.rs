@@ -24,9 +24,9 @@ use windows::{
 };
 use windows_numerics::Vector2;
 
-use crate::d3d11::directx_devices::{DirectXDevices, try_to_recover_from_device_lost};
-use crate::d3d11::directx_renderer::shader_resources;
-use crate::{FontRenderingParams, system_font_rendering_params};
+use crate::d3d11::directx_devices::DirectXDevices;
+use crate::device_lost::try_to_recover_from_device_lost;
+use crate::{FontRenderingParams, shaders, system_font_rendering_params};
 use gpui::*;
 
 #[derive(Debug)]
@@ -137,9 +137,9 @@ impl GPUState {
         };
 
         let vertex_shader = {
-            let source = shader_resources::RawShaderBytes::new(
-                shader_resources::ShaderModule::EmojiRasterization,
-                shader_resources::ShaderTarget::Vertex,
+            let source = shaders::RawShaderBytes::new(
+                shaders::ShaderModule::EmojiRasterization,
+                shaders::ShaderTarget::Vertex,
             )?;
             let mut shader = None;
             unsafe { device.CreateVertexShader(source.as_bytes(), None, Some(&mut shader)) }?;
@@ -147,9 +147,9 @@ impl GPUState {
         };
 
         let pixel_shader = {
-            let source = shader_resources::RawShaderBytes::new(
-                shader_resources::ShaderModule::EmojiRasterization,
-                shader_resources::ShaderTarget::Fragment,
+            let source = shaders::RawShaderBytes::new(
+                shaders::ShaderModule::EmojiRasterization,
+                shaders::ShaderTarget::Fragment,
             )?;
             let mut shader = None;
             unsafe { device.CreatePixelShader(source.as_bytes(), None, Some(&mut shader)) }?;

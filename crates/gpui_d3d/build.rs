@@ -220,29 +220,34 @@ mod shader_compilation {
         shader_path: &str,
         rust_binding_path: &str,
     ) {
-        let output_file = format!("{}/{}_vs.h", out_dir, module);
-        let const_name = format!("{}_VERTEX_BYTES", module.to_uppercase());
-        compile_shader_impl(
-            fxc_path,
-            &format!("{module}_vertex"),
-            &output_file,
-            &const_name,
-            shader_path,
-            "vs_4_1",
-        );
-        generate_rust_binding(&const_name, &output_file, rust_binding_path);
+        // D3D11 accepts Shader Model 4.1, which keeps the renderer working on
+        // feature level 10 hardware. D3D12 requires 5.1 bytecode, so each
+        // module is compiled once per model and the binding names differ.
+        for (target_version, const_suffix) in [("4_1", ""), ("5_1", "_SM51")] {
+            let output_file = format!("{}/{}_vs_{}.h", out_dir, module, target_version);
+            let const_name = format!("{}_VERTEX_BYTES{}", module.to_uppercase(), const_suffix);
+            compile_shader_impl(
+                fxc_path,
+                &format!("{module}_vertex"),
+                &output_file,
+                &const_name,
+                shader_path,
+                &format!("vs_{target_version}"),
+            );
+            generate_rust_binding(&const_name, &output_file, rust_binding_path);
 
-        let output_file = format!("{}/{}_ps.h", out_dir, module);
-        let const_name = format!("{}_FRAGMENT_BYTES", module.to_uppercase());
-        compile_shader_impl(
-            fxc_path,
-            &format!("{module}_fragment"),
-            &output_file,
-            &const_name,
-            shader_path,
-            "ps_4_1",
-        );
-        generate_rust_binding(&const_name, &output_file, rust_binding_path);
+            let output_file = format!("{}/{}_ps_{}.h", out_dir, module, target_version);
+            let const_name = format!("{}_FRAGMENT_BYTES{}", module.to_uppercase(), const_suffix);
+            compile_shader_impl(
+                fxc_path,
+                &format!("{module}_fragment"),
+                &output_file,
+                &const_name,
+                shader_path,
+                &format!("ps_{target_version}"),
+            );
+            generate_rust_binding(&const_name, &output_file, rust_binding_path);
+        }
     }
 
     fn fxc_command(fxc_path: &str) -> Command {
