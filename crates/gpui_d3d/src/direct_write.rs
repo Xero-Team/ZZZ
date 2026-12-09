@@ -2505,9 +2505,9 @@ mod tests {
     use crate::direct_write::ClusterAnalyzer;
     use anyhow::{Context as _, Result};
     use gpui::{
-        DevicePixels, Font, FontWeight, GlyphRasterFormat, PlatformTextSystem, RasterizedGlyph,
-        RenderGlyphParams, Rgba, ShapedLine, TextRun, TextSystem, WindowTextSystem, bounds, point,
-        px, size,
+        DevicePixels, Font, FontRun, FontStyle, FontWeight, GlyphRasterFormat, PlatformTextSystem,
+        RasterizedGlyph, RenderGlyphParams, Rgba, ShapedLine, TextRun, TextSystem,
+        WindowTextSystem, bounds, point, px, size,
     };
     use std::{borrow::Cow, ffi::c_void, path::PathBuf, sync::Arc};
     use windows::Win32::Graphics::Direct3D11::{
@@ -3014,7 +3014,8 @@ mod tests {
 
     #[test]
     fn current_arabic_combining_mark_offset() -> Result<()> {
-        let system = DirectWriteTextSystem::new()?;
+        let devices = DirectXDevices::new()?;
+        let system = DirectWriteTextSystem::new(&devices)?;
         let font_id = system.font_id(&Font {
             family: "Times New Roman".into(),
             ..Default::default()
@@ -3024,8 +3025,10 @@ mod tests {
                 text,
                 px(16.),
                 &[FontRun {
-                    font_id,
                     len: text.len(),
+                    font_id,
+                    font_style: FontStyle::Normal,
+                    font_weight: FontWeight::NORMAL,
                 }],
             )
         };

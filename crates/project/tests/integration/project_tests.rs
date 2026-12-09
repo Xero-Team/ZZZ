@@ -6828,11 +6828,13 @@ async fn test_on_type_format_newline_preserves_blank_line_indent(cx: &mut gpui::
                 let lsp_edits = lsp_edits.clone();
                 async move { Ok(Some(lsp_edits)) }
             });
+        // `Project::on_type_format` always schedules the request in this tree, so there is
+        // no capability gate to unwrap, and a case whose edits net out to no change
+        // deliberately resolves to `None`.
         project
             .update(cx, |project, cx| {
                 project.on_type_format(buffer.clone(), cursor_offset, String::from("\n"), true, cx)
             })
-            .unwrap()
             .await
             .unwrap();
 
