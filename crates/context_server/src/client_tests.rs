@@ -130,9 +130,8 @@ async fn test_initialize_timeout_does_not_send_cancelled_notification(cx: &mut T
     });
 
     cx.executor().advance_clock(Duration::from_millis(100));
-    let err = match request_task.await {
-        Ok(_) => panic!("timed-out initialize handshake must fail"),
-        Err(err) => err,
+    let Err(err) = request_task.await else {
+        panic!("timed-out initialize handshake must fail");
     };
     assert!(
         err.to_string().contains("Context server request timeout"),
@@ -181,9 +180,8 @@ async fn test_initialize_timeout_does_not_send_cancelled_notification(cx: &mut T
     });
 
     cx.executor().advance_clock(Duration::from_millis(100));
-    let err = match init_task.await {
-        Ok(_) => panic!("timed-out protocol initialize must fail"),
-        Err(err) => err,
+    let Err(err) = init_task.await else {
+        panic!("timed-out protocol initialize must fail");
     };
     assert!(
         err.to_string().contains("Context server request timeout"),
