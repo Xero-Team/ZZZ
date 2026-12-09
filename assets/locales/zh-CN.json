@@ -2466,6 +2466,8 @@
     "keymap_editor.tooltip.overridden_by_binding": "此按键绑定已被“{}”绑定覆盖，来源：{}。",
     "keymap_editor.tooltip.binding_overridden": "此绑定已被其他绑定覆盖。",
     "terminal_view.context_menu.close_terminal_tab": "关闭终端标签页",
+    "terminal_view.context_menu.open_output_in_editor": "在编辑器中打开输出",
+    "terminal_view.context_menu.open_selection_in_editor": "在编辑器中打开所选内容",
     "terminal_view.context_menu.paste_text": "粘贴文本",
     "terminal_view.tooltip.process_id": "进程 ID (PID)：{}",
     "terminal_view.tooltip.rerun_task": "重新运行任务",

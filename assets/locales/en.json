@@ -2466,6 +2466,8 @@
     "keymap_editor.tooltip.overridden_by_binding": "This keybinding is overridden by the '{}' binding from {}.",
     "keymap_editor.tooltip.binding_overridden": "This binding is overridden by other bindings.",
     "terminal_view.context_menu.close_terminal_tab": "Close Terminal Tab",
+    "terminal_view.context_menu.open_output_in_editor": "Open Output in Editor",
+    "terminal_view.context_menu.open_selection_in_editor": "Open Selection in Editor",
     "terminal_view.context_menu.paste_text": "Paste Text",
     "terminal_view.tooltip.process_id": "Process ID (PID): {}",
     "terminal_view.tooltip.rerun_task": "Rerun task",
