@@ -4231,6 +4231,17 @@ impl Sidebar {
             ThreadMetadataStore::global(cx).update(cx, |store, cx| {
                 store.archive(thread_id, in_flight_archive, cx);
             });
+
+            let connection_store = self.multi_workspace.upgrade().and_then(|multi_workspace| {
+                agent_ui::agent_connection_store::any_connection_store(&multi_workspace, cx)
+            });
+            agent_ui::agent_connection_store::sync_archived_state(
+                connection_store,
+                thread_id,
+                true,
+                cx,
+            )
+            .detach_and_log_err(cx);
         }
 
         let is_active = self

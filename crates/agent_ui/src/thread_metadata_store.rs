@@ -411,12 +411,12 @@ impl From<&ThreadMetadata> for acp_thread::AgentSessionInfo {
             .clone()
             .unwrap_or_else(|| acp::SessionId::new(meta.thread_id.0.to_string()));
         Self {
-            session_id,
             work_dirs: Some(meta.folder_paths().clone()),
             title: meta.title.clone(),
             updated_at: Some(meta.updated_at),
             created_at: meta.created_at,
-            meta: None,
+            archived: Some(meta.archived),
+            ..Self::new(session_id)
         }
     }
 }

@@ -71,12 +71,11 @@ pub struct DbThreadMetadata {
 impl From<&DbThreadMetadata> for acp_thread::AgentSessionInfo {
     fn from(meta: &DbThreadMetadata) -> Self {
         Self {
-            session_id: meta.id.clone(),
             work_dirs: Some(meta.folder_paths.clone()),
             title: Some(meta.title.clone()),
             updated_at: Some(meta.updated_at),
             created_at: meta.created_at,
-            meta: None,
+            ..Self::new(meta.id.clone())
         }
     }
 }

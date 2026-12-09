@@ -50,6 +50,11 @@ use crate::tr;
 use zzz_actions::agents_sidebar::FocusSidebarFilter;
 use zzz_actions::editor::{MoveDown, MoveUp};
 
+mod filter;
+
+use filter::archive_match_positions;
+pub use filter::fuzzy_match_positions;
+
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 enum ThreadFilter {
     #[default]
@@ -104,60 +109,6 @@ impl TimeBucket {
             TimeBucket::Older => tr(cx, "agent_ui.threads_archive.older", "Older"),
         }
     }
-}
-
-pub fn fuzzy_match_positions(query: &str, candidate: &str) -> Option<Vec<usize>> {
-    let query_chars: Vec<char> = query.chars().collect();
-    if query_chars.is_empty() {
-        return Some(Vec::new());
-    }
-
-    let candidate_chars: Vec<(usize, char)> = candidate.char_indices().collect();
-    let window_count = candidate_chars.len().checked_sub(query_chars.len() - 1)?;
-
-    'outer: for window_start in 0..window_count {
-        for (qi, &query_char) in query_chars.iter().enumerate() {
-            let (_, cand_char) = candidate_chars[window_start + qi];
-            if !cand_char.eq_ignore_ascii_case(&query_char) {
-                continue 'outer;
-            }
-        }
-        return Some(
-            (0..query_chars.len())
-                .map(|qi| candidate_chars[window_start + qi].0)
-                .collect(),
-        );
-    }
-
-    None
-}
-
-fn archive_match_positions(
-    query: &str,
-    session: &ThreadMetadata,
-    default_title: &str,
-) -> Option<Vec<usize>> {
-    if query.is_empty() {
-        return Some(Vec::new());
-    }
-
-    let title = session
-        .title
-        .as_ref()
-        .map_or(default_title, |title| title.as_ref());
-
-    if let Some(positions) = fuzzy_match_positions(query, title) {
-        return Some(positions);
-    }
-
-    let worktree_matched = session.folder_paths().paths().iter().any(|path| {
-        path.as_path()
-            .file_name()
-            .and_then(|name| name.to_str())
-            .is_some_and(|name| fuzzy_match_positions(query, name).is_some())
-    });
-
-    worktree_matched.then(Vec::new)
 }
 
 pub enum ThreadsArchiveViewEvent {
@@ -436,6 +387,13 @@ impl ThreadsArchiveView {
     fn archive_thread(&mut self, thread_id: ThreadId, cx: &mut Context<Self>) {
         self.preserve_selection_on_next_update = true;
         ThreadMetadataStore::global(cx).update(cx, |store, cx| store.archive(thread_id, None, cx));
+        crate::agent_connection_store::sync_archived_state(
+            Some(self.agent_connection_store.clone()),
+            thread_id,
+            true,
+            cx,
+        )
+        .detach_and_log_err(cx);
     }
 
     fn archive_selected_thread(
@@ -470,6 +428,14 @@ impl ThreadsArchiveView {
             self.show_project_picker_for_thread(thread, window, cx);
             return;
         }
+
+        crate::agent_connection_store::sync_archived_state(
+            Some(self.agent_connection_store.clone()),
+            thread.thread_id,
+            false,
+            cx,
+        )
+        .detach_and_log_err(cx);
 
         self.mark_restoring(&thread.thread_id, cx);
         self.selection = None;
@@ -1361,6 +1327,18 @@ impl ProjectPickerDelegate {
         ThreadMetadataStore::global(cx).update(cx, |store, cx| {
             store.update_working_directories(self.thread.thread_id, paths, cx);
         });
+
+        let connection_store = self
+            .archive_view
+            .upgrade()
+            .map(|view| view.read(cx).agent_connection_store.clone());
+        crate::agent_connection_store::sync_archived_state(
+            connection_store,
+            self.thread.thread_id,
+            false,
+            cx,
+        )
+        .detach_and_log_err(cx);
 
         self.archive_view
             .update(cx, |view, cx| {

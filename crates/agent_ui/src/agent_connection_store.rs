@@ -6,7 +6,9 @@ use agent_servers::{AgentServer, AgentServerDelegate};
 use anyhow::Result;
 use collections::HashMap;
 use futures::{FutureExt, future::Shared};
-use gpui::{App, AppContext, Context, Entity, EventEmitter, SharedString, Subscription, Task};
+use gpui::{
+    App, AppContext, Context, Entity, EventEmitter, SharedString, Subscription, Task, WeakEntity,
+};
 
 use project::{AgentServerStore, AgentServersUpdated, Project};
 use watch::Receiver;
@@ -277,4 +279,88 @@ impl AgentConnectionStore {
         });
         (new_version_rx, connect_task)
     }
+}
+
+/// Any open workspace's connection store.
+///
+/// Connections are per panel, but an agent's archive state belongs to the agent,
+/// so the store that happens to be open speaks for all of them. Only used where
+/// the caller has no panel of its own, such as the sidebar archiving a thread it
+/// did not open.
+pub fn any_connection_store(
+    multi_workspace: &Entity<workspace::MultiWorkspace>,
+    cx: &App,
+) -> Option<WeakEntity<AgentConnectionStore>> {
+    multi_workspace
+        .read(cx)
+        .workspaces()
+        .find_map(|workspace| workspace.read(cx).panel::<crate::AgentPanel>(cx))
+        .map(|panel| panel.read(cx).connection_store().downgrade())
+}
+
+/// Moves a thread's session into or out of the agent's archived list.
+///
+/// The local metadata store stays authoritative for the sidebar, and the agent
+/// keeps a list of its own: `session/list` hides archived sessions from every
+/// client by default, so an archive done here has to reach the agent or the
+/// session comes back on the next import. The reverse direction matters too,
+/// because ACP asks a client to unarchive a session before loading it.
+///
+/// The local flag is written first and stays written: archiving may schedule the
+/// thread's worktree for deletion, so undoing it here would leave the thread
+/// pointing at a worktree that is already gone. A failure is left to the caller
+/// to log, and the next `session/list` import reconciles the two sides.
+pub fn sync_archived_state(
+    connection_store: Option<WeakEntity<AgentConnectionStore>>,
+    thread_id: crate::thread_metadata_store::ThreadId,
+    archived: bool,
+    cx: &mut App,
+) -> Task<Result<()>> {
+    let Some(metadata) = crate::thread_metadata_store::ThreadMetadataStore::global(cx)
+        .read(cx)
+        .entry(thread_id)
+        .cloned()
+    else {
+        return Task::ready(Ok(()));
+    };
+    let Some(session_id) = metadata.session_id.clone() else {
+        return Task::ready(Ok(()));
+    };
+    let Some(connection_store) = connection_store.and_then(|store| store.upgrade()) else {
+        return Task::ready(Ok(()));
+    };
+
+    let agent = Agent::from(metadata.agent_id);
+    let fs = <dyn fs::Fs>::global(cx);
+    let Some(server) = agent.server(fs, agent::ThreadStore::global(cx)) else {
+        return Task::ready(Ok(()));
+    };
+
+    let connected = connection_store.update(cx, |store, cx| {
+        store
+            .request_connection(agent, server, cx)
+            .read(cx)
+            .wait_for_connection()
+    });
+
+    cx.spawn(async move |cx| {
+        let state = connected.await?;
+        let request = cx.update(|cx| {
+            let Some(list) = state
+                .connection
+                .session_list(cx)
+                .filter(|list| list.supports_archive())
+            else {
+                // The agent keeps no archive state of its own, so the local
+                // flag is the only one there is.
+                return Task::ready(Ok(()));
+            };
+            if archived {
+                list.archive_session(&session_id, cx)
+            } else {
+                list.unarchive_session(&session_id, cx)
+            }
+        });
+        request.await
+    })
 }

@@ -799,12 +799,11 @@ mod tests {
         created_at: Option<Timestamp>,
     ) -> AgentSessionInfo {
         AgentSessionInfo {
-            session_id: acp::SessionId::new(session_id),
             title: title.map(|t| SharedString::from(t.to_string())),
             work_dirs,
             updated_at,
             created_at,
-            meta: None,
+            ..AgentSessionInfo::new(acp::SessionId::new(session_id))
         }
     }
 
