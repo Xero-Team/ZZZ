@@ -729,7 +729,7 @@ pub(super) fn open_uri_internal(
                         command.env("XDG_ACTIVATION_TOKEN", token);
                     }
                     let program = format!("{:?}", command.get_program());
-                    match smol::process::Command::from(command).spawn() {
+                    match async_process::Command::from(command).spawn() {
                         Ok(mut cmd) => match cmd.status().await {
                             Ok(status) if status.success() => return,
                             Ok(status) => {

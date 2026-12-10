@@ -54,6 +54,7 @@ screen-capture = [
 accesskit = { workspace = true, optional = true }
 accesskit_unix = { workspace = true, optional = true }
 anyhow.workspace = true
+async-process.workspace = true
 bytemuck = "1"
 collections.workspace = true
 futures.workspace = true
@@ -64,7 +65,6 @@ libc.workspace = true
 log.workspace = true
 parking_lot.workspace = true
 smallvec.workspace = true
-smol.workspace = true
 strum.workspace = true
 url.workspace = true
 util.workspace = true
