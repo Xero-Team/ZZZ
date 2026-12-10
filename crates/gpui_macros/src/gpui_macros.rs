@@ -194,6 +194,9 @@ pub fn box_shadow_style_methods(input: TokenStream) -> TokenStream {
 ///
 /// - `SEED`: sets a seed for the first run
 /// - `ITERATIONS`: forces the value of the `iterations` argument
+/// - `RUST_LOG`: filters the log records the test prints. The test installs
+///   `env_logger` unless the process already has a logger, and logs only
+///   errors when `RUST_LOG` is unset.
 #[proc_macro_attribute]
 pub fn test(args: TokenStream, function: TokenStream) -> TokenStream {
     test::test(args, function)
@@ -269,6 +272,9 @@ pub fn bench(args: TokenStream, function: TokenStream) -> TokenStream {
 /// roughly equivalent in terms of "complexity". If `$SEED` is set, it will
 /// affect **ONLY** the seed passed to the scheduler. To control other values,
 /// use custom `Strategy`s.
+///
+/// Like `#[gpui::test]`, a property test installs `env_logger`, filtered by
+/// `RUST_LOG`.
 ///
 /// [`#[proptest::property_test]`]: https://docs.rs/proptest/latest/proptest/attr.property_test.html
 /// [book]: https://proptest-rs.github.io/proptest/intro.html
