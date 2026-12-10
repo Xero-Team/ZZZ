@@ -167,10 +167,6 @@ impl WaylandSurfaceState {
                 surface.id(),
             );
 
-            let width = f32::from(params.bounds.size.width);
-            let height = f32::from(params.bounds.size.height);
-            layer_surface.set_size(width as u32, height as u32);
-
             layer_surface.set_anchor(super::layer_shell::wayland_anchor(options.anchor));
             layer_surface.set_keyboard_interactivity(
                 super::layer_shell::wayland_keyboard_interactivity(options.keyboard_interactivity),
@@ -194,9 +190,9 @@ impl WaylandSurfaceState {
                     .set_exclusive_edge(super::layer_shell::wayland_anchor(exclusive_edge));
             }
 
-            return Ok(WaylandSurfaceState::LayerShell(WaylandLayerSurfaceState {
-                layer_surface,
-            }));
+            return Ok(WaylandSurfaceState::LayerShell(
+                WaylandLayerSurfaceState::new(layer_surface, params.bounds.size),
+            ));
         }
 
         // All other WindowKinds result in a regular xdg surface
@@ -257,6 +253,40 @@ pub struct WaylandXdgSurfaceState {
 
 pub struct WaylandLayerSurfaceState {
     layer_surface: zwlr_layer_surface_v1::ZwlrLayerSurfaceV1,
+    /// Last `set_size` request in protocol units. A zero axis is left to the compositor.
+    requested_size: Size<u32>,
+}
+
+impl WaylandLayerSurfaceState {
+    fn new(layer_surface: zwlr_layer_surface_v1::ZwlrLayerSurfaceV1, size: Size<Pixels>) -> Self {
+        let mut layer = Self {
+            layer_surface,
+            requested_size: Size::default(),
+        };
+        layer.request_size(size);
+        layer
+    }
+
+    fn request_size(&mut self, size: Size<Pixels>) {
+        let size = size.map(|dimension| f32::from(dimension) as u32);
+        self.requested_size = size;
+        self.layer_surface.set_size(size.width, size.height);
+    }
+
+    fn configured_size(&self, width: u32, height: u32, current: Size<Pixels>) -> Size<Pixels> {
+        fn resolve_axis(requested: u32, suggested: u32, current: Pixels) -> Pixels {
+            match (requested, suggested) {
+                (0, 0) => current,
+                (0, suggested) => px(suggested as f32),
+                (requested, _) => px(requested as f32),
+            }
+        }
+
+        size(
+            resolve_axis(self.requested_size.width, width, current.width),
+            resolve_axis(self.requested_size.height, height, current.height),
+        )
+    }
 }
 
 impl WaylandSurfaceState {
@@ -282,6 +312,14 @@ impl WaylandSurfaceState {
     fn toplevel(&self) -> Option<&xdg_toplevel::XdgToplevel> {
         if let WaylandSurfaceState::Xdg(WaylandXdgSurfaceState { toplevel, .. }) = self {
             Some(toplevel)
+        } else {
+            None
+        }
+    }
+
+    fn xdg_surface(&self) -> Option<&xdg_surface::XdgSurface> {
+        if let WaylandSurfaceState::Xdg(WaylandXdgSurfaceState { xdg_surface, .. }) = self {
+            Some(xdg_surface)
         } else {
             None
         }
@@ -317,7 +355,7 @@ impl WaylandSurfaceState {
                 toplevel.destroy();
                 xdg_surface.destroy();
             }
-            WaylandSurfaceState::LayerShell(WaylandLayerSurfaceState { layer_surface }) => {
+            WaylandSurfaceState::LayerShell(WaylandLayerSurfaceState { layer_surface, .. }) => {
                 layer_surface.destroy();
             }
         }
@@ -684,11 +722,13 @@ impl WaylandWindowStatePtr {
                         state.resize_throttle = true;
                     }
                     if !configure.fullscreen && !configure.maximized {
-                        configure.size = if got_unmaximized {
-                            Some(state.window_bounds.size)
-                        } else {
-                            compute_outer_size(state.inset(), configure.size, state.tiling)
-                        };
+                        if got_unmaximized {
+                            configure.size = Some(state.window_bounds.size);
+                        } else if state.surface_state.xdg_surface().is_some() {
+                            // Only xdg sizes describe window geometry excluding client insets.
+                            configure.size =
+                                compute_outer_size(state.inset(), configure.size, state.tiling);
+                        }
                         if let Some(size) = configure.size {
                             state.window_bounds = Bounds {
                                 origin: Point::default(),
@@ -898,15 +938,13 @@ impl WaylandWindowStatePtr {
                 height,
                 serial,
             } => {
-                let size = if width == 0 || height == 0 {
-                    None
-                } else {
-                    Some(size(px(width as f32), px(height as f32)))
-                };
-
                 let mut state = self.state.borrow_mut();
+                let WaylandSurfaceState::LayerShell(layer) = &state.surface_state else {
+                    return false;
+                };
+                let size = layer.configured_size(width, height, state.bounds.size);
                 state.in_progress_configure = Some(InProgressConfigure {
-                    size,
+                    size: Some(size),
                     fullscreen: false,
                     maximized: false,
                     resizing: false,
@@ -1354,7 +1392,15 @@ impl gpui::WindowHost for WaylandWindow {
     }
 
     fn resize(&mut self, size: Size<Pixels>) {
-        let state = self.borrow();
+        let mut state = self.borrow_mut();
+
+        if let WaylandSurfaceState::LayerShell(layer) = &mut state.surface_state {
+            layer.request_size(size);
+            // Wait for configure before changing the drawable size.
+            state.surface.commit();
+            return;
+        }
+
         let state_ptr = self.0.clone();
 
         // Keep window geometry consistent with configure handling. On Wayland, window geometry is
@@ -1744,6 +1790,8 @@ impl PlatformWindow for WaylandWindow {
 
 #[cfg(test)]
 mod capability_tests;
+#[cfg(test)]
+mod layer_shell_tests;
 
 fn add_rounded_rect(
     area: Bounds<i32>,
