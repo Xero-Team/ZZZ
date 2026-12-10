@@ -35,6 +35,10 @@ use std::{
 
 use super::{X11Display, XINPUT_ALL_DEVICE_GROUPS, XINPUT_ALL_DEVICES};
 
+mod visuals;
+
+use visuals::find_visuals;
+
 x11rb::atom_manager! {
     pub XcbAtoms: AtomsCookie {
         XA_ATOM,
@@ -143,77 +147,6 @@ impl EdgeConstraints {
             left: self.left_tiled,
         }
     }
-}
-
-#[derive(Copy, Clone, Debug)]
-struct Visual {
-    id: xproto::Visualid,
-    colormap: u32,
-    depth: u8,
-}
-
-struct VisualSet {
-    inherit: Visual,
-    opaque: Option<Visual>,
-    transparent: Option<Visual>,
-    root: u32,
-    black_pixel: u32,
-}
-
-fn find_visuals(xcb: &XCBConnection, screen_index: usize) -> VisualSet {
-    let screen = &xcb.setup().roots[screen_index];
-    let mut set = VisualSet {
-        inherit: Visual {
-            id: screen.root_visual,
-            colormap: screen.default_colormap,
-            depth: screen.root_depth,
-        },
-        opaque: None,
-        transparent: None,
-        root: screen.root,
-        black_pixel: screen.black_pixel,
-    };
-
-    for depth_info in &screen.allowed_depths {
-        for visual_type in &depth_info.visuals {
-            let visual = Visual {
-                id: visual_type.visual_id,
-                colormap: 0,
-                depth: depth_info.depth,
-            };
-            log::debug!(
-                "Visual id: {}, class: {:?}, depth: {}, bits_per_value: {}, masks: 0x{:x} 0x{:x} 0x{:x}",
-                visual_type.visual_id,
-                visual_type.class,
-                depth_info.depth,
-                visual_type.bits_per_rgb_value,
-                visual_type.red_mask,
-                visual_type.green_mask,
-                visual_type.blue_mask,
-            );
-
-            if (
-                visual_type.red_mask,
-                visual_type.green_mask,
-                visual_type.blue_mask,
-            ) != (0xFF0000, 0xFF00, 0xFF)
-            {
-                continue;
-            }
-            let color_mask = visual_type.red_mask | visual_type.green_mask | visual_type.blue_mask;
-            let alpha_mask = color_mask as usize ^ ((1usize << depth_info.depth) - 1);
-
-            if alpha_mask == 0 {
-                if set.opaque.is_none() {
-                    set.opaque = Some(visual);
-                }
-            } else if set.transparent.is_none() {
-                set.transparent = Some(visual);
-            }
-        }
-    }
-
-    set
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -2111,16 +2044,4 @@ mod capability_tests {
 }
 
 #[cfg(test)]
-mod min_size_hint_tests {
-    use super::*;
-
-    use gpui::size;
-
-    #[test]
-    fn min_size_hint_is_in_device_pixels() {
-        let min_size = size(px(400.), px(300.));
-        assert_eq!(min_size_hint(min_size, 1.), (400, 300));
-        assert_eq!(min_size_hint(min_size, 1.5), (600, 450));
-        assert_eq!(min_size_hint(min_size, 2.), (800, 600));
-    }
-}
+mod min_size_hint_tests;

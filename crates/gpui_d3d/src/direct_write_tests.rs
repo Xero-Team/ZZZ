@@ -753,11 +753,11 @@ fn font_names_fall_back_to_the_first_name() -> Result<()> {
     let simplified_chinese = HSTRING::from("zh-CN");
     let names: IDWriteLocalizedStrings =
         LocalizedNames(vec![("zh-tw", "測試字型"), ("en-us", "Test Font")]).into();
-    assert_eq!(super::get_name(names, &simplified_chinese)?, "Test Font");
+    assert_eq!(super::font_names::get_name(names, &simplified_chinese)?, "Test Font");
     // Some fonts are named only in the language they were made for.
     let names: IDWriteLocalizedStrings = LocalizedNames(vec![("zh-tw", "測試字型")]).into();
-    assert_eq!(super::get_name(names, &simplified_chinese)?, "測試字型");
+    assert_eq!(super::font_names::get_name(names, &simplified_chinese)?, "測試字型");
     let names: IDWriteLocalizedStrings = LocalizedNames(Vec::new()).into();
-    assert!(super::get_name(names, &simplified_chinese).is_err());
+    assert!(super::font_names::get_name(names, &simplified_chinese).is_err());
     Ok(())
 }
