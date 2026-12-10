@@ -669,6 +669,18 @@ impl WindowsWindowInner {
 
     #[cfg(feature = "accessibility")]
     fn handle_wm_getobject(&self, wparam: WPARAM, lparam: LPARAM) -> Option<isize> {
+        // When the window draws its own titlebar, Windows still keeps
+        // `WS_SYSMENU` / `WS_MINIMIZEBOX` / `WS_MAXIMIZEBOX` so Snap Layouts,
+        // the system menu, and window animations keep working, and collapses
+        // the non-client top inset via `WM_NCCALCSIZE`. Returning `0` (or
+        // falling through to `DefWindowProcW`) for `OBJID_TITLEBAR` makes UIA
+        // instantiate the default non-client TitleBar proxy with offscreen
+        // Minimize/Maximize/Close buttons alongside the app's own caption
+        // buttons. Return `E_NOINTERFACE` so UIA omits the hidden native
+        // titlebar while leaving client-area AccessKit nodes untouched.
+        if let Some(result) = hidden_titlebar_getobject_result(self.hide_title_bar, lparam) {
+            return Some(result);
+        }
         let result = {
             let mut accessibility = self.state.accessibility.borrow_mut();
             let accessibility = accessibility.as_mut()?;
@@ -1511,6 +1523,14 @@ fn get_frame_thicknessy(dpi: u32) -> i32 {
     resize_frame_thickness + padding_thickness
 }
 
+fn hidden_titlebar_getobject_result(hide_title_bar: bool, lparam: LPARAM) -> Option<isize> {
+    if hide_title_bar && (lparam.0 as i32) == OBJID_TITLEBAR.0 {
+        Some(E_NOINTERFACE.0 as isize)
+    } else {
+        None
+    }
+}
+
 fn notify_frame_changed(handle: HWND) {
     unsafe {
         SetWindowPos(
@@ -1533,3 +1553,9 @@ fn notify_frame_changed(handle: HWND) {
         .log_err();
     }
 }
+
+/// The unit tests live in a `*_tests.rs` file so `check file-size`, which
+/// skips those, does not count them against this file.
+#[cfg(test)]
+#[path = "events_tests.rs"]
+mod tests;
