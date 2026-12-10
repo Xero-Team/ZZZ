@@ -2111,7 +2111,8 @@ fn test_drag_cursor_applies_before_next_paint(cx: &mut TestAppContext) {
 #[gpui::test]
 fn test_external_file_drop_after_key_down(cx: &mut TestAppContext) {
     use crate::{
-        ExternalPaths, FileDropEvent, InputEvent as _, InteractiveElement as _, KeyDownEvent, Keystroke,
+        ExternalPaths, FileDropEvent, InputEvent as _, InteractiveElement as _, KeyDownEvent,
+        Keystroke,
     };
     use std::cell::RefCell;
     use std::path::PathBuf;
@@ -2121,11 +2122,13 @@ fn test_external_file_drop_after_key_down(cx: &mut TestAppContext) {
     impl Render for FileDropView {
         fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
             let observed_drops = self.0.clone();
-            div().size_full().on_drop(move |paths: &ExternalPaths, _, _| {
-                observed_drops
-                    .borrow_mut()
-                    .extend(paths.paths().iter().cloned())
-            })
+            div()
+                .size_full()
+                .on_drop(move |paths: &ExternalPaths, _, _| {
+                    observed_drops
+                        .borrow_mut()
+                        .extend(paths.paths().iter().cloned())
+                })
         }
     }
 
