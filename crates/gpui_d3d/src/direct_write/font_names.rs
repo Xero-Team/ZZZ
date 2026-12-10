@@ -1,6 +1,6 @@
 //! Font family names and OpenType feature tags as DirectWrite reports them.
 
-use ::util::ResultExt as _;
+use ::util::{ResultExt as _, maybe};
 use anyhow::Result;
 use gpui::{Font, FontFeatures};
 use windows::{Win32::Graphics::DirectWrite::*, core::*};
@@ -28,6 +28,77 @@ pub(crate) fn get_font_names_from_collection(
         }
 
         result
+    }
+}
+
+/// The typographic family names of a collection's fonts, in the locale's
+/// language where a font has it.
+pub(crate) fn get_typographic_names_from_collection(
+    collection: &IDWriteFontCollection1,
+    locale: &HSTRING,
+) -> impl Iterator<Item = String> {
+    // SAFETY: `collection` is a valid font collection, and `locale` outlives
+    // the call.
+    let names = unsafe {
+        maybe!({
+            collection
+                .GetFontSet()
+                .log_err()?
+                .GetPropertyValues2(DWRITE_FONT_PROPERTY_ID_TYPOGRAPHIC_FAMILY_NAME, locale)
+                .log_err()
+        })
+    };
+    names.into_iter().flat_map(|names| {
+        // SAFETY: `names` is a valid string list.
+        let count = unsafe { names.GetCount() };
+        (0..count).filter_map(move |index| {
+            // SAFETY: `index` is below the list's count, and `name` has room
+            // for the string and its null terminator.
+            unsafe {
+                let length = names.GetStringLength(index).log_err()? as usize;
+                let mut name = vec![0u16; length + 1];
+                names.GetString(index, &mut name).log_err()?;
+                Some(String::from_utf16_lossy(&name[..length]))
+            }
+        })
+    })
+}
+
+/// Returns the weight-stretch-style family name of the fonts in `fontset` whose
+/// typographic family name is `typographic_family`.
+///
+/// `IDWriteFontSet::GetMatchingFonts` and text formats only match the
+/// weight-stretch-style family name. A font with axes other than weight,
+/// stretch and style, such as a variable font with a `MONO` axis, puts those
+/// axes' instance names in that name ("Google Sans Code Monospace"), so its
+/// typographic family name ("Google Sans Code") alone matches nothing.
+pub(crate) fn wws_family_for_typographic_family(
+    fontset: &IDWriteFontSet,
+    typographic_family: &HSTRING,
+) -> Option<HSTRING> {
+    let property = DWRITE_FONT_PROPERTY {
+        propertyId: DWRITE_FONT_PROPERTY_ID_TYPOGRAPHIC_FAMILY_NAME,
+        propertyValue: PCWSTR(typographic_family.as_ptr()),
+        localeName: PCWSTR::null(),
+    };
+    // SAFETY: `property` borrows `typographic_family`, which outlives the call.
+    let fonts = unsafe { fontset.GetMatchingFonts2(&[property]).log_err()? };
+    // SAFETY: `fonts` is a valid font set returned by DirectWrite.
+    let families = unsafe {
+        fonts
+            .GetPropertyValues(DWRITE_FONT_PROPERTY_ID_WEIGHT_STRETCH_STYLE_FAMILY_NAME)
+            .log_err()?
+    };
+    // SAFETY: `families` is a valid string list, and `name` has room for the
+    // string and its null terminator.
+    unsafe {
+        if families.GetCount() == 0 {
+            return None;
+        }
+        let len = families.GetStringLength(0).log_err()?;
+        let mut name = vec![0u16; len as usize + 1];
+        families.GetString(0, &mut name).log_err()?;
+        Some(HSTRING::from_wide(&name[..len as usize]))
     }
 }
 
