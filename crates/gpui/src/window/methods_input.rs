@@ -236,6 +236,14 @@ impl Window {
         self.interaction.last_input_modality = match &event {
             PlatformInput::KeyDown(_) => InputModality::Keyboard,
             PlatformInput::MouseMove(_) | PlatformInput::MouseDown(_) => InputModality::Mouse,
+            // The platform reports a file dragged in from another application through these
+            // events instead of mouse events, so without this a drop after a key press would
+            // find nothing hovered.
+            PlatformInput::FileDrop(
+                FileDropEvent::Entered { .. }
+                | FileDropEvent::Pending { .. }
+                | FileDropEvent::Submit { .. },
+            ) => InputModality::Mouse,
             _ => self.interaction.last_input_modality,
         };
         if self.interaction.last_input_modality != old_modality {

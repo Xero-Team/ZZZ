@@ -2107,3 +2107,64 @@ fn test_drag_cursor_applies_before_next_paint(cx: &mut TestAppContext) {
         CursorStyle::IBeam
     );
 }
+
+#[gpui::test]
+fn test_external_file_drop_after_key_down(cx: &mut TestAppContext) {
+    use crate::{
+        ExternalPaths, FileDropEvent, InputEvent as _, InteractiveElement as _, KeyDownEvent, Keystroke,
+    };
+    use std::cell::RefCell;
+    use std::path::PathBuf;
+
+    struct FileDropView(Rc<RefCell<Vec<PathBuf>>>);
+
+    impl Render for FileDropView {
+        fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+            let observed_drops = self.0.clone();
+            div().size_full().on_drop(move |paths: &ExternalPaths, _, _| {
+                observed_drops
+                    .borrow_mut()
+                    .extend(paths.paths().iter().cloned())
+            })
+        }
+    }
+
+    let observed_drops = Rc::new(RefCell::new(Vec::new()));
+    let window: AnyWindowHandle = cx
+        .add_window({
+            let observed_drops = observed_drops.clone();
+            move |_, _| FileDropView(observed_drops)
+        })
+        .into();
+    let dropped_path = PathBuf::from("/tmp/dropped-after-key-down");
+    let position = point(px(30.), px(30.));
+
+    let update_result = cx.update_window(window, |_, window, cx| {
+        window.draw(cx).clear();
+        window.dispatch_event(
+            PlatformInput::KeyDown(KeyDownEvent {
+                keystroke: Keystroke::parse("down").expect("valid keystroke"),
+                is_held: false,
+                prefer_character_input: false,
+            }),
+            cx,
+        );
+        assert!(window.last_input_was_keyboard());
+
+        window.dispatch_event(
+            FileDropEvent::Entered {
+                position,
+                paths: ExternalPaths([dropped_path.clone()].into_iter().collect()),
+            }
+            .to_platform_input(),
+            cx,
+        );
+        window.dispatch_event(FileDropEvent::Pending { position }.to_platform_input(), cx);
+        window.dispatch_event(FileDropEvent::Submit { position }.to_platform_input(), cx);
+    });
+    assert!(
+        update_result.is_ok(),
+        "failed to drop files: {update_result:?}"
+    );
+    assert_eq!(observed_drops.borrow().as_slice(), [dropped_path]);
+}
