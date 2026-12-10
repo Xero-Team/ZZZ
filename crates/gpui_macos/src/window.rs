@@ -1,4 +1,5 @@
 mod display_link;
+mod simple_fullscreen;
 
 use crate::capabilities::{macos_capabilities, macos_window_controls};
 use crate::{
@@ -50,6 +51,10 @@ use objc2_foundation::{
 };
 use parking_lot::Mutex;
 use raw_window_handle as rwh;
+use simple_fullscreen::{
+    SimpleFullscreenPlan, SimpleFullscreenState, apply_simple_fullscreen_plan,
+    pop_simple_fullscreen_presentation_options,
+};
 use smallvec::SmallVec;
 use std::{
     cell::Cell,
@@ -522,94 +527,6 @@ struct TrafficLightButtons {
     close: Retained<Objc2NSButton>,
     minimize: Retained<Objc2NSButton>,
     zoom: Retained<Objc2NSButton>,
-}
-
-const NS_APPLICATION_PRESENTATION_AUTO_HIDE_DOCK: NSUInteger = 1 << 0;
-const NS_APPLICATION_PRESENTATION_AUTO_HIDE_MENU_BAR: NSUInteger = 1 << 2;
-
-struct SimpleFullscreenState {
-    frame: NSRect,
-    bounds: Bounds<Pixels>,
-    style_mask: NSWindowStyleMask,
-}
-
-enum SimpleFullscreenPlan {
-    Enter { screen_frame: NSRect },
-    Exit(SimpleFullscreenState),
-}
-
-struct SimpleFullscreenAppState {
-    window_count: usize,
-    saved_presentation_options: NSUInteger,
-}
-
-static SIMPLE_FULLSCREEN_APP_STATE: Mutex<Option<SimpleFullscreenAppState>> = Mutex::new(None);
-
-fn push_simple_fullscreen_presentation_options(_: MainThreadMarker) {
-    let mut app_state = SIMPLE_FULLSCREEN_APP_STATE.lock();
-    if let Some(app_state) = app_state.as_mut() {
-        app_state.window_count += 1
-    } else {
-        // SAFETY: the marker proves this runs on the main thread, where AppKit allows
-        // reading and setting the application's presentation options.
-        unsafe {
-            let app: *mut AnyObject = msg_send![class!(NSApplication), sharedApplication];
-            let saved_presentation_options: NSUInteger = msg_send![app, presentationOptions];
-            let _: () = msg_send![
-                app,
-                setPresentationOptions: NS_APPLICATION_PRESENTATION_AUTO_HIDE_DOCK
-                    | NS_APPLICATION_PRESENTATION_AUTO_HIDE_MENU_BAR
-            ];
-            *app_state = Some(SimpleFullscreenAppState {
-                window_count: 1,
-                saved_presentation_options,
-            });
-        }
-    }
-}
-
-fn pop_simple_fullscreen_presentation_options(_: MainThreadMarker) {
-    let mut app_state = SIMPLE_FULLSCREEN_APP_STATE.lock();
-    if let Some(state) = app_state.as_mut() {
-        state.window_count = state.window_count.saturating_sub(1);
-        if state.window_count == 0 {
-            // SAFETY: the marker proves this runs on the main thread, where AppKit allows
-            // setting the application's presentation options.
-            unsafe {
-                let app: *mut AnyObject = msg_send![class!(NSApplication), sharedApplication];
-                let _: () = msg_send![
-                    app,
-                    setPresentationOptions: state.saved_presentation_options
-                ];
-            }
-            *app_state = None;
-        }
-    }
-}
-
-unsafe fn apply_simple_fullscreen_plan(
-    native_window: *mut AnyObject,
-    native_view: *mut AnyObject,
-    plan: SimpleFullscreenPlan,
-    main_thread: MainThreadMarker,
-) {
-    unsafe {
-        match plan {
-            SimpleFullscreenPlan::Exit(saved) => {
-                pop_simple_fullscreen_presentation_options(main_thread);
-                let _: () = msg_send![native_window, setStyleMask: saved.style_mask];
-                let _: () = msg_send![native_window, setFrame: saved.frame display: Bool::YES];
-            }
-            SimpleFullscreenPlan::Enter { screen_frame } => {
-                push_simple_fullscreen_presentation_options(main_thread);
-                let _: () = msg_send![native_window, setStyleMask: NSWindowStyleMask::Borderless];
-                let _: () = msg_send![native_window, setFrame: screen_frame display: Bool::YES];
-            }
-        }
-
-        let _: () = msg_send![native_window, makeKeyAndOrderFront: ptr::null_mut::<AnyObject>()];
-        let _: () = msg_send![native_window, makeFirstResponder: native_view];
-    }
 }
 
 struct MacWindowState {

@@ -345,9 +345,11 @@ impl WindowsWindowInner {
         // WM_MOUSELEAVE is sent when the mouse moves between the client and non-client area.
         // GPUI handles input in both, so it shouldn't count as leaving the window.
         let mut cursor = POINT::default();
-        if unsafe { GetCursorPos(&mut cursor) }.is_ok()
-            && unsafe { WindowFromPoint(cursor) } == handle
-        {
+        // SAFETY: both calls only read the current cursor position and the window
+        // under it, and a rejected position leaves the zeroed `POINT` unused.
+        let over_window =
+            unsafe { GetCursorPos(&mut cursor).is_ok() && WindowFromPoint(cursor) == handle };
+        if over_window {
             return Some(0);
         }
         self.state.hovered.set(false);

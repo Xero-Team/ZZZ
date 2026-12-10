@@ -65,6 +65,7 @@ mod action_availability;
 mod content_mask;
 mod element_id;
 mod handles;
+mod inspector;
 mod methods;
 mod methods_input;
 mod methods_paint;

@@ -11,6 +11,8 @@ pub(crate) fn get_font_names_from_collection(
     collection: &IDWriteFontCollection1,
     locale: &HSTRING,
 ) -> Vec<String> {
+    // SAFETY: indices are below `GetFontFamilyCount()`, and every object this
+    // reads is owned by `collection` or by a local of this loop.
     unsafe {
         let mut result = Vec::new();
         let family_count = collection.GetFontFamilyCount();
@@ -103,10 +105,17 @@ pub(crate) fn wws_family_for_typographic_family(
 }
 
 pub(crate) fn font_face_to_font(font_face: &IDWriteFontFace3, locale: &HSTRING) -> Option<Font> {
-    let localized_family_name = unsafe { font_face.GetFamilyNames().log_err() }?;
+    // SAFETY: `font_face` is a valid face, whose accessors take no caller-side
+    // precondition and return owned values.
+    let (family_names, weight, style) = unsafe {
+        (
+            font_face.GetFamilyNames(),
+            font_face.GetWeight(),
+            font_face.GetStyle(),
+        )
+    };
+    let localized_family_name = family_names.log_err()?;
     let family_name = get_name(localized_family_name, locale).log_err()?;
-    let weight = unsafe { font_face.GetWeight() };
-    let style = unsafe { font_face.GetStyle() };
     Some(Font {
         family: family_name.into(),
         features: FontFeatures::default(),
@@ -143,10 +152,14 @@ pub(crate) fn apply_font_features(
             continue;
         }
 
+        // SAFETY: `direct_write_features` is a typography object owned by the
+        // caller, and the feature tag comes from `FontFeatures`.
         unsafe {
             direct_write_features.AddFontFeature(make_direct_write_feature(tag, *value))?;
         }
     }
+    // SAFETY: as above; DirectWrite enables `liga`, `clig` and `calt` unless the
+    // caller turns them off, so they are always added.
     unsafe {
         direct_write_features.AddFontFeature(feature_liga)?;
         direct_write_features.AddFontFeature(feature_clig)?;
@@ -181,8 +194,11 @@ const fn make_direct_write_tag(tag_name: &str) -> DWRITE_FONT_FEATURE_TAG {
 pub(super) fn get_name(string: IDWriteLocalizedStrings, locale: &HSTRING) -> Result<String> {
     let mut locale_name_index = 0u32;
     let mut exists = BOOL(0);
+    // SAFETY: `locale_name_index` and `exists` are locals this call writes, and
+    // every locale name is a valid `PCWSTR`.
     unsafe { string.FindLocaleName(locale, &mut locale_name_index, &mut exists as _)? };
     if !exists.as_bool() {
+        // SAFETY: as above, with the default locale name.
         unsafe {
             string.FindLocaleName(
                 DEFAULT_LOCALE_NAME,
@@ -200,8 +216,11 @@ pub(super) fn get_name(string: IDWriteLocalizedStrings, locale: &HSTRING) -> Res
         }
     }
 
+    // SAFETY: `locale_name_index` is an index into `string` and `name_vec` has
+    // room for the string and its null terminator.
     let name_length = unsafe { string.GetStringLength(locale_name_index) }? as usize;
     let mut name_vec = vec![0u16; name_length + 1];
+    // SAFETY: as above; DirectWrite writes at most `name_length` units.
     unsafe {
         string.GetString(locale_name_index, &mut name_vec)?;
     }
