@@ -903,3 +903,68 @@ fn families_are_found_by_typographic_name() -> Result<()> {
     }
     Ok(())
 }
+
+#[test]
+fn variable_font_draws_bold_with_its_bold_instance() -> Result<()> {
+    let devices = DirectXDevices::new()?;
+    let fonts = DirectWriteTextSystem::new(&devices)?;
+    fonts.add_fonts(vec![Cow::Borrowed(include_bytes!(
+        "../../gpui/test_fonts/GpuiTestVariable.ttf"
+    ))])?;
+    let family = "GpuiTestVariable";
+    let regular = fonts.font_id(&gpui::font(family))?;
+    let bold = fonts.font_id(&Font {
+        weight: FontWeight::BOLD,
+        ..gpui::font(family)
+    })?;
+    assert_ne!(regular, bold);
+
+    let ink_width = |font_id: gpui::FontId| -> Result<i32> {
+        let glyph_id = fonts.glyph_for_char(font_id, 'l').expect("glyph for 'l'");
+        let params = RenderGlyphParams {
+            font_id,
+            glyph_id,
+            font_size: px(64.),
+            subpixel_variant: Default::default(),
+            scale_factor: 1.,
+            is_emoji: false,
+            subpixel_rendering: false,
+            dilation: 0,
+            synthetic_bold: Default::default(),
+            synthetic_italic: Default::default(),
+        };
+        Ok(fonts.glyph_raster_info(&params)?.bounds.size.width.0)
+    };
+    let (regular_width, bold_width) = (ink_width(regular)?, ink_width(bold)?);
+    assert!(
+        bold_width > regular_width,
+        "bold stem {bold_width} should be wider than regular stem {regular_width}"
+    );
+
+    let layout = fonts.layout_line(
+        "thin bold",
+        px(16.),
+        &[
+            FontRun {
+                font_id: regular,
+                len: 5,
+                font_style: FontStyle::Normal,
+                font_weight: FontWeight::NORMAL,
+            },
+            FontRun {
+                font_id: bold,
+                len: 4,
+                font_style: FontStyle::Normal,
+                font_weight: FontWeight::BOLD,
+            },
+        ],
+    );
+    let font_ids = layout
+        .runs
+        .iter()
+        .flat_map(|run| run.glyphs.iter().map(|_| run.font_id))
+        .collect::<Vec<_>>();
+    assert_eq!(font_ids[..5], [regular; 5]);
+    assert_eq!(font_ids[5..], [bold; 4]);
+    Ok(())
+}

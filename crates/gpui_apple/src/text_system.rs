@@ -63,6 +63,43 @@ use crate::open_type::apply_features_and_fallbacks;
 )]
 const kCGImageAlphaOnly: u32 = 7;
 
+/// Loads each font in `bytes` as its own handle: the named instances of a
+/// variable font (Regular, Bold, ...), the fonts of a collection, or the one
+/// font of any other font file.
+///
+/// Loading the data as a single font would offer only a variable font's
+/// default instance and a collection's first font.
+fn fonts_in_data(bytes: Cow<'static, [u8]>) -> Result<Vec<Handle>> {
+    unsafe extern "C" {
+        fn CTFontManagerCreateFontDescriptorsFromData(
+            data: core_foundation::data::CFDataRef,
+        ) -> CFArrayRef;
+    }
+    let data = core_foundation::data::CFData::from_arc(Arc::new(bytes));
+    // SAFETY: `data` is a valid CFData. The function follows the Create Rule,
+    // so the returned array is owned here and wrapped exactly once.
+    let descriptors = unsafe {
+        let array_ref = CTFontManagerCreateFontDescriptorsFromData(data.as_concrete_TypeRef());
+        if array_ref.is_null() {
+            return Err(anyhow!("Could not load font data."));
+        }
+        CFArray::<CTFontDescriptor>::wrap_under_create_rule(array_ref)
+    };
+    if descriptors.is_empty() {
+        return Err(anyhow!("Font data contains no fonts."));
+    }
+    Ok(descriptors
+        .iter()
+        .map(|descriptor| {
+            let font = core_text::font::new_from_descriptor(&descriptor, 16.0);
+            // SAFETY: `font` is a valid Core Text font that keeps its own
+            // reference to the font data.
+            let font = unsafe { font_kit::loaders::core_text::Font::from_native_font(&font) };
+            Handle::from_native(&font)
+        })
+        .collect())
+}
+
 /// Apple text system using CoreText for font shaping.
 pub struct AppleTextSystem(RwLock<AppleTextSystemState>);
 
@@ -271,22 +308,11 @@ fn font_smoothing_allowed_by_user() -> bool {
 
 impl AppleTextSystemState {
     fn add_fonts(&mut self, fonts: Vec<Cow<'static, [u8]>>) -> Result<()> {
-        let fonts = fonts
-            .into_iter()
-            .map(|bytes| match bytes {
-                Cow::Borrowed(embedded_font) => {
-                    let data_provider = unsafe {
-                        core_graphics::data_provider::CGDataProvider::from_slice(embedded_font)
-                    };
-                    let font = core_graphics::font::CGFont::from_data_provider(data_provider)
-                        .map_err(|()| anyhow!("Could not load an embedded font."))?;
-                    let font = font_kit::loaders::core_text::Font::from_core_graphics_font(font);
-                    Ok(Handle::from_native(&font))
-                }
-                Cow::Owned(bytes) => Ok(Handle::from_memory(Arc::new(bytes), 0)),
-            })
-            .collect::<Result<Vec<_>>>()?;
-        self.memory_source.add_fonts(fonts.into_iter())?;
+        let mut handles = Vec::new();
+        for bytes in fonts {
+            handles.extend(fonts_in_data(bytes)?);
+        }
+        self.memory_source.add_fonts(handles.into_iter())?;
         Ok(())
     }
 
