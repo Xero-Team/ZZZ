@@ -2,8 +2,8 @@ use crate::{
     AssetSource, DevicePixels, IsZero, RenderImage, Result, SharedString, Size,
     swap_rgba_pa_to_bgra,
 };
-use image::Frame;
 use icu_properties::{CodePointSetData, props::EmojiPresentation};
+use image::Frame;
 use resvg::tiny_skia::Pixmap;
 use skrifa::{FontRef, MetadataProvider};
 use smallvec::SmallVec;
@@ -13,28 +13,18 @@ use std::{
     sync::{Arc, LazyLock, OnceLock},
 };
 
-#[cfg(target_os = "macos")]
-const EMOJI_FONT_FAMILIES: &[&str] = &["Apple Color Emoji", ".AppleColorEmojiUI"];
-
-#[cfg(target_os = "windows")]
-const EMOJI_FONT_FAMILIES: &[&str] = &["Segoe UI Emoji", "Segoe UI Symbol"];
-
-#[cfg(any(target_os = "linux", target_os = "freebsd"))]
-const EMOJI_FONT_FAMILIES: &[&str] = &[
-    "Noto Color Emoji",
-    "Emoji One",
-    "Twitter Color Emoji",
-    "JoyPixels",
-    "OpenMoji",
-];
-
-#[cfg(not(any(
-    target_os = "macos",
-    target_os = "windows",
-    target_os = "linux",
-    target_os = "freebsd",
-)))]
-const EMOJI_FONT_FAMILIES: &[&str] = &[];
+const EMOJI_FONT_FAMILIES: &[&str] = cfg_select! {
+    target_os = "macos" => &["Apple Color Emoji", ".AppleColorEmojiUI"],
+    target_os = "windows" => &["Segoe UI Emoji", "Segoe UI Symbol"],
+    any(target_os = "linux", target_os = "freebsd") => &[
+        "Noto Color Emoji",
+        "Emoji One",
+        "Twitter Color Emoji",
+        "JoyPixels",
+        "OpenMoji",
+    ],
+    _ => &[],
+};
 
 fn is_emoji_presentation(c: char) -> bool {
     CodePointSetData::new::<EmojiPresentation>().contains(c)

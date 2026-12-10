@@ -22,6 +22,7 @@ struct ViewCacheKey {
     bounds: Bounds<Pixels>,
     content_mask: ContentMask<Pixels>,
     text_style: TextStyle,
+    rem_size: Pixels,
     opacity: f32,
 }
 
@@ -154,6 +155,7 @@ impl Element for AnyView {
                 |element_state, window| {
                     let content_mask = window.content_mask();
                     let text_style = window.text_style();
+                    let rem_size = window.rem_size();
                     let opacity = window.element_opacity();
 
                     // Opacity is compared by bits so that a NaN opacity still matches
@@ -162,6 +164,7 @@ impl Element for AnyView {
                         && element_state.cache_key.bounds == bounds
                         && element_state.cache_key.content_mask == content_mask
                         && element_state.cache_key.text_style == text_style
+                        && element_state.cache_key.rem_size == rem_size
                         && element_state.cache_key.opacity.to_bits() == opacity.to_bits()
                         && !window.is_view_dirty(self.entity_id())
                         && !window.is_refreshing()
@@ -198,6 +201,7 @@ impl Element for AnyView {
                                 bounds,
                                 content_mask,
                                 text_style,
+                                rem_size,
                                 opacity,
                             },
                         },

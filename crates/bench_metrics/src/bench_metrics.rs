@@ -157,12 +157,53 @@ impl HardwareCounter {
     }
 }
 
-#[cfg(target_os = "macos")]
-use darwin as backend;
-#[cfg(target_os = "linux")]
-use perf as backend;
-#[cfg(not(any(target_os = "linux", target_os = "macos")))]
-use unsupported as backend;
+// The platform backend behind `HardwareCounter`. Each provides a `Counter`
+// with `open`, `snapshot`, `verify_advances` and `delta`, and a `Snapshot`
+// type.
+cfg_select! {
+    target_os = "linux" => {
+        use perf as backend;
+    }
+    target_os = "macos" => {
+        use darwin as backend;
+    }
+    _ => {
+        use unsupported as backend;
+
+        /// Fallback backend for platforms without a hardware-counter source.
+        pub mod unsupported {
+            use super::{HardwareEvent, MetricScope};
+            use anyhow::{Result, anyhow};
+
+            pub(super) struct Counter;
+
+            #[doc(hidden)]
+            pub struct Snapshot;
+
+            impl Counter {
+                pub(super) fn open(event: HardwareEvent, scope: MetricScope) -> Result<Self> {
+                    Err(anyhow!(
+                        "hardware counters ({} for {}) are unavailable on this platform",
+                        event.name(),
+                        scope.label()
+                    ))
+                }
+
+                pub(super) fn verify_advances(&self) -> Result<()> {
+                    Ok(())
+                }
+
+                pub(super) fn snapshot(&self) -> Snapshot {
+                    Snapshot
+                }
+
+                pub(super) fn delta(&self, _: &Snapshot, _: &Snapshot) -> f64 {
+                    0.0
+                }
+            }
+        }
+    }
+}
 
 /// Linux backend: `perf_event_open` through the `perf-event2` crate, whose
 /// items are referenced through the `perf_event` path so this module's own
@@ -725,40 +766,6 @@ pub mod darwin {
 
         pub(super) fn delta(&self, start: &Snapshot, end: &Snapshot) -> f64 {
             self.value(end).saturating_sub(self.value(start)) as f64
-        }
-    }
-}
-
-/// Fallback backend for platforms without a hardware-counter source.
-#[cfg(not(any(target_os = "linux", target_os = "macos")))]
-pub mod unsupported {
-    use super::{HardwareEvent, MetricScope};
-    use anyhow::{Result, anyhow};
-
-    pub(super) struct Counter;
-
-    #[doc(hidden)]
-    pub struct Snapshot;
-
-    impl Counter {
-        pub(super) fn open(event: HardwareEvent, scope: MetricScope) -> Result<Self> {
-            Err(anyhow!(
-                "hardware counters ({} for {}) are unavailable on this platform",
-                event.name(),
-                scope.label()
-            ))
-        }
-
-        pub(super) fn verify_advances(&self) -> Result<()> {
-            Ok(())
-        }
-
-        pub(super) fn snapshot(&self) -> Snapshot {
-            Snapshot
-        }
-
-        pub(super) fn delta(&self, _: &Snapshot, _: &Snapshot) -> f64 {
-            0.0
         }
     }
 }
