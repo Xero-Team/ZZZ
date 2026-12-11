@@ -608,7 +608,7 @@ deliverable, and the docs formatting gate is what it has to pass.
 
 ## Next window
 
-`GPUI_LAST_REVIEWED_UPSTREAM` moved to `fff4fc1a98860f7ad9df3b543baec3b7f0c19743` with the second
+`GPUI_LAST_REVIEWED_UPSTREAM` moved to `96d5a490dcbda44d216a09ef2865414f26aa94d2` with the third
 window of 2026-12-10, so the next run walks commits after it, twenty at a time,
 oldest first. Read in this order:
 

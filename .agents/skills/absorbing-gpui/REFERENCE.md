@@ -22,7 +22,7 @@ needs them. Then read only the sections the current step needs.
 Override only when the user supplies a value.
 
 ```text
-GPUI_LAST_REVIEWED_UPSTREAM=fff4fc1a98860f7ad9df3b543baec3b7f0c19743  # 22-commit window, 2026-12-10
+GPUI_LAST_REVIEWED_UPSTREAM=96d5a490dcbda44d216a09ef2865414f26aa94d2  # 1-commit window, 2026-12-11
 GPUI_UPSTREAM_URL=https://github.com/zed-industries/gpui.git
 GPUI_UPSTREAM_REF=refs/heads/main
 GPUI_GIT_DIR=${TMPDIR:-/tmp}/gpui-upstream.git
