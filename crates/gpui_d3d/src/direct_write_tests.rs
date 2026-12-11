@@ -3,6 +3,7 @@
 //! The file is named so `check file-size`, which skips `*_tests.rs`,
 //! does not count it.
 
+use super::font_names::{get_font_names_from_collection, get_typographic_names_from_collection};
 use super::{
     DirectWriteState, DirectWriteTextSystem, GPUState, GlyphLayerTexture,
     premultiplied_bgra_to_straight_bgra,
@@ -11,9 +12,9 @@ use crate::d3d11::directx_devices::DirectXDevices;
 use crate::direct_write::ClusterAnalyzer;
 use anyhow::{Context as _, Result};
 use gpui::{
-    DevicePixels, Font, FontRun, FontStyle, FontWeight, GlyphRasterFormat, PlatformTextSystem,
-    RasterizedGlyph, RenderGlyphParams, Rgba, ShapedLine, TextRun, TextSystem, WindowTextSystem,
-    bounds, point, px, size,
+    DevicePixels, Font, FontFallbacks, FontRun, FontStyle, FontWeight, GlyphRasterFormat,
+    PlatformTextSystem, RasterizedGlyph, RenderGlyphParams, Rgba, ShapedLine, TextRun, TextSystem,
+    WindowTextSystem, bounds, point, px, size,
 };
 use std::{borrow::Cow, ffi::c_void, path::PathBuf, sync::Arc};
 use windows::Win32::Graphics::Direct3D11::{
@@ -21,7 +22,9 @@ use windows::Win32::Graphics::Direct3D11::{
     D3D11_RTV_DIMENSION_TEXTURE2D, D3D11_SUBRESOURCE_DATA, D3D11_TEX2D_RTV, D3D11_TEXTURE2D_DESC,
     D3D11_USAGE_DEFAULT,
 };
-use windows::Win32::Graphics::DirectWrite::{DWRITE_FONT_STRETCH_NORMAL, DWRITE_TEXT_METRICS};
+use windows::Win32::Graphics::DirectWrite::{
+    DWRITE_FONT_STRETCH_NORMAL, DWRITE_TEXT_METRICS, DWRITE_UNICODE_RANGE,
+};
 use windows::Win32::Graphics::Dxgi::Common::{DXGI_FORMAT_B8G8R8A8_UNORM, DXGI_SAMPLE_DESC};
 
 /// Forward-only boundary cursor rebuilt from `ShapedLine::split_at`. ZZZ does
@@ -666,5 +669,302 @@ fn color_emoji_composites_over_cleared_texture() -> Result<()> {
         &[0, 0, 0, 0],
         "uncovered texel retained the poison from the uninitialized render target"
     );
+    Ok(())
+}
+
+#[test]
+fn font_names_fall_back_to_the_first_name() -> Result<()> {
+    use windows::{
+        Win32::{
+            Foundation::{E_INVALIDARG, ERROR_INSUFFICIENT_BUFFER},
+            Graphics::DirectWrite::{IDWriteLocalizedStrings, IDWriteLocalizedStrings_Impl},
+        },
+        core::{BOOL, HSTRING, PCWSTR, PWSTR, implement},
+    };
+
+    /// Family names by locale, as DirectWrite hands them out.
+    #[implement(IDWriteLocalizedStrings)]
+    struct LocalizedNames(Vec<(&'static str, &'static str)>);
+
+    impl LocalizedNames {
+        fn entry(&self, index: u32) -> windows::core::Result<(&'static str, &'static str)> {
+            self.0
+                .get(index as usize)
+                .copied()
+                .ok_or_else(|| E_INVALIDARG.into())
+        }
+    }
+
+    fn write_wide(text: &str, buffer: PWSTR, size: u32) -> windows::core::Result<()> {
+        let wide: Vec<u16> = text.encode_utf16().chain(Some(0)).collect();
+        if wide.len() > size as usize {
+            return Err(ERROR_INSUFFICIENT_BUFFER.to_hresult().into());
+        }
+        // SAFETY: the caller's buffer holds `size` UTF-16 units, at least `wide.len()`.
+        unsafe { std::ptr::copy_nonoverlapping(wide.as_ptr(), buffer.0, wide.len()) };
+        Ok(())
+    }
+
+    impl IDWriteLocalizedStrings_Impl for LocalizedNames_Impl {
+        fn GetCount(&self) -> u32 {
+            self.0.len() as u32
+        }
+
+        fn FindLocaleName(
+            &self,
+            locale_name: &PCWSTR,
+            index: *mut u32,
+            exists: *mut BOOL,
+        ) -> windows::core::Result<()> {
+            // SAFETY: the caller passes a NUL-terminated locale name.
+            let locale_name = unsafe { locale_name.to_string() }?;
+            let found = self
+                .0
+                .iter()
+                .position(|(locale, _)| locale.eq_ignore_ascii_case(&locale_name));
+            // SAFETY: the caller passes valid pointers for both results. Like DirectWrite,
+            // a locale that isn't there answers `UINT_MAX`.
+            unsafe {
+                *index = found.map_or(u32::MAX, |found| found as u32);
+                *exists = found.is_some().into();
+            }
+            Ok(())
+        }
+
+        fn GetLocaleNameLength(&self, index: u32) -> windows::core::Result<u32> {
+            Ok(self.entry(index)?.0.encode_utf16().count() as u32)
+        }
+
+        fn GetLocaleName(
+            &self,
+            index: u32,
+            locale_name: PWSTR,
+            size: u32,
+        ) -> windows::core::Result<()> {
+            write_wide(self.entry(index)?.0, locale_name, size)
+        }
+
+        fn GetStringLength(&self, index: u32) -> windows::core::Result<u32> {
+            Ok(self.entry(index)?.1.encode_utf16().count() as u32)
+        }
+
+        fn GetString(&self, index: u32, buffer: PWSTR, size: u32) -> windows::core::Result<()> {
+            write_wide(self.entry(index)?.1, buffer, size)
+        }
+    }
+
+    let simplified_chinese = HSTRING::from("zh-CN");
+    let names: IDWriteLocalizedStrings =
+        LocalizedNames(vec![("zh-tw", "測試字型"), ("en-us", "Test Font")]).into();
+    assert_eq!(
+        super::font_names::get_name(names, &simplified_chinese)?,
+        "Test Font"
+    );
+    // Some fonts are named only in the language they were made for.
+    let names: IDWriteLocalizedStrings = LocalizedNames(vec![("zh-tw", "測試字型")]).into();
+    assert_eq!(
+        super::font_names::get_name(names, &simplified_chinese)?,
+        "測試字型"
+    );
+    let names: IDWriteLocalizedStrings = LocalizedNames(Vec::new()).into();
+    assert!(super::font_names::get_name(names, &simplified_chinese).is_err());
+    Ok(())
+}
+
+#[test]
+fn fallbacks_include_added_fonts() -> Result<()> {
+    let devices = DirectXDevices::new()?;
+    let fonts = DirectWriteTextSystem::new(&devices)?;
+    fonts.add_fonts(vec![
+        Cow::Borrowed(include_bytes!(
+            "../../../assets/fonts/lilex/Lilex-Regular.ttf"
+        )),
+        Cow::Borrowed(include_bytes!("../../gpui/test_fonts/GpuiTestColor.ttf")),
+    ])?;
+    // GpuiTestColor has a glyph for "A" but none for "b".
+    let font_id = fonts.font_id(&Font {
+        family: "GpuiTestColor".into(),
+        fallbacks: Some(FontFallbacks::from_fonts(vec!["Lilex".into()])),
+        ..Default::default()
+    })?;
+    let layout = fonts.layout_line(
+        "Ab",
+        px(16.),
+        &[FontRun {
+            len: 2,
+            font_id,
+            font_style: FontStyle::Normal,
+            font_weight: FontWeight::NORMAL,
+        }],
+    );
+    let family_at = |index: usize| {
+        let run = layout
+            .runs
+            .iter()
+            .find(|run| run.glyphs.iter().any(|glyph| glyph.index == index))?;
+        Some(
+            fonts.state.read().fonts[run.font_id.0]
+                .font_family_h
+                .to_string_lossy(),
+        )
+    };
+    assert_eq!(family_at(0).as_deref(), Some("GpuiTestColor"));
+    assert_eq!(family_at(1).as_deref(), Some("Lilex"));
+    Ok(())
+}
+
+#[test]
+fn fallbacks_cover_characters_of_every_face() -> Result<()> {
+    let devices = DirectXDevices::new()?;
+    let fonts = DirectWriteTextSystem::new(&devices)?;
+    fonts.add_fonts(vec![
+        Cow::Borrowed(include_bytes!("../../gpui/test_fonts/GpuiTestVariable.ttf")),
+        Cow::Borrowed(include_bytes!(
+            "../../gpui/test_fonts/GpuiTestFallback-Regular.ttf"
+        )),
+        Cow::Borrowed(include_bytes!(
+            "../../gpui/test_fonts/GpuiTestFallback-Bold.ttf"
+        )),
+    ])?;
+    // GpuiTestVariable has a glyph for "b" but none for "x", which only
+    // GpuiTestFallback's Bold face has.
+    let font_id = fonts.font_id(&Font {
+        family: "GpuiTestVariable".into(),
+        weight: FontWeight::BOLD,
+        fallbacks: Some(FontFallbacks::from_fonts(vec!["GpuiTestFallback".into()])),
+        ..Default::default()
+    })?;
+    let layout = fonts.layout_line(
+        "bx",
+        px(16.),
+        &[FontRun {
+            len: 2,
+            font_id,
+            font_style: FontStyle::Normal,
+            font_weight: FontWeight::BOLD,
+        }],
+    );
+    let family_at = |index: usize| {
+        let run = layout
+            .runs
+            .iter()
+            .find(|run| run.glyphs.iter().any(|glyph| glyph.index == index))?;
+        Some(
+            fonts.state.read().fonts[run.font_id.0]
+                .font_family_h
+                .to_string_lossy(),
+        )
+    };
+    assert_eq!(family_at(1).as_deref(), Some("GpuiTestFallback"));
+    Ok(())
+}
+
+#[test]
+fn test_merge_unicode_ranges() {
+    let range = |first, last| DWRITE_UNICODE_RANGE { first, last };
+    let mut ranges = vec![
+        range(0x80, 0xff),
+        range(0x20, 0x7e),
+        range(0x7f, 0x7f),
+        range(0x100, 0x120),
+        range(0x200, 0x210),
+        range(0x205, 0x208),
+    ];
+    super::merge_unicode_ranges(&mut ranges);
+    let ranges: Vec<_> = ranges.iter().map(|r| (r.first, r.last)).collect();
+    assert_eq!(ranges, [(0x20, 0x120), (0x200, 0x210)]);
+}
+
+#[test]
+fn families_are_found_by_typographic_name() -> Result<()> {
+    let devices = DirectXDevices::new()?;
+    let fonts = DirectWriteTextSystem::new(&devices)?;
+    // Typographic names no weight-stretch-style family has, such as
+    // Windows 11's Segoe UI Variable, whose optical size axis splits it
+    // into "Segoe UI Variable Text" and others.
+    let typographic_only: Vec<String> = {
+        let state = fonts.state.read();
+        let locale = &fonts.components.locale;
+        let wws_names = get_font_names_from_collection(&state.system_font_collection, locale);
+        get_typographic_names_from_collection(&state.system_font_collection, locale)
+            .filter(|name| !wws_names.contains(name))
+            .collect()
+    };
+    let all_font_names = fonts.all_font_names();
+    for family in typographic_only {
+        assert!(all_font_names.contains(&family), "{family} is not listed");
+        for weight in [FontWeight::NORMAL, FontWeight::BOLD] {
+            fonts.font_id(&Font {
+                family: family.clone().into(),
+                weight,
+                ..Default::default()
+            })?;
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn variable_font_draws_bold_with_its_bold_instance() -> Result<()> {
+    let devices = DirectXDevices::new()?;
+    let fonts = DirectWriteTextSystem::new(&devices)?;
+    fonts.add_fonts(vec![Cow::Borrowed(include_bytes!(
+        "../../gpui/test_fonts/GpuiTestVariable.ttf"
+    ))])?;
+    let family = "GpuiTestVariable";
+    let regular = fonts.font_id(&gpui::font(family))?;
+    let bold = fonts.font_id(&Font {
+        weight: FontWeight::BOLD,
+        ..gpui::font(family)
+    })?;
+    assert_ne!(regular, bold);
+
+    let ink_width = |font_id: gpui::FontId| -> Result<i32> {
+        let glyph_id = fonts.glyph_for_char(font_id, 'l').expect("glyph for 'l'");
+        let params = RenderGlyphParams {
+            font_id,
+            glyph_id,
+            font_size: px(64.),
+            subpixel_variant: Default::default(),
+            scale_factor: 1.,
+            is_emoji: false,
+            subpixel_rendering: false,
+            dilation: 0,
+            synthetic_bold: Default::default(),
+            synthetic_italic: Default::default(),
+        };
+        Ok(fonts.glyph_raster_info(&params)?.bounds.size.width.0)
+    };
+    let (regular_width, bold_width) = (ink_width(regular)?, ink_width(bold)?);
+    assert!(
+        bold_width > regular_width,
+        "bold stem {bold_width} should be wider than regular stem {regular_width}"
+    );
+
+    let layout = fonts.layout_line(
+        "thin bold",
+        px(16.),
+        &[
+            FontRun {
+                font_id: regular,
+                len: 5,
+                font_style: FontStyle::Normal,
+                font_weight: FontWeight::NORMAL,
+            },
+            FontRun {
+                font_id: bold,
+                len: 4,
+                font_style: FontStyle::Normal,
+                font_weight: FontWeight::BOLD,
+            },
+        ],
+    );
+    let font_ids = layout
+        .runs
+        .iter()
+        .flat_map(|run| run.glyphs.iter().map(|_| run.font_id))
+        .collect::<Vec<_>>();
+    assert_eq!(font_ids[..5], [regular; 5]);
+    assert_eq!(font_ids[5..], [bold; 4]);
     Ok(())
 }

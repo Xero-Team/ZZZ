@@ -83,7 +83,7 @@ impl TestWindow {
             None => Arc::new(HeadlessAtlas::default()),
         };
         Self(Rc::new(Mutex::new(TestWindowState {
-            bounds: params.bounds,
+            bounds: params.window_bounds.get_bounds(),
             display,
             platform,
             handle,

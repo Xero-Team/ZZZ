@@ -2107,3 +2107,127 @@ fn test_drag_cursor_applies_before_next_paint(cx: &mut TestAppContext) {
         CursorStyle::IBeam
     );
 }
+
+#[gpui::test]
+fn test_external_file_drop_after_key_down(cx: &mut TestAppContext) {
+    use crate::{
+        ExternalPaths, FileDropEvent, InputEvent as _, InteractiveElement as _, KeyDownEvent,
+        Keystroke,
+    };
+    use std::cell::RefCell;
+    use std::path::PathBuf;
+
+    struct FileDropView(Rc<RefCell<Vec<PathBuf>>>);
+
+    impl Render for FileDropView {
+        fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+            let observed_drops = self.0.clone();
+            div()
+                .size_full()
+                .on_drop(move |paths: &ExternalPaths, _, _| {
+                    observed_drops
+                        .borrow_mut()
+                        .extend(paths.paths().iter().cloned())
+                })
+        }
+    }
+
+    let observed_drops = Rc::new(RefCell::new(Vec::new()));
+    let window: AnyWindowHandle = cx
+        .add_window({
+            let observed_drops = observed_drops.clone();
+            move |_, _| FileDropView(observed_drops)
+        })
+        .into();
+    let dropped_path = PathBuf::from("/tmp/dropped-after-key-down");
+    let position = point(px(30.), px(30.));
+
+    let update_result = cx.update_window(window, |_, window, cx| {
+        window.draw(cx).clear();
+        window.dispatch_event(
+            PlatformInput::KeyDown(KeyDownEvent {
+                keystroke: Keystroke::parse("down").expect("valid keystroke"),
+                is_held: false,
+                prefer_character_input: false,
+            }),
+            cx,
+        );
+        assert!(window.last_input_was_keyboard());
+
+        window.dispatch_event(
+            FileDropEvent::Entered {
+                position,
+                paths: ExternalPaths([dropped_path.clone()].into_iter().collect()),
+            }
+            .to_platform_input(),
+            cx,
+        );
+        window.dispatch_event(FileDropEvent::Pending { position }.to_platform_input(), cx);
+        window.dispatch_event(FileDropEvent::Submit { position }.to_platform_input(), cx);
+    });
+    assert!(
+        update_result.is_ok(),
+        "failed to drop files: {update_result:?}"
+    );
+    assert_eq!(observed_drops.borrow().as_slice(), [dropped_path]);
+}
+
+#[gpui::test]
+fn cached_view_follows_rem_size(cx: &mut TestAppContext) {
+    use crate::{Entity, StyleRefinement, rems, rgb};
+
+    struct Child;
+
+    impl Render for Child {
+        fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+            div().w(rems(2.)).h(px(10.)).bg(rgb(0xff0000))
+        }
+    }
+
+    struct Root {
+        child: Entity<Child>,
+    }
+
+    impl Render for Root {
+        fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+            div().size(px(200.)).child(
+                crate::AnyView::from(self.child.clone())
+                    .cached(StyleRefinement::default().size(px(100.))),
+            )
+        }
+    }
+
+    fn child_width(
+        window: crate::WindowHandle<Root>,
+        cx: &mut TestAppContext,
+        update: impl FnOnce(&mut Window),
+    ) -> Pixels {
+        window
+            .update(cx, |_, window, cx| {
+                update(window);
+                cx.notify();
+            })
+            .expect("update root");
+        cx.update_window(window.into(), |_, window, cx| {
+            window.draw(cx).clear();
+            let quads = &window.interaction.rendered_frame.scene.quads;
+            assert_eq!(quads.len(), 1);
+            px(quads.first().expect("child quad").bounds.size.width.0 / window.scale_factor())
+        })
+        .expect("draw window")
+    }
+
+    let child = cx.new(|_| Child);
+    let window = cx.add_window(|_, _| Root { child });
+
+    assert_eq!(
+        child_width(window, cx, |window| window.set_rem_size(px(16.))),
+        px(32.)
+    );
+    // Only the root is notified, so the cached child is redrawn only if the rem
+    // size is part of its reuse key.
+    assert_eq!(
+        child_width(window, cx, |window| window.set_rem_size(px(20.))),
+        px(40.)
+    );
+}

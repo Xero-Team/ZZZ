@@ -5,7 +5,7 @@
 use ashpd::desktop::settings::{ColorScheme, ReducedMotion, Settings};
 use calloop::channel::Channel;
 use calloop::{EventSource, Poll, PostAction, Readiness, Token, TokenFactory};
-use smol::stream::StreamExt;
+use futures::StreamExt;
 
 use gpui::{BackgroundExecutor, WindowAppearance};
 

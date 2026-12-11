@@ -604,6 +604,7 @@ human_bytes = "0.4.3"
 html5ever = { package = "spider-html5ever", version = "0.40.0" }
 http = "1.6"
 http-body = "1.1"
+icu_properties = { version = "2.4.0", default-features = false, features = ["compiled_data"] }
 icu_segmenter = { version = "2.4.0", default-features = false, features = ["compiled_data"] }
 ignore = "0.4.35"
 # image's default features minus "avif", which only adds an encoder (rav1e);

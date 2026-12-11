@@ -32,11 +32,18 @@ struct NodeContext {
 }
 pub struct TaffyLayoutEngine {
     taffy: TaffyTree<NodeContext>,
-    absolute_layout_bounds: FxHashMap<LayoutId, Bounds<Pixels>>,
-    /// Unrounded absolute border-box top-left per-node coordinate in device pixels.
-    absolute_outer_origins: FxHashMap<LayoutId, Point<f32>>,
+    absolute_layouts: FxHashMap<LayoutId, AbsoluteLayout>,
     computed_layouts: FxHashSet<LayoutId>,
     layout_bounds_scratch_space: Vec<LayoutId>,
+}
+
+/// Where a node ended up in window coordinates, computed from its ancestors' layouts.
+#[derive(Clone, Copy)]
+struct AbsoluteLayout {
+    /// Pixel-snapped bounds in logical pixels.
+    bounds: Bounds<Pixels>,
+    /// Unrounded border-box top-left in device pixels, which children are placed from.
+    outer_origin: Point<f32>,
 }
 
 const EXPECT_MESSAGE: &str = "we should avoid taffy layout errors by construction if possible";
@@ -47,8 +54,7 @@ impl TaffyLayoutEngine {
         taffy.disable_rounding();
         TaffyLayoutEngine {
             taffy,
-            absolute_layout_bounds: FxHashMap::default(),
-            absolute_outer_origins: FxHashMap::default(),
+            absolute_layouts: FxHashMap::default(),
             computed_layouts: FxHashSet::default(),
             layout_bounds_scratch_space: Vec::new(),
         }
@@ -56,8 +62,7 @@ impl TaffyLayoutEngine {
 
     pub fn clear(&mut self) {
         self.taffy.clear();
-        self.absolute_layout_bounds.clear();
-        self.absolute_outer_origins.clear();
+        self.absolute_layouts.clear();
         self.computed_layouts.clear();
     }
 
@@ -157,8 +162,7 @@ impl TaffyLayoutEngine {
             let stack = &mut self.layout_bounds_scratch_space;
             stack.push(id);
             while let Some(id) = stack.pop() {
-                self.absolute_layout_bounds.remove(&id);
-                self.absolute_outer_origins.remove(&id);
+                self.absolute_layouts.remove(&id);
                 stack.extend(
                     self.taffy
                         .children(id.into())
@@ -309,39 +313,37 @@ impl TaffyLayoutEngine {
     // 1dp residual into descendants.
 
     pub fn layout_bounds(&mut self, id: LayoutId, scale_factor: f32) -> Bounds<Pixels> {
-        if let Some(layout) = self.absolute_layout_bounds.get(&id).cloned() {
-            return layout;
+        self.absolute_layout(id, scale_factor).bounds
+    }
+
+    fn absolute_layout(&mut self, id: LayoutId, scale_factor: f32) -> AbsoluteLayout {
+        if let Some(layout) = self.absolute_layouts.get(&id) {
+            return *layout;
         }
 
         let layout = self.taffy.layout(id.into()).expect(EXPECT_MESSAGE);
-        let layout_location = layout.location;
-        let layout_size = layout.size;
-        let parent = self.taffy.parent(id.0);
-
-        let absolute_outer_origin = match parent {
+        let layout_location = Point::from(layout.location);
+        let layout_size = Size::from(layout.size);
+        let outer_origin = match self.taffy.parent(id.0) {
             Some(parent_id) => {
-                let parent_id = LayoutId::from(parent_id);
-                self.layout_bounds(parent_id, scale_factor);
-                let parent_origin = *self
-                    .absolute_outer_origins
-                    .get(&parent_id)
-                    .expect("parent absolute outer origin should be cached");
-                parent_origin + Point::from(layout_location)
+                self.absolute_layout(parent_id.into(), scale_factor)
+                    .outer_origin
+                    + layout_location
             }
-            None => Point::from(layout_location),
+            None => layout_location,
         };
-        self.absolute_outer_origins
-            .insert(id, absolute_outer_origin);
 
-        let absolute_far = absolute_outer_origin + Point::from(Size::from(layout_size));
+        let outer_far = outer_origin + Point::from(layout_size);
         let snapped_bounds = Bounds::from_corners(
-            absolute_outer_origin.map(round_half_toward_zero),
-            absolute_far.map(round_half_toward_zero),
+            outer_origin.map(round_half_toward_zero),
+            outer_far.map(round_half_toward_zero),
         );
-
-        let bounds = (snapped_bounds / scale_factor).map(Pixels);
-        self.absolute_layout_bounds.insert(id, bounds);
-        bounds
+        let layout = AbsoluteLayout {
+            bounds: (snapped_bounds / scale_factor).map(Pixels),
+            outer_origin,
+        };
+        self.absolute_layouts.insert(id, layout);
+        layout
     }
 }
 
@@ -717,187 +719,8 @@ impl From<Size<Pixels>> for Size<AvailableSpace> {
     }
 }
 
+/// The unit tests live in a `*_tests.rs` file so `check file-size`,
+/// which skips those, does not count them against this file.
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn border_widths_to_taffy_use_stroke_snapping() {
-        let border_widths = Edges {
-            top: Pixels(0.0).into(),
-            right: Pixels(0.4).into(),
-            bottom: Pixels(0.5).into(),
-            left: Pixels(1.6).into(),
-        };
-        let taffy_border = border_widths_to_taffy(&border_widths, Pixels(16.0), 1.0);
-
-        assert_eq!(
-            taffy_border.top,
-            taffy::style::LengthPercentage::length(0.0)
-        );
-        assert_eq!(
-            taffy_border.right,
-            taffy::style::LengthPercentage::length(1.0)
-        );
-        assert_eq!(
-            taffy_border.bottom,
-            taffy::style::LengthPercentage::length(1.0)
-        );
-        assert_eq!(
-            taffy_border.left,
-            taffy::style::LengthPercentage::length(2.0)
-        );
-    }
-
-    #[test]
-    fn grid_templates_repeat_at_least_one_track() {
-        let templates = [
-            GridTemplate {
-                repeat: 0,
-                min_size: crate::TemplateColumnMinSize::Zero,
-            },
-            GridTemplate {
-                repeat: 0,
-                min_size: crate::TemplateColumnMinSize::MinContent,
-            },
-            GridTemplate {
-                repeat: 0,
-                min_size: crate::TemplateColumnMinSize::MaxContent,
-            },
-        ];
-
-        for template in templates {
-            let style = Style {
-                display: crate::Display::Grid,
-                grid_cols: Some(template),
-                grid_rows: Some(template),
-                ..Default::default()
-            };
-            let taffy_style = style.to_taffy(Pixels(16.0), 2.0);
-
-            for tracks in [
-                taffy_style.grid_template_columns.as_slice(),
-                taffy_style.grid_template_rows.as_slice(),
-            ] {
-                match tracks {
-                    [taffy::style::GridTemplateComponent::Repeat(repetition)] => assert_eq!(
-                        repetition.count,
-                        taffy::style::RepetitionCount::Count(1),
-                        "a grid template must always describe at least one track"
-                    ),
-                    other => panic!("expected a single repeat track definition, got {other:?}"),
-                }
-            }
-        }
-    }
-
-    #[test]
-    fn grid_placements_span_at_least_one_track() {
-        assert_eq!(
-            taffy::GridPlacement::from(crate::GridPlacement::Span(0)),
-            taffy::GridPlacement::Span(1),
-        );
-
-        let style = Style {
-            display: crate::Display::Grid,
-            grid_location: Some(crate::GridLocation {
-                row: crate::GridPlacement::Span(0)..crate::GridPlacement::Span(0),
-                column: crate::GridPlacement::Span(0)..crate::GridPlacement::Span(0),
-            }),
-            ..Default::default()
-        };
-        let taffy_style = style.to_taffy(Pixels(16.0), 2.0);
-
-        assert_eq!(taffy_style.grid_row.start, taffy::GridPlacement::Span(1));
-        assert_eq!(taffy_style.grid_row.end, taffy::GridPlacement::Span(1));
-        assert_eq!(taffy_style.grid_column.start, taffy::GridPlacement::Span(1));
-        assert_eq!(taffy_style.grid_column.end, taffy::GridPlacement::Span(1));
-    }
-
-    /// Degenerate grid definitions (zero repeats, zero-sized spans, placement lines that fall
-    /// outside of the explicit grid, and oversized spans) used to abort the process inside of
-    /// taffy's grid placement algorithm. Styles are clamped on the way into taffy, and what makes
-    /// it through must lay out without panicking.
-    #[test]
-    fn degenerate_grid_styles_lay_out_without_panicking() {
-        let placements = [
-            crate::GridPlacement::Auto,
-            crate::GridPlacement::Line(0),
-            crate::GridPlacement::Line(-1000),
-            crate::GridPlacement::Line(1000),
-            crate::GridPlacement::Span(0),
-            crate::GridPlacement::Span(1),
-            crate::GridPlacement::Span(u16::MAX),
-        ];
-        let templates = [
-            None,
-            Some(GridTemplate {
-                repeat: 0,
-                min_size: crate::TemplateColumnMinSize::Zero,
-            }),
-            Some(GridTemplate {
-                repeat: 2,
-                min_size: crate::TemplateColumnMinSize::MinContent,
-            }),
-        ];
-
-        for columns in templates {
-            for rows in templates {
-                for column_start in placements {
-                    for column_end in placements {
-                        let child_style = Style {
-                            display: crate::Display::Grid,
-                            grid_location: Some(crate::GridLocation {
-                                row: crate::GridPlacement::Span(3)..crate::GridPlacement::Auto,
-                                column: column_start..column_end,
-                            }),
-                            ..Default::default()
-                        };
-                        let container_style = Style {
-                            display: crate::Display::Grid,
-                            grid_cols: columns,
-                            grid_rows: rows,
-                            size: Size {
-                                width: Pixels(400.0).into(),
-                                height: Pixels(400.0).into(),
-                            },
-                            ..Default::default()
-                        };
-
-                        for child_count in [0, 1, 3] {
-                            let mut tree: TaffyTree<()> = TaffyTree::new();
-                            let children = (0..child_count)
-                                .map(|_| {
-                                    tree.new_leaf(child_style.to_taffy(Pixels(16.0), 2.0))
-                                        .expect(EXPECT_MESSAGE)
-                                })
-                                .collect::<Vec<_>>();
-                            let root = if children.is_empty() {
-                                tree.new_leaf(container_style.to_taffy(Pixels(16.0), 2.0))
-                                    .expect(EXPECT_MESSAGE)
-                            } else {
-                                tree.new_with_children(
-                                    container_style.to_taffy(Pixels(16.0), 2.0),
-                                    &children,
-                                )
-                                .expect(EXPECT_MESSAGE)
-                            };
-                            tree.compute_layout(
-                                root,
-                                TaffySize {
-                                    width: min_content(),
-                                    height: max_content(),
-                                },
-                            )
-                            .expect(EXPECT_MESSAGE);
-
-                            let layout = tree.layout(root).expect(EXPECT_MESSAGE);
-                            assert!(layout.size.width.is_finite());
-                            assert!(layout.size.height.is_finite());
-                        }
-                    }
-                }
-            }
-        }
-    }
-}
+#[path = "taffy_tests.rs"]
+mod tests;

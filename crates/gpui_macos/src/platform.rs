@@ -23,7 +23,7 @@ use gpui::{
     ForegroundExecutor, KeyContext, Keymap, Menu, MenuItem, OsMenu, OwnedMenu, PathPromptOptions,
     Platform, PlatformDisplay, PlatformKeyboardLayout, PlatformKeyboardMapper, PlatformTextSystem,
     PlatformWindow, PowerMode, Result, SystemMenuType, Task, ThermalState, WindowAppearance,
-    WindowParams,
+    WindowHost as _, WindowParams,
 };
 use itertools::Itertools;
 use objc2::{
@@ -714,14 +714,23 @@ impl Platform for MacPlatform {
             )
         };
 
-        Ok(Box::new(MacWindow::open(
+        let window_bounds = options.window_bounds;
+        let window = MacWindow::open(
             handle,
             options,
             cursor_visible,
             foreground_executor,
             background_executor,
             renderer_context,
-        )?) as Box<dyn PlatformWindow>)
+        )?;
+        match window_bounds {
+            gpui::WindowBounds::Maximized(_) => {
+                window.zoom().log_err();
+            }
+            gpui::WindowBounds::Fullscreen(_) => window.toggle_fullscreen(),
+            gpui::WindowBounds::Windowed(_) => {}
+        }
+        Ok(Box::new(window) as Box<dyn PlatformWindow>)
     }
 
     fn accessibility_settings(&self) -> AccessibilitySettings {
@@ -1781,27 +1790,4 @@ unsafe extern "C" {
     pub(super) static kTISTypeKeyboardInputMode: CFStringRef;
 }
 
-mod security {
-    #![allow(non_upper_case_globals)]
-    use super::*;
-
-    #[link(name = "Security", kind = "framework")]
-    unsafe extern "C" {
-        pub static kSecClass: CFStringRef;
-        pub static kSecClassInternetPassword: CFStringRef;
-        pub static kSecAttrServer: CFStringRef;
-        pub static kSecAttrAccount: CFStringRef;
-        pub static kSecValueData: CFStringRef;
-        pub static kSecReturnAttributes: CFStringRef;
-        pub static kSecReturnData: CFStringRef;
-
-        pub fn SecItemAdd(attributes: CFDictionaryRef, result: *mut CFTypeRef) -> OSStatus;
-        pub fn SecItemUpdate(query: CFDictionaryRef, attributes: CFDictionaryRef) -> OSStatus;
-        pub fn SecItemDelete(query: CFDictionaryRef) -> OSStatus;
-        pub fn SecItemCopyMatching(query: CFDictionaryRef, result: *mut CFTypeRef) -> OSStatus;
-    }
-
-    pub const errSecSuccess: OSStatus = 0;
-    pub const errSecUserCanceled: OSStatus = -128;
-    pub const errSecItemNotFound: OSStatus = -25300;
-}
+mod security;

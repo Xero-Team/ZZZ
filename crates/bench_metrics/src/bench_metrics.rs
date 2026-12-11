@@ -157,12 +157,53 @@ impl HardwareCounter {
     }
 }
 
-#[cfg(target_os = "macos")]
-use darwin as backend;
-#[cfg(target_os = "linux")]
-use perf as backend;
-#[cfg(not(any(target_os = "linux", target_os = "macos")))]
-use unsupported as backend;
+// The platform backend behind `HardwareCounter`. Each provides a `Counter`
+// with `open`, `snapshot`, `verify_advances` and `delta`, and a `Snapshot`
+// type.
+cfg_select! {
+    target_os = "linux" => {
+        use perf as backend;
+    }
+    target_os = "macos" => {
+        use darwin as backend;
+    }
+    _ => {
+        use unsupported as backend;
+
+        /// Fallback backend for platforms without a hardware-counter source.
+        pub mod unsupported {
+            use super::{HardwareEvent, MetricScope};
+            use anyhow::{Result, anyhow};
+
+            pub(super) struct Counter;
+
+            #[doc(hidden)]
+            pub struct Snapshot;
+
+            impl Counter {
+                pub(super) fn open(event: HardwareEvent, scope: MetricScope) -> Result<Self> {
+                    Err(anyhow!(
+                        "hardware counters ({} for {}) are unavailable on this platform",
+                        event.name(),
+                        scope.label()
+                    ))
+                }
+
+                pub(super) fn verify_advances(&self) -> Result<()> {
+                    Ok(())
+                }
+
+                pub(super) fn snapshot(&self) -> Snapshot {
+                    Snapshot
+                }
+
+                pub(super) fn delta(&self, _: &Snapshot, _: &Snapshot) -> f64 {
+                    0.0
+                }
+            }
+        }
+    }
+}
 
 /// Linux backend: `perf_event_open` through the `perf-event2` crate, whose
 /// items are referenced through the `perf_event` path so this module's own
@@ -729,40 +770,6 @@ pub mod darwin {
     }
 }
 
-/// Fallback backend for platforms without a hardware-counter source.
-#[cfg(not(any(target_os = "linux", target_os = "macos")))]
-pub mod unsupported {
-    use super::{HardwareEvent, MetricScope};
-    use anyhow::{Result, anyhow};
-
-    pub(super) struct Counter;
-
-    #[doc(hidden)]
-    pub struct Snapshot;
-
-    impl Counter {
-        pub(super) fn open(event: HardwareEvent, scope: MetricScope) -> Result<Self> {
-            Err(anyhow!(
-                "hardware counters ({} for {}) are unavailable on this platform",
-                event.name(),
-                scope.label()
-            ))
-        }
-
-        pub(super) fn verify_advances(&self) -> Result<()> {
-            Ok(())
-        }
-
-        pub(super) fn snapshot(&self) -> Snapshot {
-            Snapshot
-        }
-
-        pub(super) fn delta(&self, _: &Snapshot, _: &Snapshot) -> f64 {
-            0.0
-        }
-    }
-}
-
 /// A statistic reported by `getrusage`, counted by [`ResourceCounter`].
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum ResourceMetric {
@@ -1146,51 +1153,8 @@ impl AllocationCounter {
     }
 }
 
+/// The unit tests live in a `*_tests.rs` file so `check file-size`,
+/// which skips those, does not count them against this file.
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn allocation_stats_absent_without_counting_allocator() {
-        // The test binary uses the system allocator, so the counter must say so
-        // rather than reporting a stale zero.
-        assert!(allocation_stats().is_none());
-        assert!(
-            AllocationCounter::new(AllocationMetric::Allocations, MetricScope::Process).is_err()
-        );
-    }
-
-    #[test]
-    fn resource_counter_reads_and_advances() {
-        let counter =
-            ResourceCounter::new(ResourceMetric::MinorPageFaults, MetricScope::Process).unwrap();
-        let start = counter.start();
-        let delta = counter.finish(start);
-        assert!(delta >= 0.0, "a page-fault delta cannot be negative");
-    }
-
-    #[cfg(target_os = "linux")]
-    #[test]
-    fn hardware_counter_opens_or_reports_why_not() {
-        // On a machine that forbids perf_event_open this returns Err; on one
-        // that allows it, the counter must open and advance.
-        match HardwareCounter::new(HardwareEvent::Instructions, MetricScope::CallingThread) {
-            Ok(counter) => {
-                let start = counter.start();
-                let mut spin = 0_u64;
-                for index in 0..10_000_u64 {
-                    spin = spin.wrapping_add(index.rotate_left(3));
-                }
-                std::hint::black_box(spin);
-                assert!(counter.finish(start) > 0.0);
-            }
-            Err(error) => {
-                let message = error.to_string();
-                assert!(
-                    message.contains("perf_event_paranoid") || message.contains("CAP_PERFMON"),
-                    "an unavailable counter must explain how to enable it: {message}"
-                );
-            }
-        }
-    }
-}
+#[path = "bench_metrics_tests.rs"]
+mod tests;

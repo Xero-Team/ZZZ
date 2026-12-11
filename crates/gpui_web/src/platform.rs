@@ -9,7 +9,7 @@ use gpui::{
     AccessibilitySettings, Action, AnyWindowHandle, BackgroundExecutor, ClipboardItem, CursorStyle,
     DummyKeyboardMapper, ForegroundExecutor, Keymap, Menu, MenuItem, PathPromptOptions, Platform,
     PlatformDisplay, PlatformKeyboardLayout, PlatformKeyboardMapper, PlatformTextSystem,
-    PlatformWindow, Task, ThermalState, WindowAppearance, WindowParams,
+    PlatformWindow, Task, ThermalState, WindowAppearance, WindowHost as _, WindowParams,
 };
 use gpui_wgpu::WgpuContext;
 use std::{
@@ -185,8 +185,18 @@ impl Platform for WebPlatform {
             anyhow::anyhow!("WebGPU context not initialized. Was Platform::run() called?")
         })?;
 
+        let window_bounds = params.window_bounds;
         let window = WebWindow::new(handle, params, context, self.browser_window.clone())?;
         *self.active_window.borrow_mut() = Some(handle);
+        match window_bounds {
+            // A browser window cannot be zoomed, and its size already comes
+            // from the page.
+            gpui::WindowBounds::Maximized(_) => {
+                window.zoom().unwrap_or_else(|error| log::warn!("{error:#}"));
+            }
+            gpui::WindowBounds::Fullscreen(_) => window.toggle_fullscreen(),
+            gpui::WindowBounds::Windowed(_) => {}
+        }
         Ok(Box::new(window))
     }
 

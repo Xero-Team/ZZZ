@@ -136,8 +136,8 @@ crates/gpui/src/platform.rs	2
 crates/gpui/src/platform/keystroke.rs	1
 crates/gpui/src/queue.rs	2
 crates/gpui/src/scene.rs	3
-crates/gpui/src/svg_renderer.rs	2
-crates/gpui/src/taffy.rs	9
+crates/gpui/src/svg_renderer.rs	1
+crates/gpui/src/taffy.rs	8
 crates/gpui/src/text_system.rs	4
 crates/gpui/src/view.rs	5
 crates/gpui/src/window/methods.rs	3

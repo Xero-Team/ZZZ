@@ -1,11 +1,13 @@
 mod display_link;
+mod simple_fullscreen;
 
 use crate::capabilities::{macos_capabilities, macos_window_controls};
 use crate::{
     BoolExt, DisplayLinkFrames, MacDisplay, NSRange, NSStringExt,
     TISCopyCurrentKeyboardInputSource, TISGetInputSourceProperty,
     events::platform_input_from_native, kTISPropertyInputSourceIsASCIICapable,
-    kTISPropertyInputSourceType, kTISTypeKeyboardInputMode, ns_string, renderer,
+    kTISPropertyInputSourceType, kTISTypeKeyboardInputMode, main_thread_marker, ns_string,
+    renderer,
 };
 #[cfg(any(test, feature = "test-support"))]
 use anyhow::Result;
@@ -31,7 +33,7 @@ use ctor::ctor;
 use display_link::rebuild_view_display_link;
 use futures::channel::oneshot;
 use objc2::{
-    class, msg_send,
+    MainThreadMarker, class, msg_send,
     rc::Retained,
     runtime::{AnyClass, AnyObject, AnyProtocol, Bool, ClassBuilder, Sel},
     sel,
@@ -49,10 +51,14 @@ use objc2_foundation::{
 };
 use parking_lot::Mutex;
 use raw_window_handle as rwh;
+use simple_fullscreen::{
+    SimpleFullscreenPlan, SimpleFullscreenState, apply_simple_fullscreen_plan,
+    pop_simple_fullscreen_presentation_options,
+};
 use smallvec::SmallVec;
 use std::{
     cell::Cell,
-    ffi::{CStr, c_char, c_void},
+    ffi::{CStr, c_void},
     ops::Range,
     path::PathBuf,
     ptr::{self, NonNull},
@@ -523,89 +529,6 @@ struct TrafficLightButtons {
     zoom: Retained<Objc2NSButton>,
 }
 
-const NS_APPLICATION_PRESENTATION_AUTO_HIDE_DOCK: NSUInteger = 1 << 0;
-const NS_APPLICATION_PRESENTATION_AUTO_HIDE_MENU_BAR: NSUInteger = 1 << 2;
-
-struct SimpleFullscreenState {
-    frame: NSRect,
-    bounds: Bounds<Pixels>,
-    style_mask: NSWindowStyleMask,
-}
-
-enum SimpleFullscreenPlan {
-    Enter { screen_frame: NSRect },
-    Exit(SimpleFullscreenState),
-}
-
-struct SimpleFullscreenAppState {
-    window_count: usize,
-    saved_presentation_options: NSUInteger,
-}
-
-static SIMPLE_FULLSCREEN_APP_STATE: Mutex<Option<SimpleFullscreenAppState>> = Mutex::new(None);
-
-unsafe fn push_simple_fullscreen_presentation_options() {
-    let mut app_state = SIMPLE_FULLSCREEN_APP_STATE.lock();
-    if let Some(app_state) = app_state.as_mut() {
-        app_state.window_count += 1
-    } else {
-        unsafe {
-            let app: *mut AnyObject = msg_send![class!(NSApplication), sharedApplication];
-            let saved_presentation_options: NSUInteger = msg_send![app, presentationOptions];
-            let _: () = msg_send![
-                app,
-                setPresentationOptions: NS_APPLICATION_PRESENTATION_AUTO_HIDE_DOCK
-                    | NS_APPLICATION_PRESENTATION_AUTO_HIDE_MENU_BAR
-            ];
-            *app_state = Some(SimpleFullscreenAppState {
-                window_count: 1,
-                saved_presentation_options,
-            });
-        }
-    }
-}
-
-unsafe fn pop_simple_fullscreen_presentation_options() {
-    let mut app_state = SIMPLE_FULLSCREEN_APP_STATE.lock();
-    if let Some(state) = app_state.as_mut() {
-        state.window_count = state.window_count.saturating_sub(1);
-        if state.window_count == 0 {
-            unsafe {
-                let app: *mut AnyObject = msg_send![class!(NSApplication), sharedApplication];
-                let _: () = msg_send![
-                    app,
-                    setPresentationOptions: state.saved_presentation_options
-                ];
-            }
-            *app_state = None;
-        }
-    }
-}
-
-unsafe fn apply_simple_fullscreen_plan(
-    native_window: *mut AnyObject,
-    native_view: *mut AnyObject,
-    plan: SimpleFullscreenPlan,
-) {
-    unsafe {
-        match plan {
-            SimpleFullscreenPlan::Exit(saved) => {
-                pop_simple_fullscreen_presentation_options();
-                let _: () = msg_send![native_window, setStyleMask: saved.style_mask];
-                let _: () = msg_send![native_window, setFrame: saved.frame display: Bool::YES];
-            }
-            SimpleFullscreenPlan::Enter { screen_frame } => {
-                push_simple_fullscreen_presentation_options();
-                let _: () = msg_send![native_window, setStyleMask: NSWindowStyleMask::Borderless];
-                let _: () = msg_send![native_window, setFrame: screen_frame display: Bool::YES];
-            }
-        }
-
-        let _: () = msg_send![native_window, makeKeyAndOrderFront: ptr::null_mut::<AnyObject>()];
-        let _: () = msg_send![native_window, makeFirstResponder: native_view];
-    }
-}
-
 struct MacWindowState {
     handle: AnyWindowHandle,
     foreground_executor: ForegroundExecutor,
@@ -885,7 +808,7 @@ impl MacWindow {
     pub fn open(
         handle: AnyWindowHandle,
         WindowParams {
-            bounds,
+            window_bounds,
             titlebar,
             kind,
             is_movable,
@@ -905,6 +828,7 @@ impl MacWindow {
         background_executor: BackgroundExecutor,
         renderer_context: renderer::Context,
     ) -> anyhow::Result<Self> {
+        let bounds = window_bounds.get_bounds();
         unsafe {
             let pool: *mut AnyObject = msg_send![class!(NSAutoreleasePool), new];
 
@@ -1313,13 +1237,7 @@ impl MacWindow {
                 msg_send![dict, objectForKey: key]
             };
 
-            let value_str = if value.is_null() {
-                "".into()
-            } else {
-                CStr::from_ptr(msg_send![value, UTF8String]).to_string_lossy()
-            };
-
-            match value_str.as_ref() {
+            match value.to_str() {
                 "manual" => Some(UserTabbingPreference::Never),
                 "always" => Some(UserTabbingPreference::Always),
                 _ => Some(UserTabbingPreference::InFullScreen),
@@ -2027,8 +1945,17 @@ impl PlatformWindow for MacWindow {
                             lock.toggle_simple_fullscreen(),
                         )
                     };
-                    if let Some(plan) = plan {
-                        unsafe { apply_simple_fullscreen_plan(native_window, native_view, plan) };
+                    if let Some(plan) = plan
+                        && let Some(main_thread) = main_thread_marker()
+                    {
+                        unsafe {
+                            apply_simple_fullscreen_plan(
+                                native_window,
+                                native_view,
+                                plan,
+                                main_thread,
+                            )
+                        };
                     }
                 })
             })
@@ -2127,13 +2054,7 @@ impl PlatformWindow for MacWindow {
                             msg_send![dict, objectForKey: key]
                         };
 
-                        let action_str = if action.is_null() {
-                            "".into()
-                        } else {
-                            CStr::from_ptr(msg_send![action, UTF8String]).to_string_lossy()
-                        };
-
-                        match action_str.as_ref() {
+                        match action.to_str() {
                             "None" => {
                                 // "Do Nothing" selected, so do no action
                             }
@@ -2407,7 +2328,10 @@ extern "C-unwind" fn handle_key_up(this: &AnyObject, _: Sel, native_event: *mut 
 ///    that map keys directly without composition.
 /// 2. The source is not ASCII-capable, which excludes modes like Japanese Romaji that
 ///    produce ASCII characters and should allow multi-stroke keybindings like `jj`.
-unsafe fn is_ime_input_source_active() -> bool {
+fn is_ime_input_source_active(_: MainThreadMarker) -> bool {
+    // SAFETY: the marker proves this runs on the main thread, which Text Input Sources
+    // requires. The copied source is checked for null and released once, and the
+    // properties read from it are borrowed and checked for null before use.
     unsafe {
         let source = TISCopyCurrentKeyboardInputSource();
         if source.is_null() {
@@ -2503,7 +2427,7 @@ extern "C-unwind" fn handle_key_event(
                 && !key_down_event.keystroke.modifiers.control
                 && !key_down_event.keystroke.modifiers.function
                 && !key_down_event.keystroke.modifiers.platform
-                && unsafe { is_ime_input_source_active() }
+                && main_thread_marker().is_some_and(is_ime_input_source_active)
                 && with_input_handler(this, |input_handler| {
                     input_handler.query_prefers_ime_for_printable_keys()
                 })
@@ -3007,8 +2931,10 @@ extern "C-unwind" fn close_window(this: &AnyObject, _: Sel) {
             )
         };
 
-        if simple_fullscreen_state.is_some() {
-            pop_simple_fullscreen_presentation_options();
+        if simple_fullscreen_state.is_some()
+            && let Some(main_thread) = main_thread_marker()
+        {
+            pop_simple_fullscreen_presentation_options(main_thread);
         }
 
         if let Some(callback) = close_callback {
@@ -3423,14 +3349,8 @@ fn external_paths_from_event(dragging_info: *mut AnyObject) -> Option<ExternalPa
     let count: NSUInteger = unsafe { msg_send![filenames, count] };
     for i in 0..count {
         let file: *mut AnyObject = unsafe { msg_send![filenames, objectAtIndex: i] };
-        let path = unsafe {
-            let f: *const c_char = msg_send![file, UTF8String];
-            if f.is_null() {
-                continue;
-            }
-            CStr::from_ptr(f).to_string_lossy().into_owned()
-        };
-        paths.push(PathBuf::from(path))
+        // SAFETY: `file` is a live `NSString` from the drag pasteboard's file list.
+        paths.push(PathBuf::from(unsafe { file.to_str() }));
     }
     Some(ExternalPaths(paths))
 }

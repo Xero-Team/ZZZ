@@ -272,6 +272,8 @@ impl Platform for IosPlatform {
         handle: AnyWindowHandle,
         options: WindowParams,
     ) -> anyhow::Result<Box<dyn PlatformWindow>> {
+        // An iOS window is always fullscreen, so the requested bounds state
+        // needs no platform work here.
         let window = Box::new(IosWindow::new(handle, options, &self.0)?);
         window.register();
         Ok(window)

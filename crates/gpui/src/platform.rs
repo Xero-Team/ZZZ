@@ -3,6 +3,7 @@ mod app_menu;
 mod keyboard;
 mod keystroke;
 mod platform_info;
+mod window_bounds;
 
 #[cfg(feature = "accessibility")]
 pub use accessibility::AccessibilityCallbacks;
@@ -79,6 +80,7 @@ pub use app_menu::*;
 pub use keyboard::*;
 pub use keystroke::*;
 pub use platform_info::*;
+pub use window_bounds::WindowBounds;
 
 #[cfg(any(test, feature = "test-support"))]
 pub(crate) use test::*;
@@ -2126,7 +2128,9 @@ pub struct WindowOptions {
 )]
 #[allow(missing_docs)]
 pub struct WindowParams {
-    pub bounds: Bounds<Pixels>,
+    /// Whether the window opens windowed, maximized or fullscreen, and its
+    /// bounds when windowed or restored.
+    pub window_bounds: WindowBounds,
 
     /// The titlebar configuration of the window
     #[cfg_attr(
@@ -2208,42 +2212,6 @@ pub struct WindowParams {
 
     #[cfg(target_os = "macos")]
     pub use_display_p3: bool,
-}
-
-/// Represents the status of how a window should be opened.
-#[derive(Debug, Copy, Clone, PartialEq)]
-pub enum WindowBounds {
-    /// Indicates that the window should open in a windowed state with the given bounds.
-    Windowed(Bounds<Pixels>),
-    /// Indicates that the window should open in a maximized state.
-    /// The bounds provided here represent the restore size of the window.
-    Maximized(Bounds<Pixels>),
-    /// Indicates that the window should open in fullscreen mode.
-    /// The bounds provided here represent the restore size of the window.
-    Fullscreen(Bounds<Pixels>),
-}
-
-impl Default for WindowBounds {
-    fn default() -> Self {
-        WindowBounds::Windowed(Bounds::default())
-    }
-}
-
-impl WindowBounds {
-    /// Retrieve the inner bounds
-    pub fn get_bounds(&self) -> Bounds<Pixels> {
-        match self {
-            WindowBounds::Windowed(bounds) => *bounds,
-            WindowBounds::Maximized(bounds) => *bounds,
-            WindowBounds::Fullscreen(bounds) => *bounds,
-        }
-    }
-
-    /// Creates window bounds centered on the given display, or the primary display if none is
-    /// provided.
-    pub fn centered(display_id: Option<DisplayId>, size: Size<Pixels>, cx: &App) -> Self {
-        WindowBounds::Windowed(Bounds::centered(display_id, size, cx))
-    }
 }
 
 impl Default for WindowOptions {

@@ -48,7 +48,9 @@ for every reviewed commit.
 - The user wants a new or continued `docs/src/development/upstream/upstream-sync-*.md`.
 
 Do not use this skill for ordinary ZZZ feature work, or for Zed
-release-channel cherry-picks via `script/cherry-pick`.
+release-channel cherry-picks via `script/cherry-pick`. Framework commits from
+`zed-industries/gpui` belong to the `absorbing-gpui` skill; this one owns the
+editor-side commits that adapt ZZZ to a new GPUI API.
 
 ## Operating Rules
 

@@ -74,7 +74,7 @@ impl Window {
         let mut platform_window = cx.platform.open_window(
             handle,
             WindowParams {
-                bounds: window_bounds.get_bounds(),
+                window_bounds,
                 titlebar,
                 kind,
                 is_movable,
@@ -132,19 +132,6 @@ impl Window {
             window_background
         };
         platform_window.set_background_appearance(window_background);
-
-        match window_bounds {
-            WindowBounds::Fullscreen(_) => platform_window.toggle_fullscreen(),
-            WindowBounds::Maximized(_) => {
-                // The window's bounds are already applied through WindowParams;
-                // zoom only asks the window manager to enter the maximized
-                // state. Backends that cannot zoom (web, headless, test) treat
-                // it as best-effort, so a failure must not abort window
-                // creation. Log it and open the window anyway.
-                platform_window.zoom().log_err();
-            }
-            WindowBounds::Windowed(_) => {}
-        }
 
         #[cfg(feature = "accessibility")]
         if platform_window.capabilities().accessibility {
