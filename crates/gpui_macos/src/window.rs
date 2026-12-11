@@ -808,7 +808,7 @@ impl MacWindow {
     pub fn open(
         handle: AnyWindowHandle,
         WindowParams {
-            bounds,
+            window_bounds,
             titlebar,
             kind,
             is_movable,
@@ -828,6 +828,7 @@ impl MacWindow {
         background_executor: BackgroundExecutor,
         renderer_context: renderer::Context,
     ) -> anyhow::Result<Self> {
+        let bounds = window_bounds.get_bounds();
         unsafe {
             let pool: *mut AnyObject = msg_send![class!(NSAutoreleasePool), new];
 

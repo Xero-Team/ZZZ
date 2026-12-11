@@ -1,3 +1,5 @@
+mod uri;
+
 use std::{
     env,
     path::{Path, PathBuf},
@@ -9,7 +11,7 @@ use std::{
     ffi::OsString,
     fs::File,
     io::Read as _,
-    os::fd::{AsFd, FromRawFd, IntoRawFd},
+    os::fd::{FromRawFd, IntoRawFd},
     time::Duration,
 };
 
@@ -34,6 +36,9 @@ use gpui::{
 };
 #[cfg(any(feature = "wayland", feature = "x11"))]
 use gpui::{Pixels, Point, px};
+
+#[cfg(any(feature = "wayland", feature = "x11"))]
+pub(super) use uri::*;
 
 #[cfg(any(feature = "wayland", feature = "x11"))]
 pub(crate) const SCROLL_LINES: f32 = 3.0;
@@ -358,7 +363,16 @@ impl<P: LinuxClient + 'static> Platform for LinuxPlatform<P> {
         handle: AnyWindowHandle,
         options: WindowParams,
     ) -> anyhow::Result<Box<dyn PlatformWindow>> {
-        self.inner.open_window(handle, options)
+        let window_bounds = options.window_bounds;
+        let window = self.inner.open_window(handle, options)?;
+        match window_bounds {
+            gpui::WindowBounds::Maximized(_) => {
+                window.zoom().log_err();
+            }
+            gpui::WindowBounds::Fullscreen(_) => window.toggle_fullscreen(),
+            gpui::WindowBounds::Windowed(_) => {}
+        }
+        Ok(window)
     }
 
     fn open_url(&self, url: &str) {
@@ -712,86 +726,6 @@ impl<P: LinuxClient + 'static> Platform for LinuxPlatform<P> {
     }
 
     fn add_recent_document(&self, _path: &Path) {}
-}
-
-#[cfg(any(feature = "wayland", feature = "x11"))]
-pub(super) fn open_uri_internal(
-    executor: BackgroundExecutor,
-    uri: &str,
-    activation_token: Option<String>,
-) {
-    if let Some(uri) = ashpd::Uri::parse(uri).log_err() {
-        executor
-            .spawn(async move {
-                let mut xdg_open_failed = false;
-                for mut command in open::commands(uri.to_string()) {
-                    if let Some(token) = activation_token.as_ref() {
-                        command.env("XDG_ACTIVATION_TOKEN", token);
-                    }
-                    let program = format!("{:?}", command.get_program());
-                    match async_process::Command::from(command).spawn() {
-                        Ok(mut cmd) => match cmd.status().await {
-                            Ok(status) if status.success() => return,
-                            Ok(status) => {
-                                log::error!("Command {} exited with status: {}", program, status);
-                                xdg_open_failed = true;
-                            }
-                            Err(e) => {
-                                log::error!("Failed to get status from {}: {}", program, e);
-                                xdg_open_failed = true;
-                            }
-                        },
-                        Err(e) => {
-                            log::error!("Failed to open with {}: {}", program, e);
-                            xdg_open_failed = true;
-                        }
-                    }
-                }
-
-                if xdg_open_failed {
-                    match ashpd::desktop::open_uri::OpenFileRequest::default()
-                        .activation_token(activation_token.map(ashpd::ActivationToken::from))
-                        .send_uri(&uri)
-                        .await
-                        .and_then(|e| e.response())
-                    {
-                        Ok(()) => {}
-                        Err(ashpd::Error::Response(ashpd::desktop::ResponseError::Cancelled)) => {}
-                        Err(e) => {
-                            log::error!("Failed to open with dbus: {}", e);
-                        }
-                    }
-                }
-            })
-            .detach();
-    }
-}
-
-#[cfg(any(feature = "x11", feature = "wayland"))]
-pub(super) fn reveal_path_internal(
-    executor: BackgroundExecutor,
-    path: PathBuf,
-    activation_token: Option<String>,
-) {
-    executor
-        .spawn(async move {
-            if let Some(dir) = File::open(path.clone()).log_err() {
-                match ashpd::desktop::open_uri::OpenDirectoryRequest::default()
-                    .activation_token(activation_token.map(ashpd::ActivationToken::from))
-                    .send(&dir.as_fd())
-                    .await
-                {
-                    Ok(_) => return,
-                    Err(e) => log::error!("Failed to open with dbus: {}", e),
-                }
-                if path.is_dir() {
-                    open::that_detached(path).log_err();
-                } else {
-                    open::that_detached(path.parent().unwrap_or(Path::new(""))).log_err();
-                }
-            }
-        })
-        .detach();
 }
 
 #[cfg(any(feature = "wayland", feature = "x11"))]

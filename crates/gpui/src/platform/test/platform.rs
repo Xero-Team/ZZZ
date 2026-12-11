@@ -4,7 +4,7 @@ use crate::{
     PathPromptOptions, Platform, PlatformDisplay, PlatformHeadlessRenderer, PlatformKeyboardLayout,
     PlatformKeyboardMapper, PlatformTextSystem, PromptButton, ScreenCaptureFrame,
     ScreenCaptureSource, ScreenCaptureStream, SourceMetadata, Task, TestDisplay, TestWindow,
-    ThermalState, WindowAppearance, WindowParams, size,
+    ThermalState, WindowAppearance, WindowHost as _, WindowParams, size,
 };
 use anyhow::Result;
 use collections::VecDeque;
@@ -407,6 +407,7 @@ impl Platform for TestPlatform {
         params: WindowParams,
     ) -> anyhow::Result<Box<dyn crate::PlatformWindow>> {
         let renderer = self.headless_renderer_factory.as_ref().and_then(|f| f());
+        let window_bounds = params.window_bounds;
         let window = TestWindow::new(
             handle,
             params,
@@ -414,6 +415,13 @@ impl Platform for TestPlatform {
             self.active_display.clone(),
             renderer,
         );
+        match window_bounds {
+            crate::WindowBounds::Maximized(_) => {
+                window.zoom().unwrap_or_else(|error| log::warn!("{error:#}"));
+            }
+            crate::WindowBounds::Fullscreen(_) => window.toggle_fullscreen(),
+            crate::WindowBounds::Windowed(_) => {}
+        }
         Ok(Box::new(window))
     }
 

@@ -44,7 +44,8 @@ crates/gpui_macos/src/events.rs	9
 crates/gpui_macos/src/gpui_macos.rs	5
 crates/gpui_macos/src/keyboard.rs	1
 crates/gpui_macos/src/pasteboard.rs	20
-crates/gpui_macos/src/platform.rs	73
+crates/gpui_macos/src/platform.rs	72
+crates/gpui_macos/src/platform/security.rs	1
 crates/gpui_macos/src/screen_capture.rs	11
 crates/gpui_macos/src/window_appearance.rs	1
 crates/gpui_macos/src/window.rs	134
@@ -61,13 +62,13 @@ crates/gpui_windows/src/dialog.rs	12
 crates/gpui_windows/src/direct_manipulation.rs	7
 crates/gpui_windows/src/dispatcher.rs	3
 crates/gpui_windows/src/display.rs	10
-crates/gpui_windows/src/events.rs	48
+crates/gpui_windows/src/events.rs	46
 crates/gpui_windows/src/keyboard.rs	4
 crates/gpui_windows/src/platform.rs	59
 crates/gpui_windows/src/system_settings.rs	2
 crates/gpui_windows/src/util.rs	7
 crates/gpui_windows/src/vsync.rs	3
-crates/gpui_windows/src/window.rs	66
+crates/gpui_windows/src/window.rs	58
 crates/gpui_windows/src/wrapper.rs	4
 crates/language_model_core/src/rate_limiter.rs	1
 crates/language/src/syntax_map.rs	2

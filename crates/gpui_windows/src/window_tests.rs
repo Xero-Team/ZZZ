@@ -11,6 +11,7 @@ fn border(width: i32, height: i32, left: i32, top: i32) -> WindowBorderOffset {
         height_offset: Cell::new(height),
         left_offset: Cell::new(left),
         top_offset: Cell::new(top),
+        caption_height: Cell::new(top),
     }
 }
 

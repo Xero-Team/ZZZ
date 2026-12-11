@@ -191,7 +191,10 @@ impl WaylandSurfaceState {
             }
 
             return Ok(WaylandSurfaceState::LayerShell(
-                WaylandLayerSurfaceState::new(layer_surface, params.bounds.size),
+                WaylandLayerSurfaceState::new(
+                    layer_surface,
+                    params.window_bounds.get_bounds().size,
+                ),
             ));
         }
 
@@ -382,6 +385,7 @@ impl WaylandWindowState {
         options: WindowParams,
         parent: Option<WaylandWindowStatePtr>,
     ) -> anyhow::Result<Self> {
+        let window_bounds = options.window_bounds.get_bounds();
         let renderer = {
             let display = surface
                 .backend()
@@ -394,8 +398,8 @@ impl WaylandWindowState {
             };
             let config = WgpuSurfaceConfig {
                 size: Size {
-                    width: DevicePixels(f32::from(options.bounds.size.width) as i32),
-                    height: DevicePixels(f32::from(options.bounds.size.height) as i32),
+                    width: DevicePixels(f32::from(window_bounds.size.width) as i32),
+                    height: DevicePixels(f32::from(window_bounds.size.height) as i32),
                 },
                 transparent: true,
                 // Prefer Mailbox to avoid blocking. Falls back to FIFO if Mailbox is unsupported.
@@ -435,7 +439,7 @@ impl WaylandWindowState {
             outputs: HashMap::default(),
             display: None,
             renderer,
-            bounds: options.bounds,
+            bounds: window_bounds,
             scale: 1.0,
             input_handler: None,
             decorations: WindowDecorations::Client,
@@ -443,7 +447,7 @@ impl WaylandWindowState {
             fullscreen: false,
             maximized: false,
             tiling: Tiling::default(),
-            window_bounds: options.bounds,
+            window_bounds,
             in_progress_configure: None,
             resize_throttle: false,
             client,

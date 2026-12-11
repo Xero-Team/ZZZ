@@ -2629,6 +2629,7 @@ Window::zoom_window method & self -> Result < () >
 WindowAppearance enum Light,VibrantLight,Dark,VibrantDark
 WindowBackgroundAppearance enum Opaque,Transparent,Blurred,MicaBackdrop,MicaAltBackdrop
 WindowBounds enum Windowed,Maximized,Fullscreen
+WindowBounds use window_bounds::WindowBounds
 WindowBounds::centered method display_id : Option < DisplayId > , size : Size < Pixels > , cx : & App -> Self
 WindowBounds::get_bounds method & self -> Bounds < Pixels >
 WindowButton enum Minimize,Maximize,Close
@@ -2709,7 +2710,7 @@ WindowInvalidator::update_count method & self -> usize
 WindowInvalidator::wake_platform method & self
 WindowKind enum Normal,PopUp,Floating,LayerShell,Dialog
 WindowOptions struct window_bounds,titlebar,focus,show,kind,is_movable,app_owns_titlebar_drag,inactive_frame_interval,low_power_frame_interval,thermal_frame_interval,is_resizable,is_minimizable,display_id,window_background,app_id,window_min_size,window_decorations,icon,tabbing_identifier,use_display_p3
-WindowParams struct bounds,titlebar,kind,is_movable,app_owns_titlebar_drag,is_resizable,is_minimizable,focus,show,icon,display_id,app_id,window_min_size,tabbing_identifier,use_display_p3
+WindowParams struct window_bounds,titlebar,kind,is_movable,app_owns_titlebar_drag,is_resizable,is_minimizable,focus,show,icon,display_id,app_id,window_min_size,tabbing_identifier,use_display_p3
 WindowServiceCapabilities struct decorations,input_region,client_inset,app_id,document_metadata,character_palette,simple_fullscreen,system_tabs,titlebar_actions
 WindowTextSystem struct 
 WindowTextSystem::layout_line method <Text> where Text : AsRef < str > , SharedString : From < Text > , & self , text : Text , font_size : Pixels , runs : & [TextRun] , force_width : Option < Pixels > , -> Arc < LineLayout >
